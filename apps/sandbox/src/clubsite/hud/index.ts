@@ -90,7 +90,7 @@ export interface PixelHud {
   /** 点人：头上一个奶油色小框，名字 + 一句话 */
   peek(p: Peek | null): void;
   /** 反馈：弹出来的东西（可选）+ 一行字 */
-  pop(text: string, icon?: IconId | null, sec?: number, who?: Who | null): void;
+  pop(text: string, icon?: IconId | string | null, sec?: number, who?: Who | null): void;
   /** 地点名（进一个区域时上方淡出） */
   place(name: string): void;
   setDebug(on: boolean): void;
@@ -532,7 +532,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   toastEl.className = 'pxh-toast gone';
   root.appendChild(toastEl);
   let toastTimer = 0;
-  function pop(text: string, ic: IconId | null = null, sec = 1.8, who: Who | null = null) {
+  function pop(text: string, ic: IconId | string | null = null, sec = 1.8, who: Who | null = null) {
     toastEl.replaceChildren();
     if (ic) toastEl.appendChild(view(icon(ic), 2, 'pxh-item'));
     const row = document.createElement('div');
