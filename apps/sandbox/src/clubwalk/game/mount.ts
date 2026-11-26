@@ -2,7 +2,7 @@
 // walk.ts 在像素界面开着时调 mountGame（?game=0 关）。说明：docs/lab/2026-11-26-stier/README.md。
 import type * as THREE from 'three';
 import type { Daylight } from '../../clubsite/daylight';
-import { createGame, FEATURES, type Game, type GameState } from '../../clubsite/game';
+import { createGame, FEATURES, type Game, type GameState, repMult } from '../../clubsite/game';
 import type { ChoreKind } from '../../clubsite/game/types';
 import { type HudKit, mountKit, type PixelHud } from '../../clubsite/hud';
 import type { Hud, Play } from '../../clubsite/play';
@@ -125,11 +125,20 @@ export function mountGame(o: MountGameOpts): GameMount {
     if (!c || params.get('settle') === '0') return;
     void kit.sheet({
       title: `第 ${c.day} 天 · 收盘`,
-      rows: c.lines.map((l) => ({
-        icon: ICON_OF[l.f] ?? 'note',
-        text: l.text,
-        value: l.amount === 0 ? undefined : l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
-      })),
+      rows: c.lines
+        .map((l) => ({
+          icon: ICON_OF[l.f] ?? 'note',
+          text: l.text,
+          value: l.amount === 0 ? undefined : l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
+        }))
+        .concat([
+          // 声望（口碑）有用处：明天顶岗的进账按它乘
+          {
+            icon: 'star',
+            text: `声望 ${Math.round(c.rep)} · 明天顶岗进账 ×${repMult(c.rep).toFixed(2)}`,
+            value: undefined,
+          },
+        ]),
       total: c.total,
     });
   });

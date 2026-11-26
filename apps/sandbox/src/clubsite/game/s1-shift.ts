@@ -8,7 +8,7 @@
 //   endShift(g)                  结束 → 事件 s1/shift-end { post, score, stars, coins, dims }；钱进今天的账；日志一行
 //   active(g)                    正在跑的那一班（没有 = null）
 // 到点（len 分钟）自动结束；离开高峰不打断已经开始的班。
-import type { FeatureDef, Game } from './core';
+import { type FeatureDef, type Game, repMult } from './core';
 import type { PostDef } from './posts';
 import { POSTS_GROUNDS } from './posts-grounds';
 import { POSTS_SERVICE } from './posts-service';
@@ -133,7 +133,10 @@ export function endShift(g: Game, last?: Record<string, number>): ShiftResult | 
   }
   const { score, dims } = scoreOf(g, r, last);
   const stars: 1 | 2 | 3 = score >= 0.85 ? 3 : score >= 0.6 ? 2 : 1;
-  const coins = Math.round((def?.pay ?? 100) * STAR_PAY[stars - 1] * (stars === 3 && score >= 0.95 ? 1.1 : 1));
+  // 声望（口碑）乘进去：扣过的声望在这里变成少挣的钱
+  const coins = Math.round(
+    (def?.pay ?? 100) * STAR_PAY[stars - 1] * (stars === 3 && score >= 0.95 ? 1.1 : 1) * repMult(g.s.rep),
+  );
   s.today[r.post] = (s.today[r.post] ?? 0) + 1;
   const res: ShiftResult = { day: g.s.clock.day, post: r.post, score, stars, coins, dims, work };
   s.history.push(res);

@@ -54,6 +54,14 @@ export interface Game {
   readonly features: readonly FeatureDef[];
 }
 
+/**
+ * 声望的用处：俱乐部的口碑决定来的人多不多，顶岗的进账按它乘（声望 0 → ×0.7，40 → ×1.0，100 → ×1.45）。
+ * 各玩法扣声望 = 以后少挣钱，收盘卡上写出来
+ */
+export function repMult(rep: number): number {
+  return Math.round((0.7 + 0.0075 * Math.max(0, Math.min(100, rep))) * 100) / 100;
+}
+
 export function newState(seed: number): GameState {
   return {
     v: 1,
