@@ -11,7 +11,7 @@
 // 命令：train(g, post) 教一个员工（花一笔培训费，之后每天收盘付工资）
 import type { FeatureDef, Game } from './core';
 import { type Reward, TIERS } from './posts';
-import { POST_DEFS } from './s1-shift';
+import { POST_DEFS, POST_NAME, type S1State } from './s1-shift';
 import type { ChoreKind, PostId } from './types';
 
 export interface S2State {
@@ -73,15 +73,32 @@ export function canTrain(g: Game, post: PostId): boolean {
 export function train(g: Game, post: PostId): boolean {
   if (!canTrain(g, post)) return false;
   st(g).staff[post] = { since: g.s.clock.day };
-  g.earn('s2', `train.${post}`, `培训员工 · ${post}`, -TRAIN_FEE);
+  g.earn('s2', `train.${post}`, `培训员工 · ${POST_NAME[post]}`, -TRAIN_FEE);
   g.log({
     f: 's2',
     key: `train.${post}`,
-    text: `总监把 ${post} 的活教会了一个员工（培训费 ${TRAIN_FEE}），以后这里有人守`,
+    text: `总监把${POST_NAME[post]}的活教会了一个员工（培训费 ${TRAIN_FEE}），以后这里有人守`,
     cash: -TRAIN_FEE,
   });
   g.emit({ f: 's2', type: 'trained', data: { post } });
   return true;
+}
+
+/**
+ * 员工替总监顶了一班（他守的岗位的高峰）：按 score（0..1，员工通常 0.5–0.6）记账、占掉这个岗位当天的限额、日志一行。
+ * 各岗位的演出在高峰里员工干完时调；返回进账
+ */
+export function staffShift(g: Game, post: PostId, score = 0.55): number {
+  if (!st(g).staff[post]) return 0;
+  const def = POST_DEFS[post];
+  const s1 = g.st<S1State>('s1');
+  if ((s1.today[post] ?? 0) >= (def?.cap ?? 1)) return 0;
+  s1.today[post] = (s1.today[post] ?? 0) + 1;
+  const coins = Math.round((def?.pay ?? 100) * (0.4 + 0.6 * score));
+  g.earn('s2', `staff.${post}`, `员工顶岗 · ${POST_NAME[post]}`, coins);
+  g.log({ f: 's2', key: `staff.${post}`, text: `${POST_NAME[post]}的员工顶了一班，进账 ${coins}`, cash: coins });
+  g.emit({ f: 's2', type: 'staff-shift', data: { post, score, coins } });
+  return coins;
 }
 
 export const S2: FeatureDef<S2State> = {
@@ -102,9 +119,10 @@ export const S2: FeatureDef<S2State> = {
   },
   close(g, s) {
     for (const [post, v] of Object.entries(s.staff)) {
-      if (!v) continue;
+      // 从第二天起付：当天教的人当天不付
+      if (!v || v.since >= g.s.clock.day) continue;
       const wage = POST_DEFS[post as PostId]?.wage ?? 100;
-      g.earn('s2', `wage.${post}`, `工资 · ${post}`, -wage);
+      g.earn('s2', `wage.${post}`, `工资 · ${POST_NAME[post as PostId]}`, -wage);
     }
   },
 };
