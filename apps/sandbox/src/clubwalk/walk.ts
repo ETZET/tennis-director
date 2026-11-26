@@ -944,6 +944,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
           params,
           quiet: PIXEL_HUD,
           peek: PIXEL_HUD ? (p) => hud?.peek(p) : undefined,
+          focus: PIXEL_HUD ? (a, dy) => hud?.focus(a, dy) : undefined,
           mats: dirKit.mats,
           scheme,
           // 通勤的替身：同一套 Q 版人（材质用总监那套），换装成要替的那个人
@@ -1185,6 +1186,14 @@ export function mountWalk(hooks: WalkHooks = {}) {
       scene,
       director,
       params,
+      assetCtx: (v = 0) => dirKit.ctxFor(v),
+      makePerson: (id, kind = 'adult') => {
+        const make = kind === 'kid' ? clubKid : kind === 'teen' ? clubBallKid : clubPlayer;
+        const obj = make(dirKit.ctxFor(0) as unknown as BaseCtx);
+        const p = id ? cast?.person(id) : undefined;
+        if (p && simDresser) simDresser.dress(obj, p.look);
+        return obj;
+      },
       region: (id) => {
         const L = lives.find((l) => l.def.id === id);
         return L?.region ? { region: L.region, jobs: L.jobs, root: L.root, visible: L.visible } : null;
