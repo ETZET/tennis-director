@@ -816,6 +816,6 @@ function showSheet() {
   document.body.appendChild(box);
 }
 
-export { hasIcon, iconRows, iconSpriteOf, registerIcons } from './icons';
-export type { HudKit, KitButton, KitCard, KitRow, Tone, WheelOpt } from './kit';
+export { hasIcon, iconRows, iconSpriteOf, miniSpriteOf, registerIcons } from './icons';
+export type { HudKit, KitButton, KitCard, KitLogLine, KitRow, Tone, WheelOpt } from './kit';
 export { mountKit } from './kit';

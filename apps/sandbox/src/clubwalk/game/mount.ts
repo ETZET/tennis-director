@@ -118,7 +118,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     });
   });
   // 日志按钮（因果日志，准则 3）
-  o.hud.addButton({ id: 'log', icon: 'cal', label: '日志', onTap: () => kit.log(game.s.log) });
+  o.hud.addButton({ id: 'log', icon: 'log', label: '日志', onTap: () => kit.log(game.s.log) });
 
   for (const P of PRESENTERS as Presenter[]) {
     try {
