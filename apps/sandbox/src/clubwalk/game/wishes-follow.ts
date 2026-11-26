@@ -1,0 +1,450 @@
+// S7 跟着总监走的人（大脚怪：最多 3 个朋友排成一串跟在后面）。用的是场景里那个人本身（不是替身）：长相、衣服、动作都是他。
+//
+// 和他原来的演出（场景的 life.ts、演员表的通勤 commute.ts）怎么不打架 —— 带走他的那一刻：
+//   1. 挪出区域：scene.attach(他)，他不再跟着区域藏 / 显示（总监走到别的区域，他照样在）。原来的位置放一个看不见的占位
+//      （同名、同 castId、userData 有 pose / setProp），演员表按顺序给没名字的位置编号（'#3'）时不会错位。
+//   2. 锁住 position：换成一个 Vector3，x / y / z 的写入不生效，只记下来（want，调试用）。life 每步照样写位置，写不进来；
+//      通勤每步读他的位置，读到的是跟着走的位置（连续的），不会当成瞬移去放替身。
+//   3. 接管 visible：读出来永远是 true；演出写的值记下来（lifeVisible），放回去时再交给原来的访问器（通勤的或普通属性）。
+//   4. 姿势、朝向：life 在同一步里先摆，这里后摆（游戏层的 step 在区域和演员表之后），画出来的是这里的。手里的东西先放下，回去时还给他。
+// 放回去（走回原位以后）：解锁 position、还 visible、挪回原来的父节点和顺序、删占位。他今天的演出接着演；他要是在
+// 演出里本来就在走动，下一步会被演出放到新的位置 —— 通勤把它当成一次瞬移处理（从出入口走过去），不会凭空出现。
+import * as THREE from 'three';
+import { setStride, strideOf } from '../../clubsite/people';
+import type { GameHost } from './host';
+
+export type FollowMode = 'join' | 'trail' | 'return' | 'visit';
+
+interface Home {
+  parent: THREE.Object3D;
+  holder: THREE.Object3D;
+  /** 带走时站在哪、朝哪（世界） */
+  x: number;
+  z: number;
+  yaw: number;
+  prop: string | null;
+}
+
+export interface Follower {
+  readonly id: string;
+  readonly obj: THREE.Object3D;
+  mode: FollowMode;
+  readonly home: Home;
+  /** 站定时摆的姿势（吃、喝、鼓掌）；null = 站着 */
+  act: string | null;
+  /** 好朋友来打招呼：到了以后挥手几秒 */
+  waved: number;
+}
+
+interface Inner extends Follower {
+  raw: { x: number; y: number; z: number };
+  want: { x: number; y: number; z: number; n: number };
+  lifeVisible: boolean;
+  visDesc: PropertyDescriptor | undefined;
+  origPos: THREE.Vector3;
+  path: [number, number][];
+  replanT: number;
+  phase: number;
+  yaw: number;
+  lostT: number;
+  t: number;
+  actPhase: number;
+}
+
+export interface FollowOpts {
+  /** 跟丢了（离总监太远太久）：他自己回去 */
+  onLost(id: string): void;
+  /** 走回原位、放回去了 */
+  onHome(id: string): void;
+  /** 来打招呼的好朋友走到跟前了 */
+  onGreet(id: string, obj: THREE.Object3D): void;
+}
+
+/** 排在总监身后多远（米）：第一个、之后每个 */
+const SLOT0 = 1.35;
+const SLOT_GAP = 1.05;
+/** 多远算跟上了 */
+const CAUGHT = 1.4;
+/** 多远、多久算跟丢 */
+const LOST_R = 26;
+const LOST_T = 3.5;
+/** 回去：走多久还没到就直接放回去（秒）；离总监多远就不用演走回去（看不见） */
+const RETURN_MAX = 70;
+const OFFSCREEN_R = 48;
+const TRAIL_STEP = 0.25;
+const TRAIL_MAX = 160;
+
+export interface Follow {
+  take(id: string, obj: THREE.Object3D, mode: 'join' | 'visit'): Follower | null;
+  /** 让他回去（走回原位） */
+  send(id: string): void;
+  /** 马上放回去（换天、读档） */
+  releaseAll(): void;
+  get(id: string): Follower | undefined;
+  has(id: string): boolean;
+  list(): Follower[];
+  /** 他现在在哪（世界 xz） */
+  pos(id: string): [number, number] | null;
+  setAct(id: string, pose: string | null): void;
+  step(dt: number, order: readonly string[]): void;
+}
+
+export function createFollow(host: GameHost, o: FollowOpts): Follow {
+  const { play, director, scene } = host;
+  const all = new Map<string, Inner>();
+  const trail: { x: number; z: number }[] = [];
+  const tv = new THREE.Vector3();
+
+  const nav = () => play.nav;
+  const heightAt = (x: number, z: number, y: number) => nav().height(x, z) ?? y;
+
+  function lockPosition(obj: THREE.Object3D) {
+    const orig = obj.position;
+    const raw = { x: orig.x, y: orig.y, z: orig.z };
+    const want = { x: orig.x, y: orig.y, z: orig.z, n: 0 };
+    const v = new THREE.Vector3();
+    for (const k of ['x', 'y', 'z'] as const) {
+      Object.defineProperty(v, k, {
+        configurable: true,
+        enumerable: true,
+        get: () => raw[k],
+        set: (n: number) => {
+          want[k] = n;
+          want.n++;
+        },
+      });
+    }
+    Object.defineProperty(obj, 'position', { configurable: true, enumerable: true, value: v });
+    return { orig, raw, want };
+  }
+
+  function take(id: string, obj: THREE.Object3D, mode: 'join' | 'visit'): Follower | null {
+    const cur = all.get(id);
+    if (cur) {
+      // 正往回走又叫回来
+      cur.mode = mode;
+      cur.t = 0;
+      cur.path = [];
+      cur.waved = 0;
+      return cur;
+    }
+    const parent = obj.parent;
+    if (!parent) return null;
+    obj.updateWorldMatrix(true, false);
+    tv.setFromMatrixPosition(obj.matrixWorld);
+    const ud = obj.userData;
+    const prop = (ud.prop?.() as string | null | undefined) ?? null;
+    const idx = parent.children.indexOf(obj);
+    // 1. 挪出区域 + 占位
+    scene.attach(obj);
+    const holder = new THREE.Object3D();
+    holder.name = obj.name;
+    holder.visible = false;
+    Object.assign(holder.userData, {
+      pose() {},
+      setProp() {},
+      personKind: ud.personKind,
+      castId: ud.castId,
+      castDressed: ud.castDressed,
+      s7holder: true,
+    });
+    parent.add(holder);
+    parent.children.splice(parent.children.indexOf(holder), 1);
+    parent.children.splice(Math.max(0, idx), 0, holder);
+    // 3. 接管 visible
+    const visDesc = Object.getOwnPropertyDescriptor(obj, 'visible');
+    const f = {} as Inner;
+    Object.defineProperty(obj, 'visible', {
+      configurable: true,
+      enumerable: true,
+      get: () => true,
+      set: (v: boolean) => {
+        f.lifeVisible = !!v;
+      },
+    });
+    // 2. 锁 position
+    const lk = lockPosition(obj);
+    ud.setProp?.(null);
+    ud.setSeat?.(null);
+    ud.lookAt?.(null);
+    const yaw = obj.rotation.y;
+    Object.assign(f, {
+      id,
+      obj,
+      mode,
+      home: { parent, holder, x: tv.x, z: tv.z, yaw, prop },
+      act: null,
+      waved: 0,
+      raw: lk.raw,
+      want: lk.want,
+      lifeVisible: true,
+      visDesc,
+      origPos: lk.orig,
+      path: [],
+      replanT: 0,
+      phase: 0,
+      yaw,
+      lostT: 0,
+      t: 0,
+      actPhase: 0,
+    } satisfies Inner);
+    all.set(id, f);
+    return f;
+  }
+
+  /** 放回去：解锁、还 visible、挪回原来的父节点和顺序 */
+  function restore(f: Inner) {
+    const { obj, home } = f;
+    Object.defineProperty(obj, 'position', { configurable: true, enumerable: true, value: f.origPos });
+    f.origPos.set(f.raw.x, f.raw.y, f.raw.z);
+    Object.defineProperty(
+      obj,
+      'visible',
+      f.visDesc ?? { configurable: true, enumerable: true, writable: true, value: true },
+    );
+    obj.visible = f.lifeVisible;
+    const p = home.parent;
+    p.attach(obj);
+    const i = p.children.indexOf(home.holder);
+    if (i >= 0) {
+      p.children.splice(p.children.indexOf(obj), 1);
+      p.children.splice(i, 0, obj);
+      p.remove(home.holder);
+    }
+    obj.rotation.y = home.yaw;
+    if (home.prop) obj.userData.setProp?.(home.prop);
+    obj.userData.pose?.('idle');
+    all.delete(f.id);
+    o.onHome(f.id);
+  }
+
+  function pushTrail() {
+    const d = director.position;
+    const h = trail[0];
+    if (!h || Math.hypot(d.x - h.x, d.z - h.z) >= TRAIL_STEP) {
+      trail.unshift({ x: d.x, z: d.z });
+      if (trail.length > TRAIL_MAX) trail.length = TRAIL_MAX;
+    }
+  }
+
+  /** 总监身后沿着他走过的路 dist 米的点 */
+  function behind(dist: number): [number, number] {
+    const d = director.position;
+    let ax = d.x;
+    let az = d.z;
+    let left = dist;
+    for (const p of trail) {
+      const l = Math.hypot(p.x - ax, p.z - az);
+      if (l >= left && l > 1e-6) {
+        const k = left / l;
+        return [ax + (p.x - ax) * k, az + (p.z - az) * k];
+      }
+      left -= l;
+      ax = p.x;
+      az = p.z;
+    }
+    return [ax, az];
+  }
+
+  function face(f: Inner, dx: number, dz: number, dt: number) {
+    const want = Math.atan2(dx, dz);
+    let a = want - f.yaw;
+    a -= Math.round(a / (Math.PI * 2)) * Math.PI * 2;
+    f.yaw += a * Math.min(1, dt * 10);
+  }
+
+  /** 朝一个点直走（沿路时一段一段） */
+  function moveTo(f: Inner, tx: number, tz: number, v: number, dt: number): number {
+    const ex = tx - f.raw.x;
+    const ez = tz - f.raw.z;
+    const l = Math.hypot(ex, ez);
+    if (l < 1e-4) return 0;
+    const s = Math.min(l, v * dt);
+    f.raw.x += (ex / l) * s;
+    f.raw.z += (ez / l) * s;
+    face(f, ex, ez, dt);
+    return s;
+  }
+
+  function walkPath(f: Inner, v: number, dt: number): number {
+    let step = v * dt;
+    let moved = 0;
+    while (step > 1e-6 && f.path.length) {
+      const [tx, tz] = f.path[0];
+      const l = Math.hypot(tx - f.raw.x, tz - f.raw.z);
+      if (l <= step) {
+        moveTo(f, tx, tz, l / Math.max(dt, 1e-6), dt);
+        f.raw.x = tx;
+        f.raw.z = tz;
+        step -= l;
+        moved += l;
+        f.path.shift();
+      } else {
+        moved += moveTo(f, tx, tz, step / Math.max(dt, 1e-6), dt);
+        step = 0;
+      }
+    }
+    return moved;
+  }
+
+  function plan(f: Inner, tx: number, tz: number) {
+    f.path = nav().findPath(f.raw.x, f.raw.z, tx, tz) ?? [[tx, tz]];
+  }
+
+  function animate(f: Inner, moved: number, dt: number) {
+    const ud = f.obj.userData;
+    if (moved > 1e-4) {
+      const stride = setStride(f.obj) || strideOf(f.obj);
+      f.phase = (f.phase + moved / stride) % 1;
+      ud.pose?.('walk', f.phase);
+      f.actPhase = 0;
+    } else {
+      const name = f.waved > 0 ? 'call' : (f.act ?? 'idle');
+      const per = (ud.period?.(name) as number | undefined) ?? 3;
+      f.actPhase = (f.actPhase + dt / per) % 1;
+      ud.pose?.(name, f.actPhase);
+    }
+    // 演出在同一步里可能又递了东西给他
+    if (ud.prop?.()) ud.setProp?.(null);
+    f.raw.y = heightAt(f.raw.x, f.raw.z, f.raw.y);
+    f.obj.rotation.y = f.yaw;
+  }
+
+  /**
+   * 走回哪：带走他的那个位置（演出放他的地方）。不追演出这会儿想让他在哪：有的演出按增量挪人（x += v·dt），锁着时记下的值不可信；
+   * 走回原位再放回去，绝对定位的演出下一步把他放到新位置（通勤当瞬移处理），增量的演出从原位接着演，都不会穿帮。
+   */
+  function homeTarget(f: Inner): [number, number] {
+    return [f.home.x, f.home.z];
+  }
+
+  function step(dt: number, order: readonly string[]) {
+    pushTrail();
+    const d = director.position;
+    let slot = 0;
+    const done: Inner[] = [];
+    // 排队的顺序 = 跟着的顺序（S7 的 party）
+    const list = [...all.values()].sort((a, b) => {
+      const ia = order.indexOf(a.id);
+      const ib = order.indexOf(b.id);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    for (const f of list) {
+      f.t += dt;
+      const dd = Math.hypot(f.raw.x - d.x, f.raw.z - d.z);
+      let moved = 0;
+      if (f.mode === 'join' || f.mode === 'trail') {
+        const want = SLOT0 + slot * SLOT_GAP;
+        slot++;
+        if (f.mode === 'join') {
+          f.replanT -= dt;
+          if (f.replanT <= 0 || !f.path.length) {
+            f.replanT = 0.8;
+            plan(f, d.x, d.z);
+          }
+          const v = Math.min(6, Math.max(2.6, 2.6 + (dd - 4) * 0.18));
+          moved = walkPath(f, v, dt);
+          if (dd <= want + CAUGHT) f.mode = 'trail';
+        } else {
+          const [tx, tz] = behind(want);
+          const gap = Math.hypot(tx - f.raw.x, tz - f.raw.z);
+          if (gap > 0.06) moved = moveTo(f, tx, tz, Math.min(6.5, gap * 3.2 + 0.4), dt);
+          else face(f, d.x - f.raw.x, d.z - f.raw.z, dt * 0.3);
+        }
+        if (dd > LOST_R) {
+          f.lostT += dt;
+          if (f.lostT > LOST_T) {
+            f.lostT = 0;
+            f.mode = 'return';
+            f.t = 0;
+            f.path = [];
+            o.onLost(f.id);
+          }
+        } else f.lostT = 0;
+      } else if (f.mode === 'visit') {
+        if (f.waved > 0) {
+          f.waved -= dt;
+          face(f, d.x - f.raw.x, d.z - f.raw.z, dt);
+          if (f.waved <= 0) {
+            f.mode = 'return';
+            f.t = 0;
+            f.path = [];
+          }
+        } else {
+          f.replanT -= dt;
+          if (f.replanT <= 0 || !f.path.length) {
+            f.replanT = 0.6;
+            plan(f, d.x, d.z);
+          }
+          moved = walkPath(f, 2.4, dt);
+          if (dd <= 1.7) {
+            f.waved = 1.8;
+            f.path = [];
+            o.onGreet(f.id, f.obj);
+          } else if (f.t > 12) {
+            f.mode = 'return';
+            f.t = 0;
+            f.path = [];
+          }
+        }
+      } else {
+        // 走回去
+        const [hx, hz] = homeTarget(f);
+        const left = Math.hypot(hx - f.raw.x, hz - f.raw.z);
+        if (left <= 0.35 || f.t > RETURN_MAX || dd > OFFSCREEN_R) {
+          f.raw.x = hx;
+          f.raw.z = hz;
+          done.push(f);
+          continue;
+        }
+        if (left < 2.5) {
+          // 最后几步直走：原位常在摊车、柜台里面（导航算挡着），寻路只能到边上，再规划会把他拉回边上来回晃
+          f.path = [];
+          moved = moveTo(f, hx, hz, 1.6, dt);
+        } else {
+          f.replanT -= dt;
+          if (f.replanT <= 0 || !f.path.length) {
+            f.replanT = 1;
+            plan(f, hx, hz);
+          }
+          moved = walkPath(f, 1.9, dt);
+          if (!f.path.length) moved += moveTo(f, hx, hz, 1.9, dt);
+        }
+      }
+      animate(f, moved, dt);
+    }
+    for (const f of done) restore(f);
+  }
+
+  return {
+    take,
+    send(id) {
+      const f = all.get(id);
+      if (!f || f.mode === 'return') return;
+      f.mode = 'return';
+      f.t = 0;
+      f.path = [];
+      f.act = null;
+    },
+    releaseAll() {
+      for (const f of [...all.values()]) {
+        const [hx, hz] = [f.home.x, f.home.z];
+        f.raw.x = hx;
+        f.raw.z = hz;
+        restore(f);
+      }
+    },
+    get: (id) => all.get(id),
+    has: (id) => all.has(id),
+    list: () => [...all.values()],
+    pos(id) {
+      const f = all.get(id);
+      return f ? [f.raw.x, f.raw.z] : null;
+    },
+    setAct(id, pose) {
+      const f = all.get(id);
+      if (f) f.act = pose;
+    },
+    step,
+  };
+}
