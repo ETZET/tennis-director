@@ -12,12 +12,17 @@ import type { PlazaRegion } from '../../clubplaza/scene';
 import {
   answerGrumble,
   BOX_DAYS,
+  buyLemons,
+  canTreat,
   collect,
   favorOf,
+  type GrumbleWhy,
   gift,
   isOpen,
+  lemonsFresh,
   mults,
   type Need,
+  needProgress,
   type Offer,
   offer,
   personName,
@@ -25,7 +30,9 @@ import {
   STALL_DEFS,
   STALLS,
   type StallId,
+  spoilLemons,
   step,
+  treat,
   view,
   visit,
 } from '../../clubsite/game/s9-stalls';
@@ -33,6 +40,7 @@ import type { KitCard, KitRow } from '../../clubsite/hud';
 import { registerActionIcon } from '../../clubsite/hud/acticons';
 import { iconSpriteOf } from '../../clubsite/hud/icons';
 import { blit, spriteCanvas } from '../../clubsite/hud/sprite';
+import type { Item } from '../../clubsite/play';
 import type { GameHost, RegionView } from './host';
 import {
   awning,
@@ -58,7 +66,7 @@ const TXT = {
   talkUpgrade: '聊升级',
   talkGrumble: '聊分成',
   collect: '收钱',
-  pickLemons: '拿柠檬',
+  pickLemons: '买柠檬',
   giveLemons: '给柠檬',
   lemons: '柠檬',
   invest: '入股',
@@ -67,16 +75,24 @@ const TXT = {
   daily: '每天分成',
   box: (d: number) => `钱柜 ${d} 天满`,
   poor: '钱不够',
-  favorNeed: '好感',
-  treat: '请他吃一份',
-  chat: '和他聊几句',
-  lemonNeed: '补货堆搬一箱柠檬',
+  treatsNeed: '连着来他摊上买',
+  buyOne: '买一份',
+  tomorrow: '今天买过了，明天再来',
+  treatRow: (have: number, want: number) => `连着来买 ${want} 天（${have}/${want}）`,
+  farAway: '要在他摊前买',
+  lemonNeed: '补货堆买一箱柠檬',
+  lemonSpoil: '18 点前送到，不然晒坏',
+  spoiled: '柠檬晒坏了',
   visitMul: '今天来过',
   favorMul: '好感',
   cutMul: '你拿',
   closed: '休息',
   grumble: (who: string) => `${who}：要多分点`,
-  why: { big: '生意做大了', full: '钱柜老是满着', favor: '心里不痛快' } as Record<'big' | 'full' | 'favor', string>,
+  why: { neglect: '钱柜满了才来收', absent: '好几天没来了', called: '把我叫走了', favor: '心里不痛快' } as Record<
+    GrumbleWhy,
+    string
+  >,
+  wave: '老板来了！',
   give: '让一成',
   keep: '不让',
   cut: '你拿',
@@ -91,7 +107,8 @@ const TXT = {
 };
 /** 每一档的图标（卡上、泡里、落下来的大图标） */
 const TIER_ICON = ['s9-stall', 's9-bag', 's9-sign', 's9-stall', 's9-lights', 's9-table', 's9-window'];
-const NEED_ICON: Record<Need['kind'], string> = { favor: 's9-heart', gift: 's9-lemon' };
+const NEED_ICON: Record<Need['kind'], string> = { treats: 's9-treat', gift: 's9-lemon' };
+const WHY_ICON: Record<GrumbleWhy, string> = { neglect: 's9-bag', absent: 'cal', called: 's9-zzz', favor: 's9-heart' };
 
 registerActionIcon(TXT.collect, 's9-bag');
 registerActionIcon(TXT.pickLemons, 's9-lemon');
@@ -164,6 +181,8 @@ export function presentStalls(host: GameHost): void {
   let pending: { id: StallId; kind: 'talk' | 'collect'; x: number; z: number } | null = null;
   /** 温德尔说过要柠檬以后，补货堆上才冒柠檬泡 */
   let lemonTold = false;
+  /** 买来的那箱柠檬（手里或地上） */
+  let lemonItem: Item | null = null;
   /** 今天已经打过招呼的摊（开场的那句话一天一次） */
   const greeted = new Set<string>();
   const dirDist = (x: number, z: number) => Math.hypot(host.director.position.x - x, host.director.position.z - z);
@@ -259,26 +278,24 @@ export function presentStalls(host: GameHost): void {
       // 小院 = 拖车西南、会所拱廊前那块空地（x −43…−38.6、z −20.6…−16.6）；北边 z −21 是球员走的路，东边是回收站。
       const accent = 'accBurger';
       talkXZ = L(-1.6, 2.15);
-      box = W(1, cashbox(ctx), -42.2, -19.8, 0.15);
-      boxStand = [-41.0, -19.6];
+      box = W(1, cashbox(ctx), -42.9, -20.0, 0.15);
+      boxStand = [-41.7, -19.8];
       // 2 招牌（小院西南角）+ 车身菜单板
-      W(2, sign(ctx, accent), -43.0, -17.2, 0.25);
+      W(2, sign(ctx, accent), -43.3, -17.6, 0.25);
       onCar(2, menuBoard(ctx, accent), -2.25, 1.0, 1.28);
       // 3 长篷：从翻板外沿再往外 1.4 米，罩住排队的地方
       onCar(3, awning(ctx, accent, -1.3, 1.95, 1.95, 2.85, 3.4, 2.45), 0, 0, 0);
       // 4 串灯：篷的两个外角 → 小院里的杆 → 招牌顶
       const [ax, az] = L(-1.2, 3.35);
       const [bx, bz] = L(1.85, 3.35);
-      pole(4, -41.0, -16.5, 2.8);
-      string(4, [ax, 2.45, az], [-41.0, 2.8, -16.5]);
-      string(4, [bx, 2.45, bz], [-41.0, 2.8, -16.5]);
-      string(4, [-41.0, 2.8, -16.5], [-43.0, 3.0, -17.2], 0.25);
-      // 5 两张桌子 + 冰柜
-      W(5, table(ctx, accent), -42.1, -18.0);
-      W(5, table(ctx, accent), -39.9, -17.7, 0.3);
-      W(5, cooler(ctx, accent), -40.2, -20.3, 0.2);
-      // 6 第二个窗口（小院东边的售卖亭）
-      W(6, counter(ctx, accent), -38.9, -19.2, -0.35);
+      pole(4, -41.6, -17.0, 2.8);
+      string(4, [ax, 2.45, az], [-41.6, 2.8, -17.0]);
+      string(4, [bx, 2.45, bz], [-41.6, 2.8, -17.0]);
+      // 5 桌子（奶油素面的伞）+ 冰柜
+      W(5, table(ctx, accent, true), -42.4, -18.3);
+      W(5, cooler(ctx, accent), -40.9, -20.4, 0.2);
+      // 6 第二个窗口（小院东北角的售卖亭，主色素面的篷）
+      W(6, counter(ctx, accent, true), -40.3, -18.6, -0.25);
       // 关门：窗口卷帘 + 窗前拦板
       const sh = shutter(ctx, 2.45, 1.16, 0.05, false);
       const [shx, shz] = L(0.25, 1.52);
@@ -308,8 +325,8 @@ export function presentStalls(host: GameHost): void {
       string(4, [49.6, 2.7, -34.7], [54.1, 2.7, -34.7]);
       string(4, [54.1, 2.7, -34.7], [54.1, 2.7, -29.8]);
       // 5 两张桌子 + 冰柜
-      W(5, table(ctx, accent), 51.2, -31.0);
-      W(5, table(ctx, accent), 53.2, -32.4, 0.4);
+      W(5, table(ctx, accent, true), 51.2, -31.0);
+      W(5, table(ctx, accent, true), 53.2, -32.4, 0.4);
       W(5, cooler(ctx, accent), 50.3, -30.3, -0.2);
       // 6 第二辆车
       const kitP = regionKit as PlazaRegion['kit'] | undefined;
@@ -360,6 +377,7 @@ export function presentStalls(host: GameHost): void {
       putLabel: TXT.giveLemons,
       onPutDown: (item) => {
         item.remove();
+        lemonItem = null;
         const r = gift(g, 'drinks');
         if (!r.ok) return;
         nudge('drinks', r.favor, r.memo);
@@ -424,6 +442,7 @@ export function presentStalls(host: GameHost): void {
   }
 
   function talkLabel(id: StallId): string {
+    if (play.held()?.id === 's9-lemons') return '';
     const o = offer(g, id);
     if (o.kind === 'invest' || o.kind === 'need') return TXT.talkInvest;
     if (o.kind === 'upgrade') return TXT.talkUpgrade;
@@ -441,14 +460,39 @@ export function presentStalls(host: GameHost): void {
     }
   }
 
-  /** 卡上"实际"那几行：今天来过、好感、让过的成数（不是 ×1 的才写） */
+  /** 乘子写成一句（"来过×1.25 心×1.15"）：卡上分成那一行、收钱的大数字下面 */
+  function mulText(id: StallId): string {
+    const m = mults(g, id);
+    const out: string[] = [];
+    if (m.visit !== 1) out.push(`来过×${m.visit}`);
+    if (m.favor !== 1) out.push(`心×${m.favor}`);
+    if (m.cut !== 1) out.push(`拿${Math.round(m.cut * 100)}%`);
+    return out.join(' ');
+  }
+  /** 收钱的大数字下面：图标 + 乘子 */
   function mulRows(id: StallId): KitRow[] {
     const m = mults(g, id);
     const rows: KitRow[] = [];
-    if (m.visit !== 1) rows.push({ icon: 'cal', text: TXT.visitMul, value: `×${m.visit}` });
-    if (m.favor !== 1) rows.push({ icon: 's9-heart', text: TXT.favorMul, value: `×${m.favor}` });
-    if (m.cut !== 1) rows.push({ icon: 's9-bag', text: TXT.cutMul, value: `${Math.round(m.cut * 100)}%` });
+    if (m.visit !== 1) rows.push({ icon: 'cal', value: `×${m.visit}` });
+    if (m.favor !== 1) rows.push({ icon: 's9-heart', value: `×${m.favor}` });
+    if (m.cut !== 1) rows.push({ icon: 's9-bag', value: `${Math.round(m.cut * 100)}%` });
     return rows;
+  }
+
+  /** 在达斯蒂摊上买一份（条件卡的按钮、人物卡的那一行都走这里） */
+  function doTreat(id: StallId): boolean {
+    const b = built.get(id);
+    if (!b || dirDist(b.talk.x, b.talk.z) > 8) {
+      host.hud.pop(TXT.farAway, null, 2);
+      return false;
+    }
+    const r = treat(g, id);
+    if (!r.ok) return false;
+    kit.float(vendorAnchor(id), '-6', 'loss', 's9-treat');
+    nudge(id, r.favor, r.memo);
+    const { have, want } = needProgress(g, id);
+    if (have >= want) setTimeout(() => void talkTo(id), 900);
+    return true;
   }
 
   async function talkTo(id: StallId): Promise<void> {
@@ -466,16 +510,46 @@ export function presentStalls(host: GameHost): void {
       case 'wait':
         return;
       case 'need': {
-        const rows: KitRow[] =
-          o.need.kind === 'favor'
-            ? [
-                { icon: 's9-heart', text: TXT.favorNeed, value: `${o.have.toFixed(1)}/${o.want}` },
-                { icon: 's9-treat', text: TXT.treat },
-                { icon: 'talk', text: TXT.chat },
-              ]
-            : [{ icon: 's9-lemon', text: TXT.lemonNeed }];
-        if (o.need.kind === 'gift') lemonTold = true;
-        await card({ icon: NEED_ICON[o.need.kind], title: `${who} · ${d.name}`, rows, sec: 3.2 });
+        if (o.need.kind === 'treats') {
+          const can = canTreat(g, id);
+          const r = await card({
+            icon: NEED_ICON.treats,
+            title: `${who} · ${d.name}`,
+            who: d.who,
+            rows: [
+              { icon: 'cal', text: TXT.treatRow(o.have, o.want) },
+              ...(can ? [] : [{ icon: 'cal', text: TXT.tomorrow }]),
+            ],
+            buttons: can
+              ? [
+                  { id: 'no', label: TXT.later },
+                  {
+                    id: 'buy',
+                    label: TXT.buyOne,
+                    icon: 's9-treat',
+                    gives: [
+                      { icon: 's9-bag', value: -o.need.price },
+                      { icon: 's9-heart', value: '+0.3' },
+                    ],
+                  },
+                ]
+              : undefined,
+            sec: can ? undefined : 3,
+          });
+          if (r === 'buy') doTreat(id);
+          return;
+        }
+        lemonTold = true;
+        await card({
+          icon: NEED_ICON.gift,
+          title: `${who} · ${d.name}`,
+          who: d.who,
+          rows: [
+            { icon: 's9-lemon', text: TXT.lemonNeed, value: -o.need.price },
+            { icon: 'cal', text: TXT.lemonSpoil },
+          ],
+          sec: 3.4,
+        });
         return;
       }
       case 'grumble': {
@@ -483,15 +557,21 @@ export function presentStalls(host: GameHost): void {
         const r = await card({
           icon: 's9-grr',
           title: TXT.grumble(who),
+          who: d.who,
           rows: [
-            { icon: o.why === 'big' ? 's9-stall' : o.why === 'full' ? 's9-bag' : 's9-heart', text: TXT.why[o.why] },
+            { icon: WHY_ICON[o.why], text: TXT.why[o.why] },
             { icon: 's9-bag', text: TXT.cut, value: `${pct(o.cut)}→${pct(o.next)}` },
-            { icon: 's9-heart', text: TXT.give, value: '+1.5' },
-            { icon: 's9-heart', text: TXT.keep, value: '-0.5' },
           ],
           buttons: [
-            { id: 'keep', label: TXT.keep },
-            { id: 'give', label: TXT.give, primary: true },
+            { id: 'keep', label: TXT.keep, gives: [{ icon: 's9-heart', value: -0.5 }] },
+            {
+              id: 'give',
+              label: TXT.give,
+              gives: [
+                { icon: 's9-bag', value: '-10%' },
+                { icon: 's9-heart', value: '+1.5' },
+              ],
+            },
           ],
         });
         if (r !== 'give' && r !== 'keep') return;
@@ -504,22 +584,33 @@ export function presentStalls(host: GameHost): void {
       case 'upgrade': {
         const up = o.kind === 'upgrade';
         const t = up ? o.tier : 1;
+        const mt = mulText(id);
         const rows: KitRow[] = [
-          { icon: 's9-bag', text: up ? TXT.upgrade : TXT.invest, value: -o.cost },
-          { icon: TIER_ICON[t], text: TXT.daily, value: up ? `${o.estFrom}→${o.est}` : `+${o.est}` },
-          ...mulRows(id),
+          {
+            icon: TIER_ICON[t],
+            text: mt ? `${TXT.daily}（${mt}）` : TXT.daily,
+            value: up ? `${o.estFrom}→${o.est}` : `+${o.est}`,
+          },
         ];
         if (!up) rows.push({ icon: 's9-bag', text: TXT.box(BOX_DAYS) });
-        rows.push({ icon: 's9-heart', text: who, value: up ? '+0.5' : '+1' });
         if (!o.afford) rows.push({ icon: 's9-bag', text: TXT.poor });
         const r = await card({
           icon: TIER_ICON[t],
-          title: `${TXT.thing[t]} · ${d.name}`,
+          title: up ? `${TXT.thing[t]} · ${d.name}` : `${TXT.invest} · ${d.name}`,
+          who: d.who,
           rows,
           buttons: o.afford
             ? [
                 { id: 'no', label: TXT.later },
-                { id: 'yes', label: up ? TXT.upgrade : TXT.invest, primary: true, icon: 's9-bag' },
+                {
+                  id: 'yes',
+                  label: up ? TXT.upgrade : TXT.invest,
+                  icon: 's9-bag',
+                  gives: [
+                    { icon: 's9-bag', value: -o.cost },
+                    { icon: 's9-heart', value: up ? '+0.5' : '+1' },
+                  ],
+                },
               ]
             : [{ id: 'no', label: TXT.later }],
         });
@@ -716,6 +807,16 @@ export function presentStalls(host: GameHost): void {
       // 营地鸭子："你当天去过才带客"：走到摊前（4 米内）记一次
       if (dirDist(b.talk.x, b.talk.z) < 4 && vw.open && visit(g, b.id) && vw.tier >= 1)
         kit.float(vendorAnchor(b.id), TXT.visitBonus, 'coin', 's9-bag');
+      // 摊主的脸色：好感高 → 走近时在窗口里招呼一声、冒个心（一天一次）；好感低 → 头上一直皱着眉
+      const near = dirDist(b.talk.x, b.talk.z) < 6 && vw.open;
+      const fav = favorOf(g, b.id);
+      const wkey = `wave:${b.id}:${g.s.clock.day}`;
+      if (near && fav >= 7 && vw.tier >= 1 && !greeted.has(wkey)) {
+        greeted.add(wkey);
+        kit.float(vendorAnchor(b.id), '', 'favor', 's9-heart');
+        say(b.id, TXT.wave);
+      }
+      kit.mark(`s9:mood:${b.id}`, near && fav < 4 ? vendorAnchor(b.id) : null, 's9-grr', 'loss');
       // 开场：第一次走近还没入股的摊，摊主招呼一句（一天一次）
       const key = `${b.id}:${g.s.clock.day}`;
       if (vw.tier === 0 && vw.open && dirDist(b.talk.x, b.talk.z) < 9 && !greeted.has(key)) {
@@ -742,13 +843,14 @@ export function presentStalls(host: GameHost): void {
         }
       }
     }
-    const busy = !!document.querySelector('.kit-veil');
+    const busy = !!document.querySelector('.kit-shade:not(.thru), .kit-veil');
     for (const id of STALLS) {
       const b = built.get(id);
       const u = uiOf(id);
       if (!b?.visibleRoot.visible || busy) {
         u.bub.hidden = true;
         u.ring.hidden = true;
+        kit.mark(`s9:bub:${id}`, null);
         continue;
       }
       // 泡
@@ -764,12 +866,16 @@ export function presentStalls(host: GameHost): void {
         }
         const a = vendorAnchor(id)();
         const p = a ? proj(a.add(new THREE.Vector3(0, 0.3, 0))) : null;
-        u.bub.hidden = !p;
-        if (p) {
+        // 安全区：避开左上的日钟、右上的钱、下面的按钮；出了安全区就交给 kit.mark 贴着画面边
+        const safe = !!p && p.x > 34 && p.x < innerWidth - 34 && p.y > 150 && p.y < innerHeight - 170;
+        u.bub.hidden = !safe;
+        if (p && safe) {
           u.bub.style.left = `${p.x}px`;
           u.bub.style.top = `${p.y - 4}px`;
         }
+        kit.mark(`s9:bub:${id}`, safe ? null : vendorAnchor(id), icon, 'plain');
       }
+      if (u.bub.hidden && (!icon || atTalk)) kit.mark(`s9:bub:${id}`, null);
       // 金环：过半才出
       const vw = view(g, id);
       const show = vw.tier >= 1 && vw.fill >= 0.5 && dirDist(b.boxTop.x, b.boxTop.z) < 18;
@@ -808,13 +914,39 @@ export function presentStalls(host: GameHost): void {
     priority: 2,
     stand: () => [FOOD_SPOTS.supply[0] + 0.6, FOOD_SPOTS.supply[1] + 0.6],
     pickLabel: () => TXT.pickLemons,
-    canPickUp: (s) => !s.held && view(g, 'drinks').tier === 0 && !view(g, 'drinks').gifted,
+    canPickUp: (s) =>
+      !s.held &&
+      view(g, 'drinks').tier === 0 &&
+      !view(g, 'drinks').gifted &&
+      !lemonItem &&
+      offer(g, 'drinks').kind !== 'closed'
+        ? g.s.clock.minute < 18 * 60
+        : false,
     onPickUp: (p) => {
+      if (!buyLemons(g, 'drinks')) return;
       const crate = lemonCrate(host.assetCtx(0) as unknown as PropCtx);
       host.scene.add(crate);
       const it = p.addItem({ id: 's9-lemons', name: TXT.lemons, obj: crate, carryPose: 'push', radius: 1.2 });
+      lemonItem = it;
       p.give(it);
+      kit.float(() => host.director.position.clone().add(new THREE.Vector3(0, 2.2, 0)), '-40', 'loss', 's9-lemon');
     },
+  });
+  // 柠檬晒到 18 点就坏：手里 / 地上的那箱没了
+  host.onStep(() => {
+    if (!lemonItem) return;
+    if (lemonItem.where === 'gone') {
+      lemonItem = null;
+      return;
+    }
+    if (!lemonsFresh(g, 'drinks')) {
+      const at = lemonItem.obj.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 1.2, 0));
+      if (lemonItem.where === 'held') play.take();
+      lemonItem.remove();
+      lemonItem = null;
+      spoilLemons(g, 'drinks');
+      kit.float(at, TXT.spoiled, 'loss', 's9-lemon');
+    }
   });
 
   g.on('s9/full', (ev) => {
@@ -823,22 +955,87 @@ export function presentStalls(host: GameHost): void {
   });
 
   // 点屏幕：离钱柜 / 谈话点 40 像素以内 = 走过去收钱 / 谈（排在演员表的"点人"前面，排队的人挡不住）
+  /** 钱柜在屏幕上的框（箱子 + 堆出来的钱袋），至少 56 像素见方 */
+  const corner = new THREE.Vector3();
+  function boxRect(b: Built, w: number, h: number) {
+    const p = b.box.position;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (const dx of [-0.75, 0.75])
+      for (const dz of [-0.5, 0.8])
+        for (const dy of [0, 1.5]) {
+          const q = play.project(corner.set(p.x + dx, p.y + dy, p.z + dz), w, h);
+          x0 = Math.min(x0, q.x);
+          x1 = Math.max(x1, q.x);
+          y0 = Math.min(y0, q.y);
+          y1 = Math.max(y1, q.y);
+        }
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const hw = Math.max(28, (x1 - x0) / 2 + 6);
+    const hh = Math.max(28, (y1 - y0) / 2 + 6);
+    return { x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh };
+  }
+  /** 点到了钱柜：在旁边就直接收，远了走过去收 */
+  function tapBox(b: Built) {
+    if (dirDist(b.box.position.x, b.box.position.z) < 2.4) {
+      pending = null;
+      play.busy({ name: 's9-collect', dur: 0.45, pose: 'pickup', mid: () => doCollect(b.id) });
+      return;
+    }
+    pending = { id: b.id, kind: 'collect', x: b.boxStand[0], z: b.boxStand[1] };
+    if (!play.walkTo(b.boxStand[0], b.boxStand[1])) pending = null;
+  }
+  // 点屏幕：点在钱柜的框里 = 收钱（排在演员表的"点人"前面；小院里人本来也被 cast.mute 静音了）
   const origTap = play.tapScreen.bind(play);
   play.tapScreen = (x, y, w, h) => {
     if (!play.isBusy()) {
       for (const b of built.values()) {
         if (!b.visibleRoot.visible) continue;
         const vw = view(g, b.id);
-        const pb = play.project(b.boxTop, w, h);
-        if (vw.tier >= 1 && vw.box >= 1 && Math.hypot(pb.x - x, pb.y - y) < 40) {
-          pending = { id: b.id, kind: 'collect', x: b.boxStand[0], z: b.boxStand[1] };
-          play.walkTo(b.boxStand[0], b.boxStand[1]);
+        if (vw.tier < 1 || vw.box < 1) continue;
+        const r = boxRect(b, w, h);
+        if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) {
+          tapBox(b);
           return;
         }
       }
     }
     origTap(x, y, w, h);
   };
+  // 小院里（离谈话点、钱柜 5 米内）人不抢动作键、点屏幕不选人
+  cast?.mute(() => {
+    for (const b of built.values()) {
+      if (!b.visibleRoot.visible) continue;
+      if (dirDist(b.talk.x, b.talk.z) < 4 || dirDist(b.box.position.x, b.box.position.z) < 5) return true;
+    }
+    return false;
+  });
+  // 达斯蒂的人物卡上一行：连着来买三天（买一份的按钮就在这儿，不用绕）
+  cast?.cardRow((pid) => {
+    const id = STALLS.find((k) => STALL_DEFS[k].who === pid);
+    if (!id || STALL_DEFS[id].need.kind !== 'treats' || view(g, id).tier > 0) return null;
+    const { have, want } = needProgress(g, id);
+    if (have >= want) return null;
+    const n = STALL_DEFS[id].need;
+    return {
+      icon: 's9-treat',
+      text: canTreat(g, id) ? TXT.treatRow(have, want) : TXT.tomorrow,
+      buttons: canTreat(g, id)
+        ? [
+            {
+              id: 's9-buy',
+              icon: 's9-treat',
+              label: TXT.buyOne,
+              gives: [{ icon: 's9-bag', value: n.kind === 'treats' ? -n.price : 0 }],
+              onTap: () => void doTreat(id),
+            },
+          ]
+        : undefined,
+    };
+  });
 
   host.onRegion((rid, v) => {
     for (const id of STALLS) if (STALL_DEFS[id].scene === rid) build(id, v);

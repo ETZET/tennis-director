@@ -186,7 +186,9 @@ export function sign(ctx: PropCtx, accent: string): THREE.Object3D {
   board.add(mesh('frame', [...fr, starGeo], ctx.mat(accent, { ...SIDE, lightUp: 0.8, edge: 0.2, convex: 0 })));
   g.add(board);
   // 板顶一盏灯：白天奶油，夜里亮
-  const lampGeo = [B(0.22, 0.16, 0.22, 0, 3.12, 0.12)];
+  // 方灯：一截短杆 + 0.3 见方的灯箱
+  g.add(mesh('lamp-stem', [B(0.06, 0.14, 0.06, 0, 3.1, 0)], ctx.mat('ironwork', { ...SIDE, edge: 0.3 })));
+  const lampGeo = [B(0.3, 0.3, 0.3, 0, 3.22, 0)];
   const day = mesh('lamp', lampGeo, ctx.mat('signPaint', { ...SIDE, edge: 0.3 }));
   const lit = mesh(
     'lamp-lit',
@@ -459,7 +461,7 @@ export function cooler(ctx: PropCtx, accent: string): THREE.Object3D {
 
 // ── 桌椅 + 伞 ──────────────────────────────────────────────────────
 /** 小圆桌（0.72，木面铁腿）+ 两只方凳 + 一把八片伞（主色 / 奶油相间，⌀ 2.0、顶 2.25） */
-export function table(ctx: PropCtx, accent: string): THREE.Object3D {
+export function table(ctx: PropCtx, accent: string, plain = false): THREE.Object3D {
   const g = new THREE.Group();
   g.name = 's9-table';
   // 桌面：八边形
@@ -510,7 +512,9 @@ export function table(ctx: PropCtx, accent: string): THREE.Object3D {
   }
   const canopy = (key: string, list: THREE.BufferGeometry[]) =>
     mesh(`canopy-${key}`, list, ctx.mat(key, { ...TOP, side: THREE.DoubleSide, convex: 0.25 }));
-  g.add(canopy(accent, parts[0]), canopy('clothWhite', parts[1]));
+  // plain = 奶油素面（挨着别的摊的条纹时，别再排一串彩条）
+  if (plain) g.add(canopy('clothWhite', [...parts[0], ...parts[1]]));
+  else g.add(canopy(accent, parts[0]), canopy('clothWhite', parts[1]));
   ctx.mats.prepare(g);
   return g;
 }
@@ -520,7 +524,7 @@ export function table(ctx: PropCtx, accent: string): THREE.Object3D {
  * 多开的一个窗口：一个小售卖亭（柜台 1.3 × 1.0 × 0.62，主色朝镜头的面 + 木台面）+ 两根杆撑一块条纹篷（主色 / 奶油），
  * 台上一台收银机、两只杯子。人手多了一个口子出货（分成涨）。
  */
-export function counter(ctx: PropCtx, accent: string): THREE.Object3D {
+export function counter(ctx: PropCtx, accent: string, plain = false): THREE.Object3D {
   const g = new THREE.Group();
   g.name = 's9-counter';
   g.add(mesh('body', [B(1.3, 0.96, 0.62, 0, 0, 0)], ctx.mat(accent, { ...SIDE, lightUp: 0.65 })));
@@ -550,10 +554,13 @@ export function counter(ctx: PropCtx, accent: string): THREE.Object3D {
     s.rotateX(0.32).translate(-0.75 + w * (i + 0.5), 2.1, 0.08);
     stripes[i % 2].push(s);
   }
-  g.add(
-    mesh('awning-a', stripes[0], ctx.mat(accent, { ...TOP })),
-    mesh('awning-b', stripes[1], ctx.mat('clothWhite', { ...TOP })),
-  );
+  // plain = 主色素面的篷
+  if (plain) g.add(mesh('awning', [...stripes[0], ...stripes[1]], ctx.mat(accent, { ...TOP })));
+  else
+    g.add(
+      mesh('awning-a', stripes[0], ctx.mat(accent, { ...TOP })),
+      mesh('awning-b', stripes[1], ctx.mat('clothWhite', { ...TOP })),
+    );
   g.add(mesh('till', [B(0.3, 0.2, 0.24, -0.35, 1.02, -0.05)], ctx.mat('metal', { ...SIDE, edge: 0.4 })));
   g.add(
     mesh(
