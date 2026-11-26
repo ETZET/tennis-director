@@ -6,6 +6,7 @@ import { createGame, FEATURES, type Game, type GameState } from '../../clubsite/
 import type { ChoreKind } from '../../clubsite/game/types';
 import { type HudKit, mountKit, type PixelHud } from '../../clubsite/hud';
 import type { Hud, Play } from '../../clubsite/play';
+import type { AssetCtx } from '../../clubsite/render/ctx';
 import type { CastMount } from '../cast';
 import { CLUB_ANCHORS } from './anchors';
 import type { GameHost, Presenter, RegionView } from './host';
@@ -20,6 +21,8 @@ export interface MountGameOpts {
   scene: THREE.Scene;
   director: THREE.Object3D;
   params: URLSearchParams;
+  assetCtx(variant?: number): AssetCtx;
+  makePerson(personId?: string | null, kind?: 'adult' | 'kid' | 'teen'): THREE.Object3D;
   region(id: string): RegionView | null;
   /** 现在接着的区域（mount 时补回调） */
   regionIds(): string[];
@@ -77,6 +80,8 @@ export function mountGame(o: MountGameOpts): GameMount {
     scene: o.scene,
     director: o.director,
     params,
+    assetCtx: o.assetCtx,
+    makePerson: o.makePerson,
     region: o.region,
     anchor(name) {
       return CLUB_ANCHORS[name] ?? o.anchors?.()[name] ?? null;
@@ -112,13 +117,23 @@ export function mountGame(o: MountGameOpts): GameMount {
       rows: c.lines.map((l) => ({
         icon: ICON_OF[l.f] ?? 'note',
         text: l.text,
-        value: l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
+        value: l.amount === 0 ? undefined : l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
       })),
       total: c.total,
     });
   });
   // 日志按钮（因果日志，准则 3）
-  o.hud.addButton({ id: 'log', icon: 'cal', label: '日志', onTap: () => kit.log(game.s.log) });
+  o.hud.addButton({ id: 'log', icon: 'log', label: '日志', onTap: () => kit.log(game.s.log) });
+
+  // 游戏层建好之前就接上的区域（开局就在画面里的前台、代客）：现在补挂 onChore（之后接上的走 attached）
+  const hookChore = (id: string) => {
+    const v = o.region(id);
+    if (v?.jobs?.onChore && !choreHooked.has(id)) {
+      choreHooked.add(id);
+      v.jobs.onChore((kind, n) => host.chore(kind as ChoreKind, n ?? 1));
+    }
+  };
+  for (const id of o.regionIds()) hookChore(id);
 
   for (const P of PRESENTERS as Presenter[]) {
     try {
@@ -170,24 +185,21 @@ export function mountGame(o: MountGameOpts): GameMount {
     attached(id) {
       const v = o.region(id);
       if (!v) return;
-      if (v.jobs?.onChore && !choreHooked.has(id)) {
-        choreHooked.add(id);
-        v.jobs.onChore((kind, n) => host.chore(kind as ChoreKind, n ?? 1));
-      }
+      hookChore(id);
       for (const fn of regionFns) fn(id, v);
     },
   };
 }
 
 const ICON_OF: Record<string, string> = {
-  s1: 'cal',
-  s2: 'wrench',
+  s1: 'clock',
+  s2: 'star',
   s3: 'key',
   s4: 'ball',
-  s5: 'roster',
-  s6: 'racket',
+  s5: 'ticket',
+  s6: 'string',
   s7: 'heart',
-  s8: 'map',
-  s9: 'box',
+  s8: 'sign',
+  s9: 'stall',
   core: 'note',
 };
