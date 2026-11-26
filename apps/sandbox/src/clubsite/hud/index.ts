@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import type { Daylight } from '../daylight';
 import { dayLook, type Weather } from '../daylight/sky';
 import type { Anchor, Play } from '../play';
+import { registeredActionIcon } from './acticons';
 import { drawClock } from './clock';
 import { CREAM, hex, INK } from './colors';
 import { textCanvas } from './font';
@@ -89,7 +90,7 @@ export interface PixelHud {
   /** 点人：头上一个奶油色小框，名字 + 一句话 */
   peek(p: Peek | null): void;
   /** 反馈：弹出来的东西（可选）+ 一行字 */
-  pop(text: string, icon?: IconId | null, sec?: number, who?: Who | null): void;
+  pop(text: string, icon?: IconId | string | null, sec?: number, who?: Who | null): void;
   /** 地点名（进一个区域时上方淡出） */
   place(name: string): void;
   setDebug(on: boolean): void;
@@ -101,6 +102,8 @@ export interface PixelHud {
 
 /** 活的名字 → 图标（场景的互动点只给中文名字；挑不出来就是球拍） */
 export function actionIcon(label: string): IconId {
+  const reg = registeredActionIcon(label);
+  if (reg) return reg as IconId;
   if (/说话|聊|签到/.test(label)) return 'talk';
   if (/电梯|货梯/.test(label)) return 'lift';
   if (/钥匙|代客|接车|停车|交车/.test(label)) return 'key';
@@ -529,7 +532,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   toastEl.className = 'pxh-toast gone';
   root.appendChild(toastEl);
   let toastTimer = 0;
-  function pop(text: string, ic: IconId | null = null, sec = 1.8, who: Who | null = null) {
+  function pop(text: string, ic: IconId | string | null = null, sec = 1.8, who: Who | null = null) {
     toastEl.replaceChildren();
     if (ic) toastEl.appendChild(view(icon(ic), 2, 'pxh-item'));
     const row = document.createElement('div');
@@ -612,7 +615,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     a.b.setAttribute('aria-label', text);
     a.id = text ? id : '';
     // 动作键在墨色小盘上：图标不要奶油贴纸边（只有墨描边），四周留出空，不碰环
-    if (text) put(a.ic, spriteCanvas(ICONS[id], id));
+    if (text) put(a.ic, spriteCanvas(iconSpriteOf(id), id));
     const n = /(\d+\s*\/\s*\d+)/.exec(text)?.[1]?.replace(/\s/g, '');
     a.key.hidden = !n;
     if (n) put(a.key, keyCanvas(n));
@@ -816,6 +819,7 @@ function showSheet() {
   document.body.appendChild(box);
 }
 
+export { registerActionIcon } from './acticons';
 export { hasIcon, iconRows, iconSpriteOf, registerIcons } from './icons';
 export type { HudKit, KitButton, KitCard, KitRow, Tone, WheelOpt } from './kit';
 export { mountKit } from './kit';
