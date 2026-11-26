@@ -11,7 +11,7 @@ import { act, activityOf, CAST, CLOSE, clockText, initState, memOf, OPEN, though
 import { CLOTH, HAIR, SKIN } from '../../clubsite/cast/colors';
 import type { ActionId, ActResult, CastPerson, CastState } from '../../clubsite/cast/types';
 import { SCENE_NAME } from '../../clubsite/cast/types';
-import type { Peek, Who } from '../../clubsite/hud';
+import { lang, type Peek, type Who } from '../../clubsite/hud';
 import { createDresser } from '../../clubsite/people/dress';
 import type { Play } from '../../clubsite/play';
 import { Binder, type Bound, headHeight, type LiveLike } from './bind';
@@ -473,7 +473,7 @@ export function mountCast(o: MountCastOpts): CastMount {
         at: () => at,
         radius: 2,
         priority: -1,
-        label: TXT.talkTo(name.split(' ')[0]),
+        label: TXT.talkTo(lang() === 'en' ? name.split(' ')[0] : p?.nameZh || name.split(' ')[0]),
         autoUse: true,
         canUse: () => !panelOpen() && !muted(),
         onUse: () => {
