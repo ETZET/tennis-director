@@ -66,7 +66,7 @@ const CSS = `
 .s3-chip.no{background:#d8d2e4;color:#4a4468}
 .s3-go{min-width:64px;min-height:44px;border:2px solid ${hex(INK)};border-radius:6px;background:${hex(INK)};color:${hex(CREAM)};font:inherit;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 8px}
 .s3-arrow{position:absolute;width:0;height:0;pointer-events:none}
-.s3-arrow canvas{position:absolute;transform:translate(-50%,-50%)}
+.s3-arrow>canvas{position:absolute;transform:translate(-50%,-50%)}
 .s3-arrow .d{position:absolute;transform:translate(-50%,0);top:22px;white-space:nowrap;display:flex;align-items:center;gap:2px;font:600 12px system-ui,"PingFang SC",sans-serif;color:${hex(CREAM)};
   text-shadow:1px 0 ${hex(INK)},-1px 0 ${hex(INK)},0 1px ${hex(INK)},0 -1px ${hex(INK)}}
 `;

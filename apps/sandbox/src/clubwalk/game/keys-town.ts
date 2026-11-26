@@ -1,9 +1,9 @@
 // S3 钥匙在镇上（只在山谷 valley.html 里挂；host.hasTown）：
 //   市政厅 1 号窗口（窗口上挂一块证书牌，一进门箭头就指着它）"办证"：挑一张证 → 代价卡（钱、要等几小时、那几小时哪些岗位的高峰会空着、估计少挣多少）
 //     → "等着办"（圆形转场、钟往前拨；17 点前办不完的不收）或"明天取"（今天交钱，明天再跑一趟来取）。
-//   报社总编、学校的校队教练：第一回见面托你一件小事（拍张俱乐部的照片 / 买桶新球），办好了再来 = 认识了。
-//   日出公园：黄昏那个孩子真的在对墙打球（下雨不来），站在旁边看一会儿（进度环挂在他头上）。
-//   离开俱乐部一趟回来：一张"你不在的时候"卡 —— 哪些岗位的高峰没人顶、少挣多少、声望扣了多少（s3-keys 的 settleAway，真扣）。
+//   报社总编、学校的校队教练：第一回见面托你一件小事（黄昏拍张喷泉 / 买桶新球），办好了交给他，隔天再去一趟 = 认识了。
+//   日出公园：黄昏那个孩子真的在对墙打球（下雨不来），站定、面向他看一会儿（进度环挂在他头上）。
+//   离开俱乐部一趟回来：一张"你不在的时候"卡 —— 哪些岗位的高峰没人顶、少挣多少（准则 5：那几个高峰就是 0，不另外扣）。
 // 只调 clubsite/game/s3-keys 的命令；数都在那里算。
 import * as THREE from 'three';
 import { POST_NAME } from '../../clubsite/game/s1-shift';
@@ -55,7 +55,10 @@ const TXT = {
   kidWatch: '看他打球',
   awayTitle: '你不在的时候',
   calm: '你不在 · 俱乐部没出事',
-  rep: '声望',
+  less: (n: number) => `少挣 ${n}`,
+  tomorrowPaper: '明天见报，明天再来',
+  tomorrowCoach: '明天来看孩子们练',
+  comeTomorrow: '明天再来',
 };
 
 /** 岗位的图标（"你不在的时候"卡、代价卡） */
@@ -146,15 +149,36 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
         { icon: 's3-lock', text: def.lock },
         { icon: 's3-hours', text: okWait ? TXT.wait(hours) : TXT.late },
         ...(okWait
-          ? lines.map((l) => ({ icon: POST_ICON[l.post], text: TXT.empty(POST_NAME[l.post]), value: -l.loss }))
+          ? lines.map((l) => ({ icon: POST_ICON[l.post], text: TXT.empty(POST_NAME[l.post]), value: TXT.less(l.loss) }))
           : []),
         { icon: 's3-cert', text: TXT.later },
       ],
-      coins: -(def.fee ?? 0),
       buttons: [
         { id: 'no', label: TXT.no },
-        { id: 'later', label: TXT.goLater, icon: 's3-cert' },
-        ...(okWait ? [{ id: 'wait', label: TXT.goWait, primary: true, icon: 's3-hours' }] : []),
+        {
+          id: 'later',
+          label: TXT.goLater,
+          icon: 's3-cert',
+          gives: [
+            { icon: 'coin', value: -(def.fee ?? 0) },
+            { icon: 'risk', value: '再跑一趟' },
+          ],
+        },
+        ...(okWait
+          ? [
+              {
+                id: 'wait',
+                label: TXT.goWait,
+                primary: true,
+                icon: 's3-hours',
+                gives: [
+                  { icon: 'coin', value: -(def.fee ?? 0) },
+                  { icon: 'clock', value: `${hours}小时` },
+                  { icon: 'director', value: '不在' },
+                ],
+              },
+            ]
+          : []),
       ],
     });
     if (btn !== 'wait' && btn !== 'later') return;
@@ -209,6 +233,14 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
             sec: 4.5,
           });
         else if (r.stage === 'waiting') hud.pop(TXT.notYet(itemName), task.item === 'photo' ? null : 'ball', 2.2);
+        else if (r.stage === 'handed')
+          void kit.card({
+            icon: 's3-who',
+            title: task.who,
+            rows: [{ icon: 's3-hours', text: task.item === 'photo' ? TXT.tomorrowPaper : TXT.tomorrowCoach }],
+            sec: 4,
+          });
+        else if (r.stage === 'tomorrow') hud.pop(TXT.comeTomorrow, null, 2.2);
       },
     });
   };
@@ -302,7 +334,13 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
         watch = 0;
         return;
       }
-      if (d < 7 && on) {
+      // 站定（不在走）、脸朝着孩子（±60°）才算在看；走过去的路上不算
+      const st = play.state();
+      const fx = Math.sin(st.yaw);
+      const fz = Math.cos(st.yaw);
+      const facing = d > 0.1 && (fx * (kx - dp.x) + fz * (kz - dp.z)) / d > 0.5;
+      const still = st.speed < 0.2;
+      if (d < 7 && on && still && facing) {
         watch += dt;
         kit.ring('s3:kid', ringAt, Math.min(1, watch / 4), 's3-been');
         if (watch >= 4) {
@@ -310,8 +348,10 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
           been(g, 'kid');
         }
       } else {
-        if (watch) kit.ring('s3:kid', null);
-        watch = 0;
+        if (watch && !(d < 7 && on)) {
+          kit.ring('s3:kid', null);
+          watch = 0;
+        }
         if (d < 6 && !on && warned !== g.s.clock.day) {
           warned = g.s.clock.day;
           hud.pop(host.day.current === 'rain' ? TXT.kidRain : TXT.kidLate, null, 2.4);
@@ -320,7 +360,7 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
     });
   }
 
-  // ── 不在俱乐部：出去的时刻记下，回来时结算（错过的高峰真的扣声望），弹"你不在的时候"卡 ──
+  // ── 不在俱乐部：出去的时刻记下，回来时结算（那几个高峰就是 0，不另外罚；收盘卡上一行注明"总监在镇上"），弹"你不在的时候"卡 ──
   let away: { day: number; minute: number } | null = null;
   host.onStep(() => {
     const p = host.director.position;
@@ -340,8 +380,7 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
         rows: [
           ...r.lines
             .slice(0, 3)
-            .map((l) => ({ icon: POST_ICON[l.post], text: TXT.empty(POST_NAME[l.post]), value: -l.loss })),
-          { icon: 's3-heart', text: TXT.rep, value: r.rep },
+            .map((l) => ({ icon: POST_ICON[l.post], text: TXT.empty(POST_NAME[l.post]), value: TXT.less(l.loss) })),
         ],
         sec: 7,
       });

@@ -78,7 +78,7 @@ export const KEYS: readonly KeyDef[] = [
   // ── 做过什么 ──
   {
     id: 'grounds',
-    gain: '会员租发球机 +80/天',
+    gain: '推发球机去场上 +90/天',
     kind: 'did',
     name: '场地主管',
     icon: 's3-shed',
@@ -89,7 +89,7 @@ export const KEYS: readonly KeyDef[] = [
   },
   {
     id: 'memberday',
-    gain: '每周一次 +500',
+    gain: '每周一次 · 看天看广告',
     kind: 'did',
     name: '会员日',
     icon: 's3-tent',
@@ -117,10 +117,10 @@ export const KEYS: readonly KeyDef[] = [
     kind: 'who',
     name: '认识总编',
     icon: 's3-news',
-    lock: '车道边的广告牌',
-    how: '给总编带张俱乐部照片',
+    lock: '广场边的广告牌',
+    how: '给总编拍黄昏的喷泉',
     town: true,
-    task: { item: 'photo', who: '总编', ask: '拍张俱乐部的照片给我' },
+    task: { item: 'photo', who: '总编', ask: '拍张黄昏的喷泉给我，要有夕阳' },
   },
   {
     id: 'coach',
@@ -177,12 +177,22 @@ export const KIND_ORDER: readonly KeyKind[] = ['cert', 'who', 'been', 'did'];
 
 /** 钥匙开出来的东西每天的进账（收盘结一次） */
 export const INCOME = {
-  grounds: 80,
+  grounds: 90,
   liquor: 200,
   coach: 120,
   ad: 90,
-  memberDay: 500,
+  /** 会员日：来的人的基数；登着广告再加；按天气打折（presenter 开会员日时把天气折成 k 传进来） */
+  memberDay: 260,
+  memberDayAd: 160,
 } as const;
+/** 会员日要总监在帐篷主持多少游戏分钟（错过一个高峰） */
+export const MEMBER_DAY_HOST = 60;
+/** 天气 → 会员日来人的折扣 */
+export const MEMBER_DAY_WEATHER: Record<string, number> = { clear: 1, cloudy: 1, overcast: 0.8, dust: 0.5, rain: 0.35 };
+/** 拍照的时间窗：黄昏的喷泉 */
+export const PHOTO_WIN: readonly [number, number] = [17 * 60, 19 * 60 + 30];
+/** 发球机能推去的场 */
+export type MachineCourt = 'member' | 'practice';
 export const AD_FEE = 180;
 export const AD_DAYS = 7;
 export const MEMBER_DAY_FEE = 150;
@@ -204,6 +214,15 @@ export interface S3State {
   adUntil: number;
   /** 上一次办会员日是第几天（0 = 没办过） */
   memberDay: number;
+  /** 认识谁：哪天把东西交给他（第二天再去一趟才算认识） */
+  handed?: Partial<Record<KeyId, number>>;
+  /** 登过几回广告（回报递减） */
+  adCount?: number;
+  /** 会员日：主持了多少分钟、天气折扣 */
+  mdHosted?: number;
+  mdK?: number;
+  /** 发球机今天推到了哪片场 */
+  machine?: { day: number; court: MachineCourt } | null;
 }
 
 const st = (g: Game) => g.st<S3State>('s3');
@@ -212,6 +231,11 @@ function norm(s: S3State): S3State {
   s.asked ??= {};
   s.items ??= {};
   s.pending ??= {};
+  s.handed ??= {};
+  s.adCount ??= 0;
+  s.mdHosted ??= 0;
+  s.mdK ??= 1;
+  s.machine ??= null;
   return s;
 }
 
@@ -262,19 +286,18 @@ export function awayCost(g: Game, from: number, to: number): AwayLine[] {
   return out.sort((x, y) => y.loss - x.loss);
 }
 
-/** 回到俱乐部：错过的高峰真的算数 —— 每个最多扣 1 声望（会员干等），最多扣 3；记进日志；发 s3/away */
-export function settleAway(g: Game, from: number, to: number): { lines: AwayLine[]; rep: number } {
+/**
+ * 回到俱乐部：错过的高峰。不额外罚（准则 5：没人就是零、不倒扣）—— 那几个高峰今天就是 0，
+ * 收盘卡上留一行 0 注明"总监在镇上"，日志里写少挣了多少；发 s3/away（演出画"你不在的时候"卡）。
+ */
+export function settleAway(g: Game, from: number, to: number): { lines: AwayLine[] } {
   const lines = awayCost(g, from, to);
-  const rep = -Math.min(3, lines.length);
-  if (rep) g.repDelta(rep);
-  for (const l of lines.slice(0, 3))
-    g.log({
-      f: 's3',
-      key: `away.${l.post}`,
-      text: `总监不在俱乐部，${POST_NAME[l.post]}高峰没人顶：会员干等，声望 −1`,
-    });
+  for (const l of lines) {
+    g.earn('s3', `away.${l.post}`, `${POST_NAME[l.post]}高峰 · 总监在镇上`, 0);
+    g.log({ f: 's3', key: `away.${l.post}`, text: `总监在镇上，${POST_NAME[l.post]}高峰没人顶，少挣约 ${l.loss}` });
+  }
   g.emit({ f: 's3', type: 'away', data: { from, to, lines } });
-  return { lines, rep };
+  return { lines };
 }
 
 // ── 证书 ──────────────────────────────────────────────────────────────────────
@@ -344,6 +367,8 @@ export function pendingOf(g: Game): Partial<Record<KeyId, number>> {
 export type MeetResult =
   | { stage: 'asked'; item: ItemId; ask: string }
   | { stage: 'waiting'; item: ItemId; ask: string }
+  | { stage: 'handed'; who: string }
+  | { stage: 'tomorrow'; who: string }
   | { stage: 'got' }
   | { stage: 'none' };
 
@@ -358,10 +383,21 @@ export function meet(g: Game, key: string): MeetResult {
     g.log({ f: 's3', key: `ask.${def.id}`, text: `见了${who}，${who}说：${ask}` });
     return { stage: 'asked', item, ask };
   }
+  const handed = s.handed?.[def.id];
+  if (handed != null) {
+    if (handed >= g.s.clock.day) return { stage: 'tomorrow', who };
+    grant(g, def.id, `隔天又去见了${who}一回，算是认识了`);
+    return { stage: 'got' };
+  }
   if (!s.items[item]) return { stage: 'waiting', item, ask };
   delete s.items[item];
-  grant(g, def.id, `把${item === 'photo' ? '照片' : '新球'}交给了${who}，算是认识了`);
-  return { stage: 'got' };
+  (s.handed ??= {})[def.id] = g.s.clock.day;
+  g.log({
+    f: 's3',
+    key: `hand.${def.id}`,
+    text: `把${item === 'photo' ? '照片' : '新球'}交给了${who}，${who}说${item === 'photo' ? '明天见报' : '明天来看孩子们练'}`,
+  });
+  return { stage: 'handed', who };
 }
 
 /** 托的事在不在办（演出层决定显不显示"拍照""买球"） */
@@ -374,11 +410,21 @@ export function holding(g: Game, item: ItemId): boolean {
   return !!norm(st(g)).items[item];
 }
 
-/** 托的事办好了（拍到照片） */
+/** 现在能拍到总编要的那张（黄昏的喷泉） */
+export function photoNow(g: Game): boolean {
+  return inWin(g.s.clock.minute, PHOTO_WIN);
+}
+
+/** 托的事办好了（拍到照片：只有黄昏能拍） */
 export function fetch(g: Game, item: ItemId): boolean {
   if (!wanted(g, item)) return false;
+  if (item === 'photo' && !photoNow(g)) return false;
   norm(st(g)).items[item] = true;
-  g.log({ f: 's3', key: `item.${item}`, text: item === 'photo' ? '在喷泉边给俱乐部拍了张照片' : '买了一桶新球' });
+  g.log({
+    f: 's3',
+    key: `item.${item}`,
+    text: item === 'photo' ? '黄昏在喷泉边拍了张照片，夕阳正落在棕榈后面' : '买了一桶新球',
+  });
   return true;
 }
 
@@ -433,10 +479,13 @@ export function progress(g: Game, key: string, favor?: number): { done: number; 
   const def = KEY_OF[key];
   const s = norm(st(g));
   if (!def) return { done: 0, of: 1 };
-  const of = def.did?.length ?? (def.task ? 3 : def.favor ? def.favor.at + 1 : def.kind === 'cert' ? 2 : 1);
+  const of = def.did?.length ?? (def.task ? 4 : def.favor ? def.favor.at + 1 : def.kind === 'cert' ? 2 : 1);
   if (has(g, key)) return { done: of, of };
   if (def.did) return { done: def.did.filter((grp) => groupDone(g, grp)).length, of };
-  if (def.task) return { done: (s.asked[def.id] != null ? 1 : 0) + (s.items[def.task.item] ? 1 : 0), of };
+  if (def.task) {
+    if (s.handed?.[def.id] != null) return { done: 3, of };
+    return { done: (s.asked[def.id] != null ? 1 : 0) + (s.items[def.task.item] ? 1 : 0), of };
+  }
   if (def.favor) return { done: Math.min(def.favor.at, Math.floor(favor ?? 0)), of };
   if (def.kind === 'cert') return { done: s.pending[def.id] ? 1 : 0, of };
   return { done: 0, of };
@@ -452,11 +501,12 @@ export function placeAd(g: Game): { ok: boolean; reason?: 'key' | 'running' | 'c
   if (s.adUntil >= day) return { ok: false, reason: 'running' };
   if (g.s.cash < AD_FEE) return { ok: false, reason: 'cash' };
   s.adUntil = day + AD_DAYS - 1;
+  s.adCount = (s.adCount ?? 0) + 1;
   g.earn('s3', 'ad.fee', '登广告（报社）', -AD_FEE);
   g.log({
     f: 's3',
     key: 'ad',
-    text: `在《沙漠太阳报》登了 ${AD_DAYS} 天广告（${AD_FEE}），车道边的牌子也换上了`,
+    text: `在《沙漠太阳报》登了 ${AD_DAYS} 天广告（${AD_FEE}），广场边的牌子也换上了`,
     cash: -AD_FEE,
   });
   return { ok: true };
@@ -466,12 +516,22 @@ export function adRunning(g: Game): boolean {
   return st(g).adUntil >= g.s.clock.day;
 }
 
+/** 第 n 回登广告每天多来的散客（看的人越来越不新鲜：每回少 25%，最少 30%） */
+export function adIncome(n: number): number {
+  return Math.round((INCOME.ad * Math.max(0.3, 1 - 0.25 * (n - 1))) / 5) * 5;
+}
+
+/** 下一回登广告每天能多来多少 */
+export function adNext(g: Game): number {
+  return adIncome((norm(st(g)).adCount ?? 0) + 1);
+}
+
 /**
  * 办会员日（会员日钥匙；一周一次；上午开）：先花一笔（蛋糕、奖品），收盘时会员带朋友来的进账 + 声望。
  * 代价：会员日占着会员和晚上的人手 —— 那晚日落吧不开（有酒牌的话少一晚的进账）。
  */
-export function holdMemberDay(g: Game): { ok: boolean; reason?: 'key' | 'soon' | 'late' | 'cash' } {
-  const s = st(g);
+export function holdMemberDay(g: Game, weatherK = 1): { ok: boolean; reason?: 'key' | 'soon' | 'late' | 'cash' } {
+  const s = norm(st(g));
   const day = g.s.clock.day;
   if (!has(g, 'memberday')) return { ok: false, reason: 'key' };
   if (s.memberDay === day || (s.memberDay > 0 && day - s.memberDay < MEMBER_DAY_GAP))
@@ -479,6 +539,8 @@ export function holdMemberDay(g: Game): { ok: boolean; reason?: 'key' | 'soon' |
   if (g.s.clock.minute >= MEMBER_DAY_BEFORE) return { ok: false, reason: 'late' };
   if (g.s.cash < MEMBER_DAY_FEE) return { ok: false, reason: 'cash' };
   s.memberDay = day;
+  s.mdHosted = 0;
+  s.mdK = weatherK;
   g.earn('s3', 'memberday.cost', '会员日 · 蛋糕和奖品', -MEMBER_DAY_FEE);
   g.log({
     f: 's3',
@@ -491,6 +553,47 @@ export function holdMemberDay(g: Game): { ok: boolean; reason?: 'key' | 'soon' |
 
 export function memberDayToday(g: Game): boolean {
   return st(g).memberDay === g.s.clock.day;
+}
+
+/** 总监在帐篷主持（演出每步喂分钟）：返回主持满了没有 */
+export function hostMemberDay(g: Game, minutes: number): boolean {
+  const s = norm(st(g));
+  if (!memberDayToday(g)) return false;
+  const before = s.mdHosted ?? 0;
+  s.mdHosted = Math.min(MEMBER_DAY_HOST, before + minutes);
+  if (before < MEMBER_DAY_HOST && s.mdHosted >= MEMBER_DAY_HOST)
+    g.log({ f: 's3', key: 'memberday.hosted', text: '总监在帐篷主持了一个钟头：抽奖、切蛋糕、给新会员签名' });
+  return s.mdHosted >= MEMBER_DAY_HOST;
+}
+
+export function memberDayHosted(g: Game): number {
+  return norm(st(g)).mdHosted ?? 0;
+}
+
+/** 会员日收盘的进账：基数 +（登着广告）× 天气；没主持满只来三成 */
+export function memberDayIncome(g: Game): number {
+  const s = norm(st(g));
+  const base = INCOME.memberDay + (adRunning(g) ? INCOME.memberDayAd : 0);
+  const hosted = (s.mdHosted ?? 0) >= MEMBER_DAY_HOST ? 1 : 0.3;
+  return Math.round((base * (s.mdK ?? 1) * hosted) / 10) * 10;
+}
+
+/** 发球机推到一片场（场地主管；一天一次，第二天早上回器材间） */
+export function deployMachine(g: Game, court: MachineCourt): boolean {
+  const s = norm(st(g));
+  if (!has(g, 'grounds') || s.machine?.day === g.s.clock.day) return false;
+  s.machine = { day: g.s.clock.day, court };
+  g.log({
+    f: 's3',
+    key: 'machine',
+    text: `总监把发球机推到了${court === 'member' ? '会员场' : '练习场'}，会员排着队练`,
+  });
+  return true;
+}
+
+export function machineToday(g: Game): MachineCourt | null {
+  const m = norm(st(g)).machine;
+  return m && m.day === g.s.clock.day ? m.court : null;
 }
 
 /** 日落吧今晚开不开（有酒牌、不是会员日） */
@@ -512,23 +615,36 @@ export const S3: FeatureDef<S3State> = {
   init(g) {
     g.provide('s3.has', (k: string) => has(g, k));
     g.provide('s3.keys', () => Object.keys(st(g).got));
-    return { got: {}, asked: {}, items: {}, pending: {}, adUntil: 0, memberDay: 0 };
+    return {
+      got: {},
+      asked: {},
+      items: {},
+      pending: {},
+      adUntil: 0,
+      memberDay: 0,
+      handed: {},
+      adCount: 0,
+      mdHosted: 0,
+      mdK: 1,
+      machine: null,
+    };
   },
   on(g, _s, ev) {
     if (ev.f === 'core' && ev.type === 'chore') checkDid(g);
   },
   close(g, s) {
     const day = g.s.clock.day;
-    if (s.got.grounds) g.earn('s3', 'grounds', '器材间 · 会员租发球机', INCOME.grounds);
+    norm(s);
+    if (s.got.grounds && s.machine?.day === day) g.earn('s3', 'grounds', '发球机 · 会员租着练', INCOME.grounds);
     if (s.got.liquor) {
       if (s.memberDay === day) g.log({ f: 's3', key: 'liquor.closed', text: '会员日占着草坪和人手，日落吧今晚没开' });
       else g.earn('s3', 'liquor', '日落吧', INCOME.liquor);
     }
     if (s.got.coach && isWeekday(day)) g.earn('s3', 'coach', '青训角 · 课费', INCOME.coach);
-    if (s.adUntil >= day) g.earn('s3', 'ad', '广告带来的散客', INCOME.ad);
+    if (s.adUntil >= day) g.earn('s3', 'ad', '广告带来的散客', adIncome(s.adCount ?? 1));
     if (s.memberDay === day) {
-      g.earn('s3', 'memberday', '会员日 · 带朋友来', INCOME.memberDay);
-      g.repDelta(2);
+      g.earn('s3', 'memberday', '会员日 · 带朋友来', memberDayIncome(g));
+      if ((s.mdHosted ?? 0) >= MEMBER_DAY_HOST) g.repDelta(2);
     }
     if (s.got.dale) g.repDelta(1);
     if (s.got.kid) g.repDelta(1);

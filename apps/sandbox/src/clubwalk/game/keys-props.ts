@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { build as ballCart } from '../../clubsite/assets/ball-cart';
 import { build as ballHopper } from '../../clubsite/assets/ball-hopper';
+import { build as benchAsset } from '../../clubsite/assets/bench';
 import { build as toolRack } from '../../clubsite/assets/tool-rack';
 import { iconSpriteOf } from '../../clubsite/hud/icons';
 import { spriteCanvas } from '../../clubsite/hud/sprite';
@@ -48,16 +49,16 @@ class Parts {
 const FLAT: ToonOpts = { lightUp: 0.5, bands: [0.1, 0.5] };
 const GLOW: ToonOpts = { lightUp: 1, bands: [0, 0.1] };
 /** 篷布：朝镜头的面也留在亮档、中档（暖），不掉进梅紫的暗档 */
-const TARP: ToonOpts = { lightUp: 0.8, bands: [0.05, 0.35] };
+const TARP: ToonOpts = { lightUp: 0.55, bands: [0.08, 0.45] };
 
 /**
  * 篷布：一块暖色帆布罩住 w × h × d 的东西（顶面略鼓、四边垂到离地 0.15 米、下摆外翻一圈），两道绑绳绕过顶面和朝镜头的一面。
  * 颜色 = 珊瑚橙帆布（fabric）+ 稻草色绳（straw）：一眼读成"盖起来的、等着开的"，不是坏了。
  */
 function tarp(p: Parts, w: number, h: number, d: number, x = 0, z = 0) {
-  p.box('fabric', w, h - 0.15, d, x, (h + 0.15) / 2, z, 0, TARP);
-  p.box('fabric', w + 0.12, 0.12, d + 0.12, x, h, z, 0, TARP);
-  p.box('fabric', w + 0.24, 0.1, d + 0.24, x, 0.2, z, 0, TARP);
+  p.box('toolOrange', w, h - 0.15, d, x, (h + 0.15) / 2, z, 0, TARP);
+  p.box('toolOrange', w + 0.12, 0.12, d + 0.12, x, h, z, 0, TARP);
+  p.box('toolOrange', w + 0.24, 0.1, d + 0.24, x, 0.2, z, 0, TARP);
   for (const t of [-0.28, 0.28]) {
     const rx = x + t * w;
     p.box('wood', 0.1, 0.06, d + 0.18, rx, h + 0.07, z);
@@ -417,12 +418,12 @@ export function tent(ctx: Ctx, x: number, z: number): Facility & { setParty(on: 
         g.translate(-S + 0.25 + i * 0.5, 0, (s * S * 1.25) / 2);
         g.rotateX(s * 0.42);
         g.translate(0, 2.75, 0);
-        p.add(i % 2 ? 'clothWhite' : 'fabric', g);
+        p.add(i % 2 ? 'clothWhite' : 'clothRed', g);
       }
     }
     // 垂边（朝镜头），波浪：一高一低
     for (let i = 0; i < 8; i++)
-      p.box(i % 2 ? 'clothWhite' : 'fabric', 0.5, i % 2 ? 0.26 : 0.36, 0.06, -S + 0.25 + i * 0.5, 2.25, S + 0.4);
+      p.box(i % 2 ? 'clothWhite' : 'clothRed', 0.5, i % 2 ? 0.26 : 0.36, 0.06, -S + 0.25 + i * 0.5, 2.25, S + 0.4);
     p.box('flowerYellow', 0.22, 0.4, 0.22, 0, 3.35, 0);
     // 长桌 + 白布
     p.box('timber', 2.6, 0.08, 0.9, 0, 0.78, 0.2);
@@ -625,7 +626,7 @@ export function refDesk(ctx: Ctx, x: number, z: number): Facility {
     's3-cert',
     b,
     [0, 1.2],
-    [-1.0, 2.6],
+    [-2.4, 1.7],
     [[0, 0, 1.4]],
   );
 }
@@ -720,7 +721,7 @@ export function billboard(ctx: Ctx, x: number, z: number): Facility & { setAd(on
   closed.add(face('blank'));
   {
     const p = new Parts();
-    p.box('fabric', 2.6, 2.5, 0.08, 1.2, 3.0, 0.0, 0, TARP);
+    p.box('toolOrange', 2.6, 2.5, 0.08, 1.2, 3.0, 0.0, 0, TARP);
     p.box('wood', 2.7, 0.08, 0.1, 1.2, 3.6, 0.06);
     p.box('wood', 2.7, 0.08, 0.1, 1.2, 2.4, 0.06);
     p.build(ctx, closed);
@@ -895,7 +896,7 @@ export function wall(ctx: Ctx, x: number, z: number): Facility {
   {
     const p = new Parts();
     p.box('sandHigh', 2.4, 0.4, 0.9, -1.2, 0.2, 0.6);
-    p.box('fabric', 3.2, 2.4, 0.06, 1.2, 1.7, 0.26, 0, TARP);
+    p.box('toolOrange', 3.2, 2.4, 0.06, 1.2, 1.7, 0.26, 0, TARP);
     p.box('wood', 3.3, 0.08, 0.1, 1.2, 2.6, 0.3);
     p.build(ctx, closed);
   }
@@ -975,6 +976,84 @@ export function wallKid(ctx: Ctx): { root: THREE.Group; kid: THREE.Object3D; upd
       const k2 = ph < 0.5 ? ph * 2 : 2 - ph * 2;
       // 孩子在 z = 0，墙在 −7.6（球往北飞到墙再回来）
       ball.position.set(0.15, 0.7 + 0.6 * Math.sin(k2 * Math.PI), -0.4 - k2 * 7.0);
+    },
+  };
+}
+
+/**
+ * 发球机（场地主管开出来的新动作：总监从器材间推出去，放到一片场边，会员排着队练）。推车握法（cart）：推把在 −z，机身朝 +z。
+ * 0.7 × 1.1 × 1.0 米：俱乐部蓝的机身、四个小轮、顶上一筐荧光球、前面一个出球口。
+ */
+export function ballMachine(ctx: Ctx): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 's3:machine';
+  const p = new Parts();
+  p.box('counter', 0.62, 0.42, 0.78, 0, 0.42, 0.05);
+  p.box('ironwork', 0.18, 0.16, 0.2, 0, 0.5, 0.52);
+  for (const sx of [-0.28, 0.28]) for (const sz of [-0.25, 0.35]) p.box('ironwork', 0.1, 0.2, 0.2, sx, 0.1, sz);
+  p.box('metal', 0.66, 0.08, 0.82, 0, 0.66, 0.05);
+  p.box('metal', 0.6, 0.3, 0.06, 0, 0.82, -0.33);
+  p.box('metal', 0.6, 0.3, 0.06, 0, 0.82, 0.43);
+  p.box('ball', 0.5, 0.2, 0.62, 0, 0.82, 0.05, 0, { lightUp: 0.6 });
+  for (const sx of [-0.2, 0.2]) p.box('metal', 0.06, 0.5, 0.06, sx, 0.72, -0.55);
+  p.box('ironwork', 0.5, 0.07, 0.07, 0, 0.92, -0.72);
+  p.build(ctx, g);
+  ctx.mats.prepare(g, { cast: true, receive: true });
+  g.userData.grip = { at: [-0.18, 0.92, -0.72], at2: [0.18, 0.92, -0.72], axis: [0, 0, 1], up: [0, 1, 0], cart: true };
+  return g;
+}
+
+/** 发球机前面练球的会员（发球机放好以后，9–18 点）：朝着机器正手 */
+export function machineUser(ctx: Ctx): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 's3:machine-user';
+  const m = place(person(ctx, 'player', 3), 0, 0, Math.PI);
+  pose(m as Rig, 'forehand', 'racket');
+  g.add(m);
+  ctx.mats.prepare(g, { cast: true, receive: true });
+  g.userData.update = (dt: number) => (m as Rig).userData.update?.(dt);
+  return g;
+}
+
+/** 清晨的长椅 + 戴尔（替身：演员表里的戴尔不在旁边时才出来）：他从西边走过来，坐下 */
+export function daleBench(ctx: Ctx): {
+  root: THREE.Group;
+  dale: THREE.Object3D;
+  /** 0..1：0 = 刚出现在 3 米外，1 = 坐好了 */
+  set(k: number): void;
+  update(dt: number): void;
+} {
+  const root = new THREE.Group();
+  root.name = 's3:dale-bench';
+  root.add(benchAsset(ctx as unknown as BaseCtx));
+  const dale = person(ctx, 'coach', 0);
+  root.add(dale);
+  ctx.mats.prepare(root, { cast: true, receive: true });
+  let state = -1;
+  return {
+    root,
+    dale,
+    set(k) {
+      if (k < 1) {
+        dale.position.set(-3 * (1 - k) - 0.45, 0, 0.45);
+        dale.rotation.y = Math.PI / 2;
+        if (state !== 0) {
+          state = 0;
+          (dale as Rig).userData.setSeat?.(null);
+          pose(dale as Rig, 'walk', null);
+        }
+      } else {
+        dale.position.set(-0.45, 0, 0.08);
+        dale.rotation.y = 0;
+        if (state !== 1) {
+          state = 1;
+          (dale as Rig).userData.setSeat?.(0.52);
+          pose(dale as Rig, 'sit', null);
+        }
+      }
+    },
+    update(dt) {
+      (dale as Rig).userData.update?.(dt);
     },
   };
 }
