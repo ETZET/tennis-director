@@ -63,6 +63,10 @@ function start() {
     zoom: [0.4, 2.6],
     camera: { dist: 120, far: 240 },
     hint: '按住画面往手指走 · 点地面走过去 · 门外有球车和汽车',
+    // 像素界面 + 游戏层（大脚怪 S 档，docs/lab/2026-11-26-stier）：?hud=old 回到旧界面（游戏层也跟着关）
+    pixelHud: true,
+    // 镇上有名字的点（游戏层的 host.anchor）：每个 POI 'town.<id 去掉 p_>'；每家店里 'town.<店>.in'（店中间）、'town.<店>.talk<i>'（能说话的人）
+    anchors: () => townAnchors(),
     build({ scene, ctx, uniforms }) {
       mapCtx = ctx;
       sharedUniforms = uniforms;
@@ -603,3 +607,17 @@ Object.assign(window, {
     },
   },
 });
+
+/** 镇上有名字的点（世界坐标）：给游戏层（clubwalk/game 的 host.anchor） */
+function townAnchors(): Record<string, [number, number]> {
+  const out: Record<string, [number, number]> = {};
+  for (const p of POIS) out[`town.${p.id.replace(/^p_/, '')}`] = [p.x, p.z];
+  for (const d of INTERIORS) {
+    const [ox, oz] = ORIGIN[d.id];
+    out[`town.${d.id}.in`] = [ox + d.w / 2, oz + d.d / 2];
+    (d.talk ?? []).forEach((t, i) => {
+      out[`town.${d.id}.talk${i}`] = [ox + t.x, oz + t.z];
+    });
+  }
+  return out;
+}
