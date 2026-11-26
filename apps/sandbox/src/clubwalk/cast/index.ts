@@ -66,6 +66,21 @@ export interface CastMount {
   money(): number;
   /** 场景里这个人（Object3D）是谁：名字 + 发色、肤色、衣服色（界面上方那行字前面的小人头）；不是演员表里的人 = null */
   whoOf(anchor: unknown): Who | null;
+  // ── 游戏层（clubwalk/game，大脚怪 S 档）用 ──
+  /** 场景里这个人（Object3D）的演员表 id；不是 = null */
+  idOf(anchor: unknown): string | null;
+  /** 演员表里的人（名字、身份、属性、特质……） */
+  person(id: string): CastPerson | undefined;
+  /** 场景里这个人现在对上的 Object3D（不在附近 = null） */
+  objOf(id: string): THREE.Object3D | null;
+  /** 现在场景里对上了的人（总监附近的；id、Object3D、哪个场景、什么人） */
+  bound(): readonly { id: string; obj: THREE.Object3D; scene: string; kind: string }[];
+  /** 好感 0..10 */
+  favor(id: string): number;
+  /** 改好感（夹在 0..10，一位小数）并在他的记忆里留一行（人物卡"最近"看得到）；返回实际变了多少 */
+  nudge(id: string, delta: number, line: string): number;
+  /** 今天几点（演员表的钟：分钟）、第几天 */
+  clock(): { day: number; minute: number };
 }
 
 /** 互动点：总监多近才给人注册（米） */
@@ -579,6 +594,31 @@ export function mountCast(o: MountCastOpts): CastMount {
       roster.open();
     },
     money: () => state.money,
+    idOf(anchor) {
+      return binder.bound.find((x) => x.obj === anchor)?.id ?? null;
+    },
+    person: (id) => CAST.get(id),
+    objOf: (id) => binder.objOf(id)?.obj ?? null,
+    bound: () => binder.bound.map((b) => ({ id: b.id, obj: b.obj, scene: b.scene as string, kind: b.kind as string })),
+    favor: (id) => memOf(state, id, CAST.get(id)).favor,
+    nudge(id, delta, line) {
+      const m = memOf(state, id, CAST.get(id));
+      const before = m.favor;
+      const after = Math.round(Math.max(0, Math.min(10, before + delta)) * 10) / 10;
+      const mem = {
+        ...m,
+        favor: after,
+        met: true,
+        memory: [
+          ...m.memory,
+          { day: state.day, minute: state.minute, text: line, favor: Math.round((after - before) * 10) / 10 },
+        ].slice(-8),
+      };
+      state = { ...state, people: { ...state.people, [id]: mem } };
+      saveState(state);
+      return after - before;
+    },
+    clock: () => ({ day: state.day, minute: state.minute }),
     whoOf(anchor) {
       const b = binder.bound.find((x) => x.obj === anchor);
       const p = b ? CAST.get(b.id) : null;
