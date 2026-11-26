@@ -63,6 +63,32 @@ export function registerGroundIcons(): void {
     cup: S('WWWWWWWW', 'RRRRRRRR', '.WWWWWw.', '.WRRRWw.', '.WWWWWw.', '..WWWw..', '..wwww..'),
     /** 工作服：俱乐部蓝 Polo */
     shirt: S('..BBW.WBB..', '.BBBBWBBBB.', 'BBBBBBBBBbb', 'Bb.BBBBBb.b', '...BBBBBb..', '...BBBBBb..', '...bbbbbn..'),
+    /** 沙漏（会员在门外等）：木框、奶油玻璃、上半沙子漏到下半 */
+    hourglass: S(
+      'TTTTTTTTT',
+      '.WXXXXXw.',
+      '..WXXXw..',
+      '...WXw...',
+      '....X....',
+      '...WXw...',
+      '..WWXww..',
+      '.WXXXXXw.',
+      'TTTTTTTTT',
+    ),
+    /** 积水：一滴水 + 红叉（浇过头了） */
+    puddle: S(
+      '....AA........',
+      '...AAAa.......',
+      '..AWAAaa......',
+      '.AWAAAAaa.....',
+      '.AAAAAAaa.....',
+      '.aAAAAaac.....',
+      '..aaaac..R...R',
+      '..........R.R.',
+      '...........R..',
+      '..........R.R.',
+      '.........R...R',
+    ),
     /** 喷灌：地上一个喷头，两边弧形的水珠 */
     sprinkler: S(
       '..A......A..',

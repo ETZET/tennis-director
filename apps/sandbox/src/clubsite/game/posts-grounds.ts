@@ -3,10 +3,11 @@
 //
 // 一班怎么算（S1 的引擎，这里只给数）：
 //   - 高峰（rush）里总监拿起这个场景的工具 = 开一班；一班 len 游戏分钟（1 真实秒 = 1 游戏分钟）。
-//   - 演出每 SAMPLE_MIN 游戏分钟按场景的 probe() 采一次样；活干完（每项都到 READY）就提前收班，剩下的时间按"干完的样子"补样 ——
-//     分数 = 这一班时段里场子的平均状况：干得快 = 好的那段长。
-//   - 熟练到第 2 档以后多看一项（fromTier：红土的"准时开场"、广场的"鸟回来了"）。
-// 员工（S2 的 train）：这个岗位的高峰过去时，员工顶的那一班按 STAFF_SCORE 记账（干得比你粗一点），占掉这个岗位当天的限额。
+//   - 演出每 SAMPLE_MIN 游戏分钟按场景的 probe() 采一次样；活干完（每项都到 READY）就提前收班，剩下的时间按"干完的样子"补样，
+//     最后一份交给 endShift（S1：收班那一刻占六成、平均占四成）—— 干得快 = 好的那段长。
+//   - 熟练到第 2 档以后多看一项（fromTier：红土的"会员等了多久"）。
+// 员工（S2 的 train）：这个岗位的高峰过半时，员工顶的那一班按 STAFF_SCORE 记账（S2 的 staffShift），占掉这个岗位当天的限额。
+// 第 2 版只开红土（OPEN_GROUND_POSTS）；另外三个的表留着，高峰不触发、不能开班。
 import type { Game } from './core';
 import type { PostDef, Reward } from './posts';
 import type { PostId } from './types';
@@ -21,13 +22,14 @@ export const POSTS_GROUNDS: Partial<Record<PostId, PostDef>> = {
       [16 * 60, 17 * 60 + 30],
     ],
     cap: 2,
-    len: 180,
+    len: 120,
     pay: 260,
     dims: [
       { id: 'smooth', icon: 'drag', w: 2 },
       { id: 'lines', icon: 'broom', w: 1 },
       { id: 'damp', icon: 'water', w: 1 },
-      { id: 'ontime', icon: 'clock', w: 1, fromTier: 2 },
+      { id: 'puddle', icon: 'puddle', w: 1 },
+      { id: 'wait', icon: 'clock', w: 1, fromTier: 2 },
     ],
     chores: ['clay.drag', 'clay.line', 'clay.water'],
     rewards: {
@@ -129,33 +131,35 @@ export const POSTS_GROUNDS: Partial<Record<PostId, PostDef>> = {
 /** 场地岗位（演出按这个顺序） */
 export const GROUND_POSTS = ['clay', 'courts', 'stadium', 'plaza'] as const;
 export type GroundPost = (typeof GROUND_POSTS)[number];
+/** 现在开放的（第 2 版：只有红土；另外三个高峰不触发、不能开班，等做到能玩再开） */
+export const OPEN_GROUND_POSTS: readonly GroundPost[] = ['clay'];
 
 /** 一班里每隔几游戏分钟采一次样 */
 export const SAMPLE_MIN = 5;
 
 /** 每项到多少算"干完了"（都到了就提前收班） */
 export const READY: Record<GroundPost, Record<string, number>> = {
-  clay: { smooth: 0.76, lines: 0.85, damp: 0.7, ontime: 0 },
+  clay: { smooth: 0.85, lines: 0.85, damp: 0.8, puddle: 0.7, wait: 0 },
   courts: { sand: 0.85, dry: 0.85, balls: 0.8 },
   stadium: { lines: 0.85, sand: 0.85, stands: 0.85 },
   plaza: { water: 0.85, seats: 0.6, birds: 0 },
 };
 
-/** 员工顶的那一班按这个分数记账（总监做得好是 0.85 以上） */
-export const STAFF_SCORE = 0.55;
+/** 员工顶的那一班按这个分数记账（只拖不扫线不浇水；总监做得好是 0.85 以上） */
+export const STAFF_SCORE = 0.35;
 
-/** 红土的"准时开场"：一班开始后多少游戏分钟内场子好了算准时（之后到收班线性掉到 0） */
-export const CLAY_BOOKING = 75;
+/** 红土的"会员等了多久"：高峰开始（会员到门口）后 WAIT_OK 游戏分钟内场子好了 = 1，再往后 WAIT_SPAN 分钟线性掉到 0 */
+export const WAIT_OK = 60;
+export const WAIT_SPAN = 90;
 
 /** minute 落在第几个高峰里（不在 = -1） */
 export function rushIndex(def: PostDef, minute: number): number {
   return def.rush.findIndex(([a, b]) => minute >= a && minute < b);
 }
 
-/** 准时开场的分（红土，fromTier 2）：好了 = 1；还没好、没过预约 = 1；过了预约还没好 → 线性掉到 0 */
-export function ontimeOf(elapsed: number, len: number, ready: boolean, booking = CLAY_BOOKING): number {
-  if (ready || elapsed <= booking) return 1;
-  return Math.max(0, 1 - (elapsed - booking) / Math.max(1, len - booking));
+/** 会员在门外等了 waited 游戏分钟（从高峰开始算）：60 分钟内 = 1，之后 90 分钟掉到 0 */
+export function waitOf(waited: number): number {
+  return Math.max(0, Math.min(1, 1 - (waited - WAIT_OK) / WAIT_SPAN));
 }
 
 /** 这一班还剩几次采样（提前干完时按"干完的样子"补这几次） */
@@ -164,17 +168,20 @@ export function samplesLeft(elapsed: number, len: number): number {
 }
 
 /**
- * 收班时补几次样：early（干完了）先把剩下的时段按干完的样子补满（fill），再补和前面一样多次的"收班那一刻"（final）——
- * 分数一半看过程（这一班时段里场子的平均样子）、一半看结果。到点收班的 fill = 0。
+ * 收班时补几次样：干完了（early）把剩下的时段按干完的样子补上 —— 算两倍（那段时间会员在好场子上打球）；到点收班 = 0。
+ * 收班那一刻那份交给 endShift(g, last)。第 0 档认真做 ≈ 90 秒干完是 ★★，熟练以后 60 秒以内是 ★★★。
  */
-export function finishPlan(
-  elapsed: number,
-  len: number,
-  sampled: number,
-  early: boolean,
-): { fill: number; final: number } {
-  const fill = early ? samplesLeft(elapsed, len) : 0;
-  return { fill, final: Math.max(1, sampled + fill) };
+export function finishFill(elapsed: number, len: number, early: boolean): number {
+  return early ? 2 * samplesLeft(elapsed, len) : 0;
+}
+
+interface RunLike {
+  at: number;
+}
+/** 人物卡开着的时候这一班的钟停走：开始的时刻往后挪 minutes（纯命令，演出层每步调） */
+export function pauseShift(g: Game, minutes: number): void {
+  const r = g.st<{ run: RunLike | null }>('s1')?.run;
+  if (r && minutes > 0) r.at += minutes;
 }
 
 /** 都到 READY 了没有（只看已经算分的项：tier 没到的不看） */
@@ -182,28 +189,6 @@ export function isReady(post: GroundPost, dims: Record<string, number>, tier: nu
   const def = POSTS_GROUNDS[post];
   if (!def) return false;
   return def.dims.every((d) => (d.fromTier ?? 0) > tier || (dims[d.id] ?? 0) >= (READY[post][d.id] ?? 0.85));
-}
-
-interface S1Like {
-  today: Partial<Record<PostId, number>>;
-}
-
-/**
- * 员工顶了一班（这个岗位一个高峰过去时，演出层调一次）：按 STAFF_SCORE 记账、占这个岗位当天的一个限额、日志一行。
- * 没教出员工、今天已经满了 → 什么也不做，返回 0。
- */
-export function staffShift(g: Game, post: GroundPost): number {
-  const def = POSTS_GROUNDS[post];
-  if (!def || !g.query<(p: PostId) => boolean>('s2.staffed', () => false)(post)) return 0;
-  const s1 = g.st<S1Like>('s1');
-  if (!s1) return 0;
-  if ((s1.today[post] ?? 0) >= def.cap) return 0;
-  s1.today[post] = (s1.today[post] ?? 0) + 1;
-  const coins = Math.round(def.pay * (0.4 + 0.6 * STAFF_SCORE));
-  g.earn('s2', `staff.${post}`, `员工顶岗 · ${STAFF_NAME[post]}`, coins);
-  g.log({ f: 's2', key: `staff.${post}`, text: `${STAFF_NAME[post]}的员工顶了一班，俱乐部进账 ${coins}`, cash: coins });
-  g.emit({ f: 's2', type: 'staff-shift', data: { post, coins } });
-  return coins;
 }
 
 /**
@@ -214,7 +199,6 @@ export function missedRush(g: Game, post: GroundPost): void {
   g.emit({ f: 's1', type: 'rush-missed', data: { post } });
 }
 
-const STAFF_NAME: Record<GroundPost, string> = { clay: '红土', courts: '青训场', stadium: '中心球场', plaza: '广场' };
 const MISS_TEXT: Record<GroundPost, string> = {
   clay: '早场的红土没人拖，约了场的会员在门口等了一阵走了',
   courts: '青训课的球没人捡，教练只好提前下课',

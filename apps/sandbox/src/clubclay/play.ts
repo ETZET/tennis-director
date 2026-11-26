@@ -14,7 +14,7 @@
 // 顶栏：远场的状况（clay.stats()：拖平 / 线 / 湿 / 起尘 → 一句结论）、近场比分、水站水位。
 import * as THREE from 'three';
 import { footprint, type Item, type Play, type Shape } from '../clubsite/play';
-import { type ClayCrew, type Crowd, createClayCrew, ZONE, zoneStats } from './crew';
+import { backLineTape, backStats, type ClayCrew, type Crowd, createClayCrew, inBack, ZONE } from './crew';
 import type { AssetCtx } from './ctx';
 import { BLOCK_SHAPES, DRY_SECONDS, FAR, type Rect, WALK_RECTS } from './layout';
 import type { ClayLife } from './life';
@@ -57,13 +57,13 @@ export interface ClayPlay {
   /** 远场状况（顶栏、测试） */
   report(): { brushed: number; lines: number; wet: number; dusty: number; puddle: number; status: string };
   /**
-   * 游戏层（S1 顶岗）读远场场内那一块：smooth 拖平、lines 线清楚、damp 湿得刚好（积水扣）；
-   * _work = 总监手里拿着这里的工具（拖垫 / 扫线刷 / 水管），_ready = 顶栏是"能开场 ✓"
+   * 游戏层（S1 顶岗）读远场东边的后场（crew.ts 的 BACK）：smooth 拖平、lines 后场的线清楚、damp 湿、puddle 没积水；
+   * _work = 总监手里拿着这里的工具（拖垫 / 扫线刷 / 水管）
    */
   probe(): Record<string, number>;
   /** 游戏层改参数（S2 换工具）或叫场景演一段（高峰、员工）：键见 docs/lab/2026-11-26-stier/jobs-grounds.md */
   tune(key: string, value: number): void;
-  /** 干完一个单位的活：clay.drag（场内拖满 12 米）、clay.line（一条线扫干净）、clay.water（浇透 5 平方米） */
+  /** 干完一个单位的活：clay.drag（场内拖满 8 米）、clay.line（后场一段线从盖着扫干净）、clay.water（浇透 5 平方米） */
   onChore(cb: (kind: string, n?: number) => void): void;
   readonly crew: ClayCrew;
 }
@@ -91,7 +91,9 @@ export function setupClayPlay(o: {
   /** 场内（ZONE）拖了多远（米）、浇透了几格：攒够一个单位报一次 */
   let dragDist = 0;
   let soakedCells = 0;
-  const DRAG_UNIT = 12;
+  const DRAG_UNIT = 8;
+  /** 浇透了（1）还接着浇到这么多 = 积水 */
+  const PUDDLE = 2.2;
   const WATER_UNIT = 5;
   const D = play.director;
   const ud = D.userData;
@@ -147,6 +149,7 @@ export function setupClayPlay(o: {
         const bz = matPos.z - (mz / md) * 0.55;
         const dusty = far.at(bx, bz).state === 'dusty';
         far.drag(matPos.x, matPos.z, mx, mz, matW, 1.0);
+        crew.sweepBalls(matPos.x, matPos.z, matW);
         if (Math.abs(matPos.x - FAR.x) < ZONE_HX && Math.abs(matPos.z - FAR.z) < ZONE_HZ) {
           dragDist += md;
           while (dragDist >= DRAG_UNIT) {
@@ -283,8 +286,9 @@ export function setupClayPlay(o: {
         const cz = FAR_RECT.z0 + Math.floor(k / SX) + 0.5;
         const f = Math.max(0, 1 - Math.hypot(cx - x, cz - z) / (1.7 * sprayK));
         const was = soak[k];
-        soak[k] = Math.min(3, soak[k] + 0.8 * dt * f);
-        if (was < 1 && soak[k] >= 1) {
+        // 喷头换大了：同样的水洒在更大的一圈上（每格慢一点），扇形喷头不会更容易积水
+        soak[k] = Math.min(3, soak[k] + (1.1 / (sprayK * sprayK)) * dt * f);
+        if (was < 0.6 && soak[k] >= 0.6) {
           soakedCells++;
           while (soakedCells >= WATER_UNIT) {
             soakedCells -= WATER_UNIT;
@@ -293,7 +297,8 @@ export function setupClayPlay(o: {
         }
         if (dx === 0 && dz === 0) peak = soak[k];
       }
-    far.water(x, z, R, Math.min(1, peak));
+    // 喷着的地方就是湿的（湿多少不看停留多久：停留只管积水）
+    far.water(x, z, R, Math.min(1, 0.6 + peak));
   };
 
   // ── 地上的脚印（远场、近场：走路时每一步）──
@@ -309,7 +314,7 @@ export function setupClayPlay(o: {
   const lineWas: Record<string, number> = {};
   const report = () => {
     const s = far.stats();
-    for (const [id, v] of Object.entries(s.tape)) {
+    for (const [id, v] of Object.entries(backLineTape(far.state as never))) {
       if ((lineWas[id] ?? 0) > 0.3 && v < 0.08) chore('clay.line');
       if (v > 0.3 || v < 0.08 || lineWas[id] === undefined) lineWas[id] = v;
     }
@@ -318,7 +323,7 @@ export function setupClayPlay(o: {
     let puddle = 0;
     let maxSoak = 0;
     for (const v of soak) {
-      if (v > 1.6) puddle++;
+      if (v > PUDDLE) puddle++;
       maxSoak = Math.max(maxSoak, v);
     }
     const puddleK = puddle / soak.length;
@@ -501,15 +506,34 @@ export function setupClayPlay(o: {
     crew.update(dt);
   };
 
+  /** 后场里积水的格子（1 米一格，浇透了还接着浇 > 1.6） */
+  const backPuddle = () => {
+    let n = 0;
+    let p = 0;
+    for (let k = 0; k < soak.length; k++) {
+      const x = FAR_RECT.x0 + (k % SX) + 0.5 - FAR.x;
+      const z = FAR_RECT.z0 + Math.floor(k / SX) + 0.5 - FAR.z;
+      if (!inBack(x, z)) continue;
+      n++;
+      if (soak[k] > PUDDLE) p++;
+    }
+    return { n, p };
+  };
+  let puddleWas = 0;
   const probe = (): Record<string, number> => {
-    const z = zoneStats(far.state as never, soak, far.stats().tape);
+    const b = backStats(far.state as never);
+    const pd = backPuddle();
+    // 积水：一格积水扣一成（后场 ≈ 55 格；拐弯处站着多浇一两格还过得去，站着不动浇就不行）
+    const puddle = Math.max(0, 1 - pd.p * 0.1);
+    if (pd.p > puddleWas) play.say(D, '积水了', 1.4);
+    puddleWas = pd.p;
     const work = matItem.where === 'held' || brushItem.where === 'held' || hoseItem.where === 'held';
     return {
-      smooth: z.smooth,
-      lines: z.lines,
-      damp: z.damp,
+      smooth: b.smooth,
+      lines: b.lines,
+      damp: b.damp,
+      puddle,
       _work: work ? 1 : 0,
-      _ready: rep.status.startsWith('能开场') ? 1 : 0,
     };
   };
 
@@ -533,6 +557,9 @@ export function setupClayPlay(o: {
         reel.userData.setMaxLen?.(v);
         buildRing(v - 1);
         break;
+      case 'clay.waterSpeed':
+        (hoseItem.spec.use as { holdSpeed?: number }).holdSpeed = v;
+        break;
       case 'clay.sprayK':
         sprayK = v;
         break;
@@ -545,6 +572,8 @@ export function setupClayPlay(o: {
       case 'clay.mess':
         if (v) {
           crew.mess();
+          // 上一场收工时水管卷回去了：喷头挂在卷盘下面
+          if (hoseItem.where !== 'held') reelIn();
           soak.fill(0);
           dragDist = 0;
           for (const k of Object.keys(lineWas)) delete lineWas[k];
@@ -556,6 +585,9 @@ export function setupClayPlay(o: {
         break;
       case 'clay.staff':
         crew.staff(v as 0 | 1 | 2);
+        break;
+      case 'clay.impatient':
+        crew.impatient(v > 0);
         break;
     }
   };
