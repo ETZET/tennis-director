@@ -21,6 +21,7 @@
 //   kit.log(lines)                                            // 因果日志（右下"日志"按钮开），按天分组，新的在上
 // ?kitsheet=1：所有组件的各种状态摆成一页（组件画廊，评判用）。
 import type * as THREE from 'three';
+import { Vector3 } from 'three';
 import type { Anchor, Play } from '../play';
 import { PAL } from '../render/palette';
 import { COIN_KEYS, CREAM, hex, INK, INK_SHADOW, PALE_SUN } from './colors';
@@ -62,6 +63,8 @@ export interface KitCard {
   sec?: number;
 }
 
+export type RingTint = 'gold' | 'cream' | 'green';
+
 export interface WheelOpt {
   id: string;
   icon: string;
@@ -80,7 +83,8 @@ export interface KitLogLine {
 
 export interface HudKit {
   float(at: Anchor, text: string, tone?: Tone, icon?: string): void;
-  ring(key: string, at: Anchor | null, value?: number, icon?: string): void;
+  /** tint：环的颜色（cream 默认；gold = 大脚怪那种暖黄的"想做的事"圈；green）。第 3 版加的可选参数 */
+  ring(key: string, at: Anchor | null, value?: number, icon?: string, tint?: RingTint): void;
   /**
    * 头顶常驻的小图标（巡查要查的人、摊位满了……）：同 key 更新，at = null 去掉；人走出画面时贴在画面边上。
    * tone 决定小圆牌的底色（plain 奶油、gain 绿、coin 金、loss 红）。（第 2 轮加的）
@@ -160,7 +164,7 @@ const CSS = `
 .kit-t{white-space:nowrap;${OUTLINE}}
 .kit-ti{color:${ink};font-weight:700}
 .kit-root button{border:0;margin:0;padding:0;background:none;font:inherit;color:inherit;cursor:pointer;pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent}
-.kit-veil{position:absolute;inset:0;pointer-events:auto}
+.kit-veil{position:absolute;inset:0;pointer-events:auto;touch-action:none}
 .kit-veil.dim{background:rgba(23,18,48,.28)}
 
 /* 浮动数字、进度环：跟着世界点，transform 定位 */
@@ -189,7 +193,9 @@ const CSS = `
 .kit-dock{--tx:-50%;position:absolute;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + var(--s) * 2px);transform:translateX(var(--tx));
   width:min(360px,calc(100vw - 24px));pointer-events:auto;display:flex;flex-direction:column}
 /* 横屏：靠右半屏（右手拇指），不挡画面正中的总监 */
-@media (orientation:landscape) and (max-height:520px){.kit-dock{--tx:0%;left:auto;right:max(12px,env(safe-area-inset-right));width:min(400px,calc(50vw - 24px))}}
+@media (orientation:landscape) and (max-height:520px){.kit-dock{--tx:0%;left:auto;right:max(12px,env(safe-area-inset-right));width:min(380px,calc(50vw - 40px))}
+  /* 总监在右半边：卡靠左 */
+  .kit-dock.side-l{right:auto;left:max(12px,env(safe-area-inset-left))}}
 .kit-dock.rise{animation:kit-rise .22s steps(4,end)}
 @keyframes kit-rise{0%{transform:translateX(var(--tx)) translateY(40px);opacity:0}100%{transform:translateX(var(--tx));opacity:1}}
 /* 要你选的卡点外面不关：抖一下 */
@@ -222,6 +228,9 @@ const CSS = `
 .kit-btns.col .kit-btn{justify-content:flex-start;width:100%;padding:0 ${sp(5)}}
 .kit-btn .gv{margin-left:auto;display:flex;align-items:center;gap:${sp(4)}}
 .kit-btn .gv>div{display:flex;align-items:center;gap:${sp(1)}}
+.kit-btn .gvt{color:${ink};font-size:12px;font-weight:700}
+/* 深色主按钮上的代价：放进奶油小牌（点阵数字的墨描边才看得见） */
+.kit-btn.pri .gv>div{${PANEL(cream, creamMid)}padding:${sp(1)} ${sp(2)}}
 
 /* 结算卡、日志：同一个底部卡，中间一段能滚 */
 .kit-sheet{padding:${sp(5)} ${sp(6)};display:flex;flex-direction:column;gap:${sp(4)};max-height:min(62vh,560px)}
@@ -252,6 +261,8 @@ const CSS = `
 .kit-wheel .opt>*{grid-area:1/1}
 .kit-wheel .opt.in{animation:kit-pop .24s steps(3,end) both}
 .kit-wheel .opt.down>*{transform:translateY(${sp(1)})}
+/* 按着一个盘时：别的盘压暗一点 */
+.kit-wheel.pressing .opt:not(.down){filter:brightness(.78)}
 .kit-wheel .opt .tick{align-self:start;justify-self:end;margin:2px 0 0 0}
 .kit-wheel .lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);pointer-events:none}
 .kit-wheel .lbl .kit-ti{font-size:13px}
@@ -263,7 +274,8 @@ const CSS = `
 .kit-stamp .badge>*{grid-area:1/1}
 .kit-stamp .rays{animation:kit-blink .4s steps(2,end) infinite}
 @keyframes kit-blink{50%{opacity:.35}}
-.kit-stamp .cap{display:flex;align-items:center;gap:${sp(3)}}
+.kit-stamp .cap{display:flex;align-items:center;gap:${sp(3)};max-width:calc(100vw - 20px);margin-right:${sp(2)}}
+.kit-stamp .cap .kit-t{white-space:normal;text-align:right}
 .kit-stamp .kit-t{font-size:15px}
 
 /* 组件画廊（?kitsheet=1） */
@@ -307,7 +319,14 @@ function discCanvas(d: number, fill: number, shade: number, edge = INK): HTMLCan
 }
 
 /** 头顶的进度环（17 纹素）：外墨边、2 纹素的带（空 = 招牌漆暗档的淡紫，0 的时候不是一整圈深墨；满的那段 = 奶油，整圈满 = 绿）、内墨边、奶油的心 + 小图标 */
-function ringCanvas(v: number, glyph: Sprite | null): HTMLCanvasElement {
+/** 环的颜色：[走过的那段, 没走的那段, 满了整圈]。没走的那段都是浅色（0 的时候不是一圈黑） */
+const RING_TINT: Record<RingTint, [number, number, number]> = {
+  cream: [CREAM, ramp('signPaint', 2), ramp('sage', 0)],
+  gold: [PALE_SUN, ramp('dryTuft', 1), PALE_SUN],
+  green: [ramp('sage', 0), ramp('signPaint', 2), ramp('sage', 0)],
+};
+function ringCanvas(v: number, glyph: Sprite | null, tint: RingTint = 'cream'): HTMLCanvasElement {
+  const [cDone, cTodo, cFull] = RING_TINT[tint];
   const d = 17;
   const c = document.createElement('canvas');
   c.width = d;
@@ -327,7 +346,7 @@ function ringCanvas(v: number, glyph: Sprite | null): HTMLCanvasElement {
           // 从 12 点顺时针
           let a = Math.atan2(dx, -dy) / (Math.PI * 2);
           if (a < 0) a += 1;
-          col = full ? GREEN : a < v ? CREAM : ramp('signPaint', 2);
+          col = full ? cFull : a < v ? cDone : cTodo;
         } else col = CREAM;
       } else if (Math.hypot(dx, dy - 1) <= r) col = INK_SHADOW;
       if (col !== null) {
@@ -346,28 +365,41 @@ function ringCanvas(v: number, glyph: Sprite | null): HTMLCanvasElement {
   return c;
 }
 
-/** 头顶的小圆牌（15 纹素 + 下面 3 纹素的小尖）：底色按色调，中间一个小图标 */
-function markCanvas(glyph: Sprite, fill: number, shade: number): HTMLCanvasElement {
+/**
+ * 头顶的小圆徽章（15 纹素，第 3 版）：奶油底、墨边，里面一圈 1 纹素的色调边（好 / 坏），中间小图标保留原色；
+ * 右上角一个 5 纹素的色调小角标（和心情泡的水滴形分开）。
+ */
+function markCanvas(glyph: Sprite, tone: number): HTMLCanvasElement {
   const d = 15;
-  const c = discCanvas(d, fill, shade);
   const out = document.createElement('canvas');
-  out.width = d;
-  out.height = d + 4;
+  out.width = d + 2;
+  out.height = d + 3;
   const g = out.getContext('2d') as CanvasRenderingContext2D;
-  g.drawImage(c, 0, 0);
-  // 小尖：墨边、底色心
-  const cx = Math.floor(d / 2);
-  for (let y = 0; y < 3; y++)
-    for (let x = -2 + y; x <= 2 - y; x++) {
-      g.fillStyle = hex(Math.abs(x) === 2 - y || y === 2 ? INK : fill);
-      g.fillRect(cx + x, d - 1 + y, 1, 1);
+  const put = (x: number, y: number, c: number) => {
+    g.fillStyle = hex(c);
+    g.fillRect(x, y, 1, 1);
+  };
+  const r = d / 2;
+  const oy = 2;
+  for (let y = 0; y <= d; y++)
+    for (let x = 0; x < d; x++) {
+      const q = Math.hypot(x + 0.5 - r, y + 0.5 - r);
+      if (q <= r) put(x, y + oy, q > r - 1 ? INK : q > r - 2 ? tone : CREAM);
+      else if (Math.hypot(x + 0.5 - r, y - 0.5 - r) <= r) put(x, y + oy, INK_SHADOW);
     }
   const { w, h, px } = rasterize(glyph, false);
   const tmp = document.createElement('canvas');
   tmp.width = w;
   tmp.height = h;
   (tmp.getContext('2d') as CanvasRenderingContext2D).putImageData(new ImageData(px, w, h), 0, 0);
-  g.drawImage(tmp, Math.floor((d - w) / 2), Math.floor((d - h) / 2));
+  g.drawImage(tmp, Math.floor((d - w) / 2), Math.floor((d - h) / 2) + oy);
+  // 右上角标：5×5，墨边、色调心
+  for (let y = 0; y < 5; y++)
+    for (let x = 0; x < 5; x++) {
+      const corner = (x === 0 || x === 4) && (y === 0 || y === 4);
+      if (corner) continue;
+      put(d - 3 + x, y, x === 0 || x === 4 || y === 0 || y === 4 ? INK : tone);
+    }
   return out;
 }
 
@@ -402,7 +434,7 @@ function trackCanvas(w: number, v: number): HTMLCanvasElement {
  * 和图标一样走 rasterize：自动 1 纹素墨描边 + 下面 1 纹素深影。
  */
 const DIG: Record<string, string> = {
-  '0': '.###.|#...#|#...#|#...#|#...#|#...#|.###.',
+  '0': '.##.|#..#|#..#|#..#|#..#|#..#|.##.',
   '1': '..#..|.##..|..#..|..#..|..#..|..#..|.###.',
   '2': '.###.|#...#|....#|...#.|..#..|.#...|#####',
   '3': '####.|....#|....#|.###.|....#|....#|####.',
@@ -504,6 +536,22 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     if (Number.isNaN(n) || n === 0) return CREAM;
     return n > 0 ? GREEN : TONE.loss;
   };
+  /**
+   * 按钮上的一项代价：小图标 + 点阵数（正绿负红），或者一两个字（"明天"、"半天"），墨字。
+   * 代价图标的约定：coin 钱、heart 好感、clock 花时间、director 占用总监、risk 以后的风险、stall / net / … 那样东西。
+   */
+  const giveEl = (g: { icon: string; value: number | string }) => {
+    const v =
+      typeof g.value === 'string' && !DOT.test(g.value)
+        ? (() => {
+            const t = document.createElement('span');
+            t.className = 'gvt';
+            t.textContent = g.value;
+            return t;
+          })()
+        : valueEl(g.value);
+    return div('', miniEl(g.icon), v);
+  };
   const valueEl = (v: number | string) => {
     const s = typeof v === 'number' ? signed(v) : v;
     const e = num(s, valueColor(v));
@@ -526,7 +574,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       lbl.style.color = b.primary ? cream : ink;
       be.appendChild(lbl);
     }
-    if (b.gives?.length) be.appendChild(div('gv', ...b.gives.map((g) => div('', miniEl(g.icon), valueEl(g.value)))));
+    if (b.gives?.length) be.appendChild(div('gv', ...b.gives.map(giveEl)));
     if (b.label) be.setAttribute('aria-label', b.label);
     tapper(be, onTap);
     return be;
@@ -580,28 +628,31 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
   const floats: { el: HTMLElement; at: Anchor; t0: number; lane: number }[] = [];
 
   // ── 进度环 ──
-  const rings = new Map<string, { el: HTMLCanvasElement; at: Anchor; v: number; icon?: string; drawn: string }>();
-  const drawRing = (el: HTMLCanvasElement, v: number, icon?: string) => {
+  const rings = new Map<
+    string,
+    { el: HTMLCanvasElement; at: Anchor; v: number; icon?: string; tint?: RingTint; drawn: string }
+  >();
+  const drawRing = (el: HTMLCanvasElement, v: number, icon?: string, tint?: RingTint) => {
     const full = v >= 1;
     const glyph = full ? MINI.check : icon ? miniSpriteOf(icon) : null;
-    blit(el, ringCanvas(v, glyph), S);
+    blit(el, ringCanvas(v, glyph, tint), S);
   };
 
   // ── 头顶常驻小图标 ──
   const marks = new Map<string, { el: HTMLCanvasElement; at: Anchor; icon: string; tone: Tone; drawn: string }>();
-  const MARK_FILL: Record<Tone, [number, number]> = {
-    plain: [CREAM, ramp('signPaint', 1)],
-    gain: [GREEN, GREEN_DARK],
-    favor: [GREEN, GREEN_DARK],
-    coin: [COIN_KEYS.Y, COIN_KEYS.y],
-    loss: [ramp('pot', 0), ramp('pot', 1)],
+  /** 小徽章的色调边：奶油 = 墨中档（没有好坏），绿、金、红 */
+  const MARK_TONE: Record<Tone, number> = {
+    plain: ironMid,
+    gain: GREEN_DARK,
+    favor: GREEN_DARK,
+    coin: COIN_KEYS.y,
+    loss: ramp('clothRed', 1),
   };
-  /** 头顶已经叠了几层（进度环、小圆牌），浮动数字从最上面冒 */
+  /** 头顶已经占了多高（每个人头上一层：进度环或小徽章，徽章在有环时挪到环左边），浮动数字从上面冒 */
   const headStack = (at: Anchor) => {
-    let h = 0;
-    for (const r of rings.values()) if (r.at === at) h += 36;
-    for (const m of marks.values()) if (m.at === at) h += 40;
-    return h;
+    for (const r of rings.values()) if (r.at === at) return 36;
+    for (const m of marks.values()) if (m.at === at) return 36;
+    return 0;
   };
 
   // ── 条 ──
@@ -673,7 +724,9 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     const col = btns.length >= 3 || btns.some((b) => b.gives?.length);
     let coinNum: HTMLCanvasElement | null = null;
     let coinRow: HTMLElement | null = null;
-    if (c.coins != null) {
+    // 按钮上写了代价：不再画总金币（不然读起来像钱已经到手了）
+    const hasGives = btns.some((b) => b.gives?.length);
+    if (c.coins != null && !hasGives) {
       if (chips.length || lines.length) el.appendChild(div('kit-rule'));
       coinRow = div('kit-coins', view(spriteCanvas(ICONS.coin, 'kit-coin', true), 2));
       coinNum = digits(signed(animate ? 0 : c.coins), TONE.coin, 2);
@@ -779,20 +832,13 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
         lbl.style.top = `${-R - 30}px`;
         lbl.style.transform = 'translate(-50%,-100%)';
       } else {
+        // 盘的上方（拇指从下面来，牌子在离拇指远的一侧），左右两边的盘再往外偏一点
         const a = angle(i);
-        const d = R + 32;
         const cx = Math.cos(a);
-        const cy = Math.sin(a);
-        lbl.style.left = `${Math.round(cx * d)}px`;
-        lbl.style.top = `${Math.round(cy * d)}px`;
+        lbl.style.left = `${Math.round(cx * R + cx * 14)}px`;
+        lbl.style.top = `${Math.round(Math.sin(a) * R - 34)}px`;
         lbl.style.transform =
-          Math.abs(cy) >= 0.5
-            ? cy < 0
-              ? 'translate(-50%,-100%)'
-              : 'translate(-50%,0)'
-            : cx < 0
-              ? 'translate(-100%,-50%)'
-              : 'translate(0,-50%)';
+          cx > 0.3 ? 'translate(-25%,-100%)' : cx < -0.3 ? 'translate(-75%,-100%)' : 'translate(-50%,-100%)';
       }
       // 留在屏幕里
       if (!lbl.hidden && lbl.isConnected) {
@@ -804,7 +850,8 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     };
     const DISC = {
       idle: () => discCanvas(26, CREAM, ramp('signPaint', 1)),
-      press: () => discCanvas(26, ramp('signPaint', 1), ramp('signPaint', 2)),
+      // 按着：鼠尾草绿、大一纹素（28），一眼看得出是哪个
+      press: () => discCanvas(28, GREEN, GREEN_DARK),
       sel: () => discCanvas(26, GREEN, GREEN_DARK),
     };
     const items = opts.map((op, i) => {
@@ -823,7 +870,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       const sel = on.has(it.op.id);
       const down = pressed === i;
       it.b.classList.toggle('down', down);
-      it.b.replaceChildren(view(sel ? DISC.sel() : down ? DISC.press() : DISC.idle()), iconEl(it.op.icon));
+      it.b.replaceChildren(view(down ? DISC.press() : sel ? DISC.sel() : DISC.idle()), iconEl(it.op.icon));
       if (sel) it.b.appendChild(miniEl('check', 1, 'tick'));
     };
     items.forEach((_, i) => {
@@ -833,6 +880,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       if (i === pressed) return;
       const old = pressed;
       pressed = i;
+      el.classList.toggle('pressing', i >= 0);
       if (old >= 0) paint(old);
       if (i >= 0) paint(i);
       showLabel(i);
@@ -941,8 +989,9 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     }
     stampBusy = true;
     const el = buildStamp(s.icon, s.text);
-    // 右上角钱的下面（不进画面中间、不压左上的条，横屏也不挡总监）
+    // 右上角钱的下面（不进画面中间、不压左上的条，横屏也不挡总监）；落下的那一下钱跳一下
     root.appendChild(el);
+    setTimeout(bumpMoney, 290);
     el.animate(
       [
         { transform: 'translateY(-60px)', opacity: 0 },
@@ -1078,6 +1127,29 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     else go();
   };
 
+  /** 横屏时底部卡放哪边：总监在画面右半边就靠左（不盖住他） */
+  const sideFor = (el: HTMLElement) => {
+    try {
+      const st = play.state();
+      const p = play.project(new Vector3(st.x, st.y + 1, st.z), canvas.clientWidth, canvas.clientHeight);
+      el.classList.toggle('side-l', p.x > canvas.clientWidth / 2);
+    } catch {}
+  };
+  /** 解锁盖章时右上的钱跳一下（分量） */
+  const bumpMoney = () => {
+    const m = document.querySelector<HTMLElement>('.pxh-money');
+    m?.animate(
+      [
+        { transform: 'translateY(0)' },
+        { transform: `translateY(${-3 * S}px)`, offset: 0.3 },
+        { transform: 'translateY(0)', offset: 0.6 },
+        { transform: `translateY(${-S}px)`, offset: 0.8 },
+        { transform: 'translateY(0)' },
+      ],
+      { duration: 420, easing: 'steps(6, end)' },
+    );
+  };
+
   const kit: HudKit = {
     root,
     float(at, text, tone = 'gain', icon) {
@@ -1091,7 +1163,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       floats.push({ el, at, t0: now, lane });
       kit.frame();
     },
-    ring(key, at, v = 0, icon) {
+    ring(key, at, v = 0, icon, tint) {
       const r = rings.get(key);
       if (!at) {
         r?.el.remove();
@@ -1102,12 +1174,13 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
         r.at = at;
         r.v = v;
         if (icon !== undefined) r.icon = icon;
+        if (tint !== undefined) r.tint = tint;
         return;
       }
       const el = document.createElement('canvas');
       el.className = 'kit-ring kit-px';
       root.appendChild(el);
-      rings.set(key, { el, at, v, icon, drawn: '' });
+      rings.set(key, { el, at, v, icon, tint, drawn: '' });
     },
     mark(key, at, icon = 'note', tone = 'plain') {
       const m = marks.get(key);
@@ -1159,6 +1232,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
           };
           const el = buildCard(c, finish);
           el.classList.add('rise');
+          sideFor(el);
           // 要你选的卡（≥ 2 个按钮）点外面不关，抖一下；纯通知卡点外面就关
           const choose = (c.buttons?.length ?? 0) >= 2;
           veil.addEventListener('pointerup', () => {
@@ -1210,6 +1284,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
           };
           const el = buildSettle(sh, close);
           el.classList.add('rise');
+          sideFor(el);
           veil.addEventListener('pointerup', close);
           root.append(veil, el);
         });
@@ -1225,6 +1300,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
         };
         const el = buildLog(lines, close);
         el.classList.add('rise');
+        sideFor(el);
         veil.addEventListener('pointerup', close);
         root.append(veil, el);
       });
@@ -1257,18 +1333,18 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
           continue;
         }
         m.el.hidden = false;
-        let ringH = 0;
-        for (const r of rings.values()) if (r.at === m.at) ringH = 36;
+        // 每个人头上只一层：有进度环就挪到环的左边，不往上叠
+        let dx = 0;
+        for (const r of rings.values()) if (r.at === m.at) dx = -38;
         // 画面外：贴着画面边（留出角上的界面）
-        const x = Math.max(22, Math.min(vw - 22, p.x));
-        const y = Math.max(64, Math.min(vh - 70, p.y - 2 - ringH));
-        const edge = x !== p.x || y !== p.y - 2 - ringH;
+        const x = Math.max(22, Math.min(vw - 22, p.x + dx));
+        const y = Math.max(64, Math.min(vh - 70, p.y - 2));
+        const edge = x !== p.x + dx || y !== p.y - 2;
         m.el.classList.toggle('edge', edge);
         m.el.style.transform = `translate(${snap(x)}px, ${snap(y)}px) translate(-50%, -100%)`;
         const key = `${m.icon}|${m.tone}`;
         if (key !== m.drawn) {
-          const [fill, shade] = MARK_FILL[m.tone];
-          blit(m.el, markCanvas(miniSpriteOf(m.icon), fill, shade), S);
+          blit(m.el, markCanvas(miniSpriteOf(m.icon), MARK_TONE[m.tone]), S);
           m.drawn = key;
           m.el.classList.remove('full');
           void m.el.offsetWidth;
@@ -1283,10 +1359,10 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
         }
         r.el.hidden = false;
         r.el.style.transform = `translate(${snap(p.x)}px, ${snap(p.y - 2)}px) translate(-50%, -100%)`;
-        const key = `${Math.min(1, Math.max(0, r.v)).toFixed(2)}|${r.icon ?? ''}`;
+        const key = `${Math.min(1, Math.max(0, r.v)).toFixed(2)}|${r.icon ?? ''}|${r.tint ?? ''}`;
         if (key !== r.drawn) {
           const wasFull = r.drawn.startsWith('1.00');
-          drawRing(r.el, r.v, r.icon);
+          drawRing(r.el, r.v, r.icon, r.tint);
           r.drawn = key;
           if (r.v >= 1 && !wasFull) {
             r.el.classList.remove('full');
@@ -1406,11 +1482,11 @@ function showGallery(p: GalleryParts) {
     p.div('sw dark', ...floats()),
   );
   // 进度环
-  const ringCell = (v: number, icon: string | null) => {
+  const ringCell = (v: number, icon: string | null, tint?: RingTint) => {
     const c = document.createElement('canvas');
     c.className = 'kit-px';
-    blit(c, ringCanvas(v, v >= 1 ? MINI.check : icon ? miniSpriteOf(icon) : null), 2);
-    return cell(c, `${v}${icon ? ` ${icon}` : ''}`);
+    blit(c, ringCanvas(v, v >= 1 ? MINI.check : icon ? miniSpriteOf(icon) : null, tint), 2);
+    return cell(c, `${v}${icon ? ` ${icon}` : ''}${tint ? ` ${tint}` : ''}`);
   };
   sec(
     'ring',
@@ -1424,18 +1500,25 @@ function showGallery(p: GalleryParts) {
       ringCell(0.3, null),
     ),
     p.div('sw dark', ringCell(0, 'clock'), ringCell(0.5, 'drag'), ringCell(1, null)),
+    p.div(
+      'sw court',
+      ringCell(0, 'heart', 'gold'),
+      ringCell(0.4, 'heart', 'gold'),
+      ringCell(1, 'heart', 'gold'),
+      ringCell(0.6, 'ball', 'green'),
+    ),
   );
   const markCell = (icon: string, tone: Tone) => {
     const c = document.createElement('canvas');
     c.className = 'kit-px';
-    const fills: Record<Tone, [number, number]> = {
-      plain: [CREAM, ramp('signPaint', 1)],
-      gain: [GREEN, GREEN_DARK],
-      favor: [GREEN, GREEN_DARK],
-      coin: [COIN_KEYS.Y, COIN_KEYS.y],
-      loss: [ramp('pot', 0), ramp('pot', 1)],
+    const tones: Record<Tone, number> = {
+      plain: ramp('ironwork', 1),
+      gain: ramp('sage', 1),
+      favor: ramp('sage', 1),
+      coin: COIN_KEYS.y,
+      loss: ramp('clothRed', 1),
     };
-    blit(c, markCanvas(miniSpriteOf(icon), ...fills[tone]), 2);
+    blit(c, markCanvas(miniSpriteOf(icon), tones[tone]), 2);
     return cell(c, `${icon} ${tone}`);
   };
   sec(
@@ -1528,6 +1611,7 @@ function showGallery(p: GalleryParts) {
                 gives: [
                   { icon: 'heart', value: 2 },
                   { icon: 'stall', value: -15 },
+                  { icon: 'director', value: '半天' },
                 ],
               },
             ],
@@ -1565,8 +1649,16 @@ function showGallery(p: GalleryParts) {
             title: '开单还是放过？',
             rows: [{ icon: 'net', text: '没订场占着 3 号场' }],
             buttons: [
-              { id: 'let', label: '放过', icon: 'cross', gives: [{ icon: 'heart', value: -2 }] },
-              { id: 'warn', label: '口头提醒', icon: 'talk', gives: [{ icon: 'heart', value: -1 }] },
+              {
+                id: 'let',
+                label: '放过',
+                icon: 'cross',
+                gives: [
+                  { icon: 'heart', value: -2 },
+                  { icon: 'risk', value: '再犯' },
+                ],
+              },
+              { id: 'warn', label: '口头提醒', icon: 'talk', gives: [{ icon: 'clock', value: '5分钟' }] },
               {
                 id: 'fine',
                 label: '开单',

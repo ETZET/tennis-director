@@ -117,7 +117,7 @@ export function mountGame(o: MountGameOpts): GameMount {
       rows: c.lines.map((l) => ({
         icon: ICON_OF[l.f] ?? 'note',
         text: l.text,
-        value: l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
+        value: l.amount === 0 ? undefined : l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
       })),
       total: c.total,
     });

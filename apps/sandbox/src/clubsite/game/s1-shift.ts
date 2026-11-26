@@ -101,10 +101,12 @@ export function scoreOf(g: Game, r: ShiftRun): { score: number; dims: Record<str
   return { score: ws ? acc / ws : 0.6, dims };
 }
 
-export function endShift(g: Game): ShiftResult | null {
+/** 结束这一班。last = 收班那一刻最后一次采样（可选；到点自动收班前会先发 s1/shift-due，演出可以在那时 sample） */
+export function endShift(g: Game, last?: Record<string, number>): ShiftResult | null {
   const s = st(g);
   const r = s.run;
   if (!r) return null;
+  if (last) sample(g, last);
   const def = POST_DEFS[r.post];
   const { score, dims } = scoreOf(g, r);
   const stars: 1 | 2 | 3 = score >= 0.85 ? 3 : score >= 0.6 ? 2 : 1;
@@ -143,10 +145,17 @@ export const S1: FeatureDef<S1State> = {
     const r = s.run;
     if (!r) return;
     const def = POST_DEFS[r.post];
-    if (g.s.clock.minute - r.at >= (def?.len ?? 60)) endShift(g);
+    if (g.s.clock.minute - r.at >= (def?.len ?? 60)) {
+      // 先发 shift-due（同步）：演出这时 sample 最后一次，再收班
+      g.emit({ f: 's1', type: 'shift-due', data: { post: r.post } });
+      if (s.run) endShift(g);
+    }
   },
   close(g, s) {
-    if (s.run) endShift(g);
+    if (s.run) {
+      g.emit({ f: 's1', type: 'shift-due', data: { post: s.run.post } });
+      if (s.run) endShift(g);
+    }
   },
   dawn(_g, s) {
     s.today = {};
