@@ -235,7 +235,7 @@ export function presentWishes(host: GameHost): void {
     onGreet(id, obj) {
       play.say(obj, pick(TXT.greet), 2.6);
       hearts(obj, 3);
-      hud.pop(`${name(id)}：${pick(TXT.greet)}`, 's7.heart', 2.4, whoZh(obj, id));
+      hud.pop(pick(TXT.greet), 's7.heart', 2.4, whoZh(obj, id));
     },
   });
   const whoZh = (obj: THREE.Object3D, id: string) => {
@@ -485,6 +485,8 @@ export function presentWishes(host: GameHost): void {
 
   // ── 卡：陪他去 / 叫他过来 ──
   let cardOpen = false;
+  // 卡开着：场景里的人不抢动作键、点屏幕不选人（点空白收起卡）
+  cast.mute(() => cardOpen);
   /** 摊前在等的人（不算跟着的） */
   function waitingAt(x: number, z: number, self: string): { id: string; obj: THREE.Object3D; kind: string }[] {
     return (cast?.bound() ?? []).filter((b) => {
@@ -535,8 +537,10 @@ export function presentWishes(host: GameHost): void {
         { id: 'card', label: TXT.card, icon: 'roster' },
       ];
       peekPlate = v.wish && !v.full ? { id, obj, until: performance.now() + 60000 } : null;
+      hud.focus(obj, 2.9);
       const r = await kit.card({ icon: v.wish?.icon ?? 's7.heart', title: person.nameZh, rows, buttons });
       peekPlate = null;
+      hud.focus(null);
       if (r === 'go') {
         if (call || distTo(obj) <= NEAR_CARD) take(person, obj, !call);
         else walkOver(id, obj);
@@ -826,7 +830,7 @@ export function presentWishes(host: GameHost): void {
         if (follow.has(b.id) || distTo(b.obj) > GREET_R) continue;
         if (grumbleDue(g, b.id)) {
           play.say(b.obj, TXT.grumble, 3.2);
-          hud.pop(`${name(b.id)}：${TXT.grumble}`, 's7.closed', 3, whoZh(b.obj, b.id));
+          hud.pop(TXT.grumble, 's7.closed', 3, whoZh(b.obj, b.id));
           break;
         }
         if (visiting || play.isBusy() || !open()) continue;

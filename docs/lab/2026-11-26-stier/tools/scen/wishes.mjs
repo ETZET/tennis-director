@@ -88,7 +88,9 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   const who = await ev(() => {
     const G = window.__game;
     const c = G.host.cast;
-    for (const n of window.__s7.near()) {
+    // 开局前台排队的安东尼奥（reg:84）最稳：在画面里、离得近；不在再挑别人
+    const near = window.__s7.near().sort((a, b) => (b.id === "reg:84") - (a.id === "reg:84"));
+    for (const n of near) {
       const p = c.person(n.id);
       if (!n.el || !['member', 'parent', 'guest'].includes(p?.role) || n.d > 24) continue;
       const o = c.objOf(n.id);
@@ -200,10 +202,11 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     await tapPerson(second);
     await sleep(900);
     if (!(await card())) await openCard(second);
+    log('第二个的卡', await card());
     const pb = page.locator('.kit-card .kit-btn.pri');
     if (await pb.count()) await pri();
     else await tap(20, 300);
-    await until((id) => window.__s7.party().includes(id), second, 20);
+    await until((id) => window.__s7.party().includes(id), second, 35);
     await step(4);
   }
   log('队伍', (await s7()).party, await ev(() => window.__s7.party().map((id) => window.__s7.target(id)?.to)));
@@ -290,7 +293,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     await walkTo(met2[0] + 6, met2[1]);
     const g2 = await until(() => window.__s7.follow.list().some((f) => f.mode === 'visit'), null, 30);
     log('打招呼', g2);
-    await step(2.5);
+    await step(0.8);
     await shot('friend-greets');
   } else log('他今天不在');
   await page.locator('.pxh-btn[data-id="log"]').first().tap().catch(() => {});

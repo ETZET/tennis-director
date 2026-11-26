@@ -119,13 +119,24 @@ export function createWishUi(host: GameHost): WishUi {
     frame() {
       const W = innerWidth;
       const H = innerHeight;
+      // 几块牌挨在一起（几个人站成一堆）：后来的往上挪，不叠
+      const placed: { x: number; y: number }[] = [];
       for (const p of plates.values()) {
         const s = play.project(headPos(p.obj, p.lift), W, H);
         const off = s.x < -40 || s.x > W + 40 || s.y < -40 || s.y > H + 40 || !p.obj.visible;
         p.el.style.display = off ? 'none' : 'block';
         if (off) continue;
+        let y = s.y;
+        for (let k = 0; k < placed.length; k++) {
+          const q = placed[k];
+          if (Math.abs(q.x - s.x) < 44 && Math.abs(q.y - y) < 44) {
+            y = q.y - 46;
+            k = -1;
+          }
+        }
+        placed.push({ x: s.x, y });
         p.el.style.left = `${Math.round(s.x)}px`;
-        p.el.style.top = `${Math.round(s.y)}px`;
+        p.el.style.top = `${Math.round(y)}px`;
         const k = p.prog.toFixed(2);
         if (k !== p.drawn) {
           p.drawn = k;
