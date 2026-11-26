@@ -34,9 +34,9 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
     await game((G, a) => (G.host.day.total = (a[0] - 1) * 24 + a[1]), [d, h]);
     await sleep(800);
     // 跨过收盘：结算卡点掉
-    for (let i = 0; i < 3 && (await center('.kit-sheet')); i++) {
-      await tapSel('.kit-sheet');
-      await sleep(300);
+    for (let i = 0; i < 4 && (await center('.kit-sheet')); i++) {
+      if (!(await tapSel('.kit-sheet .kit-btn.pri'))) await tapSel('.kit-sheet');
+      await sleep(500);
     }
   };
   /** 握手：像人一样看着条松手——你的手走到这个人金色那段正中（off = 故意偏多少，0..1 的力度）时抬手 */
@@ -219,10 +219,14 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   await step(6);
   await shot('hall-filling');
   // 等主席喊人、开会（按演出的段落截图）
+  // 段落有先后：已经演到后面的段落也算到了（机器忙的时候轮询慢，别漏截）
+  const ORDER = ['open', 'witness:0', 'witness:1', 'witness:2', 'neighbors', 'vote', 'verdict', 'applause', 'result'];
   const waitBeat = async (b, ms = 40000) => {
-    for (let t = 0; t < ms; t += 200) {
-      if ((await R((r) => r.beat())).startsWith(b)) return true;
-      await sleep(200);
+    const want = ORDER.indexOf(b);
+    for (let t = 0; t < ms; t += 150) {
+      const cur = await R((r) => r.beat());
+      if (ORDER.indexOf(cur) >= want) return true;
+      await sleep(150);
     }
     return false;
   };
@@ -241,15 +245,15 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
     await shot('witness-2');
   }
   if (await waitBeat('vote')) {
-    await sleep(3200);
+    await sleep(2900);
     await shot('vote');
   }
   if (await waitBeat('verdict')) {
-    await sleep(900);
+    await sleep(500);
     await shot('verdict');
   }
-  if (await waitBeat('applause', 6000)) {
-    await sleep(1200);
+  if (await waitBeat('applause', 8000)) {
+    await sleep(900);
     await shot('applause');
   }
   for (let i = 0; i < 40 && !(await center('.s8-res')); i++) await sleep(300);

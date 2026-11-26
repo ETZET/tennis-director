@@ -196,9 +196,12 @@ export function presentRally(host: GameHost): void {
   const personOf = (id: string) => cast?.person(id) ?? CAST.get(id);
   const canvas = document.getElementById('c') as HTMLCanvasElement;
   const wait = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
-  /** 结算卡、别的卡开着时先等它收起（第 1 轮评判：结果卡和收盘卡叠在一起） */
+  /**
+   * 结果卡是自己画的（拔河条），不在 kit 的卡片队列里：收盘卡、别的卡开着时先等它收起（第 1 轮评判：结果卡和收盘卡叠在一起），最多等 30 秒。
+   * kit.card 自己排队，不用等
+   */
   const waitClear = async () => {
-    for (let i = 0; i < 600 && document.querySelector('.kit-sheet, .kit-card'); i++) await wait(250);
+    for (let i = 0; i < 120 && document.querySelector('.kit-dock'); i++) await wait(250);
   };
 
   let hintI = 0;
@@ -319,7 +322,6 @@ export function presentRally(host: GameHost): void {
     const who = person ? whoOfPerson(person) : null;
     if (obj) ui.say('asker', headOf(obj), TXT.offerLine, who, 4);
     else hud.pop(TXT.offerLine, ICON.bulb as never, 3.5);
-    await waitClear();
     const r = await kit.card({
       icon: ICON.bulb,
       title: `${person?.nameZh ?? '会员'}：${TXT.offerTitle}`,
@@ -463,6 +465,7 @@ export function presentRally(host: GameHost): void {
     const who = whoFor(id);
     const name = personOf(id)?.nameZh ?? a.name;
     ui.say('dir', dirHead, TXT.askSign, null, 1.8);
+    hud.focus(a.obj ?? a.at);
     let tries = 0;
     for (;;) {
       const practice = isPractice(s(), id);
@@ -489,6 +492,7 @@ export function presentRally(host: GameHost): void {
       if (r === 'hard' && isPerson && cast) cast.nudge(id, -0.3, TXT.hurt);
       break;
     }
+    hud.focus(null);
     busy = false;
     refreshPeople();
     sync();
@@ -500,7 +504,7 @@ export function presentRally(host: GameHost): void {
     const who = whoFor(id);
     const name = p?.nameZh ?? a.name;
     ui.say(`p:${id}`, askHead(a), bond(id), who, 3);
-    await waitClear();
+    hud.focus(a.obj ?? a.at);
     const r = await kit.card({
       icon: ICON.heart,
       title: TXT.pledgeTitle(name),
@@ -514,6 +518,7 @@ export function presentRally(host: GameHost): void {
       ],
     });
     busy = false;
+    hud.focus(null);
     if (r !== 'ask') return;
     const res = pledge(g, id, cast.favor(id));
     const anchor = a.obj ?? a.at;
@@ -603,7 +608,6 @@ export function presentRally(host: GameHost): void {
         busy = true;
         const st = s();
         const price = (t: 1 | 2) => NOTICE[t - 1].price - (st.notice ? NOTICE[st.notice - 1].price : 0);
-        await waitClear();
         const r = await kit.card({
           icon: ICON.paper,
           title: TXT.noticeTitle,
@@ -655,6 +659,8 @@ export function presentRally(host: GameHost): void {
     friends.clear();
   };
   if (hall) play.addBlocker(() => (hallOn ? hall.blockers() : null));
+  // 开会、握手、问话时：场景里的人不抢动作键、点屏幕也不选人（cast.mute）
+  cast?.mute(() => running || busy || ui.gripping);
   const supporters = () => {
     const st = s();
     const t = st.result && st.result.day === day() ? st.result : turnout(g);
@@ -859,12 +865,14 @@ export function presentRally(host: GameHost): void {
       const who = whoFor(f.id);
       await walkTo(f, [sx, sz], 1.1);
       f.obj.rotation.y = 0;
+      hud.focus(f.obj);
       const head = headOf(f.obj, undefined, 2.2);
       kit.float(head(), '♥', 'favor', ICON.heart);
       ui.say('w', head, bond(f.id), who, 2.1);
       await wait(2200);
       ui.say('w', head, reason(f.id), who, 2.1);
       await wait(2300);
+      hud.focus(null);
       await walkTo(f, f.seat, 0.9);
       sitDown(f);
       f.mode = 'auto';

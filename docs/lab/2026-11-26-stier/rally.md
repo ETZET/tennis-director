@@ -52,6 +52,8 @@
   - 用到 `s7.away(id)`（被叫走的证人那晚来不了）；订阅 `s7/wish-done { who, wish }`（记下陪他做过什么，证人说话用；data 里取 label / text / name / wish 第一个字符串）。
   - 只有山谷开这条线（`setTown(g, host.hasTown)`）。
 - 演出：`clubwalk/game/rally.ts`、`rally-ui.ts`（图标 `s8-*`、进度栏 + 小拔河条、人头标记、**人头上的说话气泡**、握手卡、结果卡）、`rally-stage.ts`（3D 布景的口子）。
+  握手、请人作证、证人站出来时 `hud.focus(那个人)`（头顶草帽色箭头）；开会、握手、问话时 `cast.mute(...)`（场景里的人不抢动作键）；
+  卡片用 kit（自己排队），只有结果卡（拔河条）是自己画的，等 kit 的卡收起再出；kit 卡片行里的小图标手画了一份（`registerIcons` 的第二个参数）。
   用 lead 新开的 `registerActionIcon`（上台 = 话筒、立牌子 / 拿牌子 = 牌子、登公告 = 报纸、聊·签名 = 手、聊·作证 = 心）和 `host.makePerson`（大厅里你的人按演员表的长相建、自己摆姿势）。
 - 山谷：`valley/rally/stage.ts`：听证会大厅（照 `interiors/v2/cityhall.ts` 的听证会资产**掉头摆**：观众席朝镜头、委员台背对镜头；街坊烘好；三位委员不烘能举手）；
   平时那间（烘好的房间、窗口上的"…"、价签）藏起来；"夜场灯"院子牌和一摞牌子；镇上能签名的人；报社登广告的桌子。

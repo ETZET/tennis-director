@@ -12,106 +12,146 @@ import { CREAM, hex, INK } from '../../clubsite/hud/colors';
 import { blit, spriteCanvas } from '../../clubsite/hud/sprite';
 import type { Play } from '../../clubsite/play';
 
-registerIcons({
-  /** 市政厅：三角楣 + 四根柱 + 台阶 */
-  's8-hall': S(
-    '......ww......',
-    '....wwWWww....',
-    '..wwWWWWWWww..',
-    'wwwwwwwwwwwwww',
-    '.WsWWsWWsWWsW.',
-    '.WsWWsWWsWWsW.',
-    '.WsWWsWWsWWsW.',
-    '.WsWWsWWsWWsW.',
-    '.WsWWsWWsWWsW.',
-    'vvvvvvvvvvvvvv',
-    'SSSSSSSSSSSSSS',
-  ),
-  /** 灯泡（夜场灯） */
-  's8-bulb': S(
-    '...YYYY...',
-    '..YWWYYY..',
-    '.YWYYYYYy.',
-    '.YWYYYYYy.',
-    '.YYYYYYyy.',
-    '..YYYYyy..',
-    '...yyyy...',
-    '...SSSS...',
-    '...ssss...',
-    '...SSSS...',
-    '....dd....',
-  ),
-  /** 院子牌：蓝框奶油面，左边一盏灯、右边一个球，两根木桩 */
-  's8-sign': S(
-    'BBBBBBBBBBBB',
-    'BWWWWWWWWWWB',
-    'BWYYWWWWGGWB',
-    'BWYYWWWGGGWB',
-    'BWWWsssssWWB',
-    'BWWWWWWWWWWB',
-    'bbbbbbbbbbbb',
-    '..tt....tt..',
-    '..tt....tt..',
-    '..uu....uu..',
-  ),
-  /** 报纸 */
-  's8-paper': S(
-    'WWWWWWWWWWWw',
-    'WKKKKKKKKKWw',
-    'WWWWWWWWWWWw',
-    'WssWsssssWWw',
-    'WssWWWWWWWWw',
-    'WssWsssssWWw',
-    'WWWWWWWWWWWw',
-    'WsssssssssWw',
-    'WWWWWWWWWWWw',
-    'wwwwwwwwwwww',
-  ),
-  /** 心（作证的朋友） */
-  's8-heart': S('.RR...RR.', 'RWRR.RRRr', 'RWRRRRRRr', 'RRRRRRRrr', '.RRRRRrr.', '..RRRrr..', '...RRr...', '....r....'),
-  /** 空心的心（好感还不够） */
-  's8-heart0': S(
-    '.RR...RR.',
-    'R..R.R..r',
-    'R...R...r',
-    'R.......r',
-    '.R.....r.',
-    '..R...r..',
-    '...R.r...',
-    '....r....',
-  ),
-  /** 黄色感叹号（能找他签名） */
-  's8-excl': S('.YY.', 'YWYy', 'YWYy', 'YYYy', '.Yy.', '.Yy.', '....', '.Yy.', '.yy.'),
-  /** 叉（反对 / 没签） */
-  's8-no': S('RR...RR', 'RRR.RRr', '.RRRRr.', '..RRr..', '.RRrRr.', 'RRr.RRr', 'Rr...Rr'),
-  /** 话筒（上台） */
-  's8-mic': S(
-    '..SSS..',
-    '.SdSdS.',
-    '.SSSSS.',
-    '.SdSdS.',
-    '..SSS..',
-    '...d...',
-    '.d.d.d.',
-    '..ddd..',
-    '...d...',
-    '..TTT..',
-  ),
-  /** 两块牌子（人多的牌位，算两块） */
-  's8-sign2': S(
-    '..BBBBBBBBBB..',
-    'BBBBBBBBBBBWB.',
-    'BWWWWWWWWWBWB.',
-    'BWYYWWWWGGBWB.',
-    'BWYYWWWGGGBbb.',
-    'BWWWsssssWB...',
-    'bbbbbbbbbbb...',
-    '..tt....tt....',
-    '..uu....uu....',
-  ),
-  /** 勾 */
-  's8-ok': S('......P', '.....Pp', 'P...Pp.', 'PP.Pp..', '.PPp...', '..p....'),
-});
+registerIcons(
+  {
+    /** 市政厅：三角楣 + 四根柱 + 台阶 */
+    's8-hall': S(
+      '......ww......',
+      '....wwWWww....',
+      '..wwWWWWWWww..',
+      'wwwwwwwwwwwwww',
+      '.WsWWsWWsWWsW.',
+      '.WsWWsWWsWWsW.',
+      '.WsWWsWWsWWsW.',
+      '.WsWWsWWsWWsW.',
+      '.WsWWsWWsWWsW.',
+      'vvvvvvvvvvvvvv',
+      'SSSSSSSSSSSSSS',
+    ),
+    /** 灯泡（夜场灯） */
+    's8-bulb': S(
+      '...YYYY...',
+      '..YWWYYY..',
+      '.YWYYYYYy.',
+      '.YWYYYYYy.',
+      '.YYYYYYyy.',
+      '..YYYYyy..',
+      '...yyyy...',
+      '...SSSS...',
+      '...ssss...',
+      '...SSSS...',
+      '....dd....',
+    ),
+    /** 院子牌：蓝框奶油面，左边一盏灯、右边一个球，两根木桩 */
+    's8-sign': S(
+      'BBBBBBBBBBBB',
+      'BWWWWWWWWWWB',
+      'BWYYWWWWGGWB',
+      'BWYYWWWGGGWB',
+      'BWWWsssssWWB',
+      'BWWWWWWWWWWB',
+      'bbbbbbbbbbbb',
+      '..tt....tt..',
+      '..tt....tt..',
+      '..uu....uu..',
+    ),
+    /** 报纸 */
+    's8-paper': S(
+      'WWWWWWWWWWWw',
+      'WKKKKKKKKKWw',
+      'WWWWWWWWWWWw',
+      'WssWsssssWWw',
+      'WssWWWWWWWWw',
+      'WssWsssssWWw',
+      'WWWWWWWWWWWw',
+      'WsssssssssWw',
+      'WWWWWWWWWWWw',
+      'wwwwwwwwwwww',
+    ),
+    /** 心（作证的朋友） */
+    's8-heart': S(
+      '.RR...RR.',
+      'RWRR.RRRr',
+      'RWRRRRRRr',
+      'RRRRRRRrr',
+      '.RRRRRrr.',
+      '..RRRrr..',
+      '...RRr...',
+      '....r....',
+    ),
+    /** 空心的心（好感还不够） */
+    's8-heart0': S(
+      '.RR...RR.',
+      'R..R.R..r',
+      'R...R...r',
+      'R.......r',
+      '.R.....r.',
+      '..R...r..',
+      '...R.r...',
+      '....r....',
+    ),
+    /** 黄色感叹号（能找他签名） */
+    's8-excl': S('.YY.', 'YWYy', 'YWYy', 'YYYy', '.Yy.', '.Yy.', '....', '.Yy.', '.yy.'),
+    /** 叉（反对 / 没签） */
+    's8-no': S('RR...RR', 'RRR.RRr', '.RRRRr.', '..RRr..', '.RRrRr.', 'RRr.RRr', 'Rr...Rr'),
+    /** 话筒（上台） */
+    's8-mic': S(
+      '..SSS..',
+      '.SdSdS.',
+      '.SSSSS.',
+      '.SdSdS.',
+      '..SSS..',
+      '...d...',
+      '.d.d.d.',
+      '..ddd..',
+      '...d...',
+      '..TTT..',
+    ),
+    /** 两块牌子（人多的牌位，算两块） */
+    's8-sign2': S(
+      '..BBBBBBBBBB..',
+      'BBBBBBBBBBBWB.',
+      'BWWWWWWWWWBWB.',
+      'BWYYWWWWGGBWB.',
+      'BWYYWWWGGGBbb.',
+      'BWWWsssssWB...',
+      'bbbbbbbbbbb...',
+      '..tt....tt....',
+      '..uu....uu....',
+    ),
+    /** 勾 */
+    's8-ok': S('......P', '.....Pp', 'P...Pp.', 'PP.Pp..', '.PPp...', '..p....'),
+  },
+  {
+    // 小图标（kit 卡片的行、≤ 9 纹素）：大图标自动缩一半会糊成一块，手画一份
+    's8-hall': S('...ww...', '.wwWWww.', 'wwwwwwww', '.WsWWsW.', '.WsWWsW.', '.WsWWsW.', 'vvvvvvvv'),
+    's8-bulb': S('..YYY..', '.YWYYy.', '.YWYYy.', '.YYYyy.', '..Yyy..', '..SSS..', '..sss..', '...d...'),
+    's8-sign': S('BBBBBBBB', 'BWYWWGGB', 'BWYWWGGB', 'BWsssWWB', 'bbbbbbbb', '.t....t.', '.u....u.'),
+    's8-sign2': S('BBBBBBBB', 'BWYWWGGB', 'BWYWWGGB', 'BWsssWWB', 'bbbbbbbb', '.t....t.', '.u....u.'),
+    's8-paper': S('WWWWWWWw', 'WKKKKKWw', 'WWWWWWWw', 'WssWsssw', 'WssWWWWw', 'WWWWWWWw', 'WsssssWw', 'wwwwwwww'),
+    's8-heart': S(
+      '.RR...RR.',
+      'RWRR.RRRr',
+      'RWRRRRRRr',
+      'RRRRRRRrr',
+      '.RRRRRrr.',
+      '..RRRrr..',
+      '...RRr...',
+      '....r....',
+    ),
+    's8-heart0': S(
+      '.RR...RR.',
+      'R..R.R..r',
+      'R...R...r',
+      'R.......r',
+      '.R.....r.',
+      '..R...r..',
+      '...R.r...',
+      '....r....',
+    ),
+    's8-mic': S('.SSS.', 'SdSdS', 'SSSSS', '.SSS.', '..d..', 'd.d.d', '.ddd.', '..d..', '.TTT.'),
+  },
+);
 
 export const ICON = {
   hall: 's8-hall',
