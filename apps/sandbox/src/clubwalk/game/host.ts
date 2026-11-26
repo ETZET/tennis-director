@@ -14,6 +14,7 @@ import type { ChoreKind } from '../../clubsite/game/types';
 import type { HudKit, PixelHud } from '../../clubsite/hud';
 import type { Hud, Play } from '../../clubsite/play';
 import type { Region, RegionJobs } from '../../clubsite/region';
+import type { AssetCtx } from '../../clubsite/render/ctx';
 import type { CastMount } from '../cast';
 
 export interface RegionView {
@@ -35,6 +36,16 @@ export interface GameHost {
   readonly scene: THREE.Scene;
   readonly director: THREE.Object3D;
   readonly params: URLSearchParams;
+  /**
+   * 建 3D 东西用的材质上下文（俱乐部的调色板 ClubPal + ?pal= 配色方案、共用的日夜 / 天气 / 风 uniform；clubsite/render/ctx 的 AssetCtx）。
+   * variant 同场景的 ctxFor。新东西照 .claude/skills/pixel-scene 的材质规范画
+   */
+  assetCtx(variant?: number): AssetCtx;
+  /**
+   * 建一个 Q 版人（clubsite/people 的球员 / 孩子 / 青少年，材质和总监一套、跟着日夜走）；给了演员表 id 就按他的长相换装。
+   * 建出来没加进场景：自己 scene.add、自己摆姿势（userData.pose …），用完 remove。别每帧建，按需建、复用
+   */
+  makePerson(personId?: string | null, kind?: 'adult' | 'kid' | 'teen'): THREE.Object3D;
   /** 场景（区域）：没建 / 没接 = null。区域是走近才建的，别缓存 */
   region(id: string): RegionView | null;
   /** 有名字的世界点：俱乐部的（'desk'、'clay.far'……，见 anchors.ts）+ 山谷镇上的（valley 给：'town.cityhall'……） */

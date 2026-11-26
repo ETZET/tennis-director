@@ -7,7 +7,8 @@
 //   g.query<(p: PostId) => boolean>('s2.staffed')(p)   // 跨玩法查询（谁 provide 谁负责）
 //
 // 写玩法模块（features 里的 FeatureDef）：
-//   init(g)           → 自己的初始状态（能 JSON 往返）；存在 g.s.f[id]，用 g.st(id) 取
+//   init(g)           → 自己的初始状态（能 JSON 往返）；存在 g.s.f[id]，用 g.st(id) 取。读档时也会调（为了 provide），
+//                       返回值丢掉：init 里只 provide、建初始状态，别 emit / log / earn
 //   tick(g, s, min)   时间过了 min 分钟（营业时间外也调；自己判断 g.s.clock）
 //   on(g, s, ev)      别的玩法 / 演出发来的事件（同步，按 FEATURES 顺序）
 //   close(g, s)       收盘（22:00）：把今天的东西 g.earn(...) 进今天的账
@@ -150,6 +151,12 @@ export function createGame(seed: number, features: readonly FeatureDef[], saved?
     g.emit({ f: 'core', type: 'day-end', data: { day: s.clock.day, total } });
   }
 
-  for (const F of features) if (!(F.id in s.f)) s.f[F.id] = F.init(g);
+  // init 每次都调（读档也调）：玩法在 init 里 provide 的查询读档后还在；读档时 init 的返回值丢掉、它抽过的随机数退回去
+  const rngSnap = saved ? { ...s.rngN } : null;
+  for (const F of features) {
+    const fresh = F.init(g);
+    if (!(F.id in s.f)) s.f[F.id] = fresh;
+  }
+  if (rngSnap) for (const k of Object.keys(rngSnap)) s.rngN[k] = rngSnap[k];
   return g;
 }
