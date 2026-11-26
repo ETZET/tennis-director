@@ -90,6 +90,8 @@ export interface CastMount {
    * 返回移除函数。fn 每帧调，要便宜；常见写法：() => 一班正在跑 && 总监在岗位的范围里
    */
   mute(fn: () => boolean): () => void;
+  /** 他的记忆（人物卡"最近"那几行，最新的在后）：{ day, minute, text, favor } */
+  memories(id: string): readonly { day: number; minute: number; text: string; favor: number }[];
 }
 
 /** 互动点：总监多近才给人注册（米） */
@@ -642,6 +644,7 @@ export function mountCast(o: MountCastOpts): CastMount {
       return after - before;
     },
     clock: () => ({ day: state.day, minute: state.minute }),
+    memories: (id) => memOf(state, id, CAST.get(id)).memory,
     mute(fn) {
       mutes.add(fn);
       return () => mutes.delete(fn);
