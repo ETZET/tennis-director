@@ -8,6 +8,7 @@ import { type HudKit, mountKit, type PixelHud } from '../../clubsite/hud';
 import type { Hud, Play } from '../../clubsite/play';
 import type { AssetCtx } from '../../clubsite/render/ctx';
 import type { CastMount } from '../cast';
+import { portraitOf } from '../cast/pxcard';
 import { CLUB_ANCHORS } from './anchors';
 import type { GameHost, Presenter, RegionView } from './host';
 import { PRESENTERS } from './presenters';
@@ -64,7 +65,17 @@ export function mountGame(o: MountGameOpts): GameMount {
     day.total = 6.5;
   }
 
-  const kit = mountKit({ play: o.play, canvas: o.canvas });
+  // 卡讲的是谁（KitCard.who）：演员表给肖像和场景里的人，像素 HUD 给头顶的草帽色箭头
+  const kit = mountKit({
+    play: o.play,
+    canvas: o.canvas,
+    focus: (a) => o.hud.focus(a),
+    who: (w) => {
+      const id = typeof w === 'string' ? w : (o.cast?.idOf(w) ?? null);
+      const p = id ? o.cast?.person(id) : undefined;
+      return { anchor: typeof w === 'string' ? (o.cast?.objOf(w) ?? null) : w, portrait: p ? portraitOf(p) : null };
+    },
+  });
   const steps = new Set<(dt: number) => void>();
   const frames = new Set<(dt: number) => void>();
   const regionFns = new Set<(id: string, v: RegionView) => void>();

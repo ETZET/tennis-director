@@ -850,5 +850,6 @@ function showSheet() {
 
 export { registerActionIcon } from './acticons';
 export { hasIcon, iconRows, iconSpriteOf, miniSpriteOf, registerIcons } from './icons';
-export type { HudKit, KitButton, KitCard, KitLogLine, KitRow, RingTint, Tone, WheelOpt } from './kit';
-export { mountKit } from './kit';
+export type { HudKit, KitButton, KitCard, KitLogLine, KitRow, MountKitOpts, RingTint, Tone, WheelOpt } from './kit';
+export { giveChip, mountKit } from './kit';
+export { spriteCanvas } from './sprite';
