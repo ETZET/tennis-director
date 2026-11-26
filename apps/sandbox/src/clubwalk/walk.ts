@@ -1186,6 +1186,13 @@ export function mountWalk(hooks: WalkHooks = {}) {
       director,
       params,
       assetCtx: (v = 0) => dirKit.ctxFor(v),
+      makePerson: (id, kind = 'adult') => {
+        const make = kind === 'kid' ? clubKid : kind === 'teen' ? clubBallKid : clubPlayer;
+        const obj = make(dirKit.ctxFor(0) as unknown as BaseCtx);
+        const p = id ? cast?.person(id) : undefined;
+        if (p && simDresser) simDresser.dress(obj, p.look);
+        return obj;
+      },
       region: (id) => {
         const L = lives.find((l) => l.def.id === id);
         return L?.region ? { region: L.region, jobs: L.jobs, root: L.root, visible: L.visible } : null;

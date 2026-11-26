@@ -22,6 +22,7 @@ export interface MountGameOpts {
   director: THREE.Object3D;
   params: URLSearchParams;
   assetCtx(variant?: number): AssetCtx;
+  makePerson(personId?: string | null, kind?: 'adult' | 'kid' | 'teen'): THREE.Object3D;
   region(id: string): RegionView | null;
   /** 现在接着的区域（mount 时补回调） */
   regionIds(): string[];
@@ -80,6 +81,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     director: o.director,
     params,
     assetCtx: o.assetCtx,
+    makePerson: o.makePerson,
     region: o.region,
     anchor(name) {
       return CLUB_ANCHORS[name] ?? o.anchors?.()[name] ?? null;

@@ -41,6 +41,11 @@ export interface GameHost {
    * variant 同场景的 ctxFor。新东西照 .claude/skills/pixel-scene 的材质规范画
    */
   assetCtx(variant?: number): AssetCtx;
+  /**
+   * 建一个 Q 版人（clubsite/people 的球员 / 孩子 / 青少年，材质和总监一套、跟着日夜走）；给了演员表 id 就按他的长相换装。
+   * 建出来没加进场景：自己 scene.add、自己摆姿势（userData.pose …），用完 remove。别每帧建，按需建、复用
+   */
+  makePerson(personId?: string | null, kind?: 'adult' | 'kid' | 'teen'): THREE.Object3D;
   /** 场景（区域）：没建 / 没接 = null。区域是走近才建的，别缓存 */
   region(id: string): RegionView | null;
   /** 有名字的世界点：俱乐部的（'desk'、'clay.far'……，见 anchors.ts）+ 山谷镇上的（valley 给：'town.cityhall'……） */
