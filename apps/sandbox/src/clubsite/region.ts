@@ -62,6 +62,17 @@ export interface RegionStart {
 /** attach(play) 的返回：每个模拟步（play.update 之后）调一次 step */
 export interface RegionJobs {
   step(dt: number): void;
+  /**
+   * 游戏层（clubwalk/game，大脚怪 S 档）读这个场景此刻的状况：几个 0..1 的数（S1 一班的评分采样用），键由场景自己定、在
+   * docs/lab/2026-11-26-stier/README.md 记。可选：没接的场景不给。
+   */
+  probe?(): Record<string, number>;
+  /** 游戏层改这个场景的参数（S2 换了更好的工具：'clay.matWidth' → 2.4 ……）。可选 */
+  tune?(key: string, value: number): void;
+  /**
+   * 游戏层听这个场景"干完一个单位的活"（S2 熟练按它数）：场景在活干完的那一刻调 cb(kind, n)。可选；登记一次
+   */
+  onChore?(cb: (kind: string, n?: number) => void): void;
 }
 
 export interface Region {

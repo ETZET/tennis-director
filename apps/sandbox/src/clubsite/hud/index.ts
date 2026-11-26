@@ -22,8 +22,8 @@ import type { Anchor, Play } from '../play';
 import { drawClock } from './clock';
 import { CREAM, hex, INK } from './colors';
 import { textCanvas } from './font';
-import { type TKey, t, weekday } from './i18n';
-import { ICONS, type IconId, MOODS, type MoodId, moodSprite, WEATHER_ICONS } from './icons';
+import { DICT, type TKey, t, weekday } from './i18n';
+import { ICONS, type IconId, iconSpriteOf, MOODS, type MoodId, moodSprite, WEATHER_ICONS } from './icons';
 import { createIris, type Iris } from './iris';
 import { moodOf } from './mood';
 import { blit, spriteCanvas } from './sprite';
@@ -40,8 +40,10 @@ export const hudScale = () => 2;
 
 export interface HudButton {
   id: string;
-  icon: IconId;
-  label: TKey;
+  /** ICONS 的 id，或 registerIcons 登记过的 */
+  icon: IconId | string;
+  /** i18n 的键；游戏层的按钮可以直接给一句（长按时小牌子上显示） */
+  label: TKey | string;
   onTap(): void;
   /** 按下的样子（开着的东西：地图开着时地图键按下去） */
   pressed?(): boolean;
@@ -91,6 +93,9 @@ export interface PixelHud {
   /** 地点名（进一个区域时上方淡出） */
   place(name: string): void;
   setDebug(on: boolean): void;
+  /** 右下常驻按钮：加一个（同 id 先去掉旧的）/ 去掉（游戏层用：日志、平板……） */
+  addButton(b: HudButton): void;
+  removeButton(id: string): void;
   readonly root: HTMLElement;
 }
 
@@ -226,7 +231,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   let S = hudScale();
   root.style.setProperty('--s', String(S));
   /** 图标：墨色描边外面再 1 纹素奶油贴纸边（任何背景上都分得开，不用底板） */
-  const icon = (id: IconId, ring = CREAM) => spriteCanvas(ICONS[id], id, true, ring);
+  const icon = (id: IconId | string, ring = CREAM) => spriteCanvas(iconSpriteOf(id), id, true, ring);
   /**
    * 字：两种，不混中间态（第 3 轮评判）。固定的数字（钱、第几天）= 5×7 点阵字，和图标同一个纹素网格；
    * 浮动的话（上方一行、小牌子、地点名、提示）= 平滑的系统字 + 1 px 墨色细描边（同参考的浮动中文），不假装像素。
@@ -372,12 +377,16 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     if (ms > 0) signTimer = window.setTimeout(() => sign.classList.add('gone'), ms);
   };
   /** 常驻按钮：轻点 = 做，按住 = 看名字 */
-  for (const bd of o.buttons ?? []) {
+  const allBtns: HudButton[] = [];
+  const tl = (k: TKey | string) => (k in DICT.zh ? t(k as TKey) : k);
+  const addButton = (bd: HudButton) => {
+    removeButton(bd.id);
+    allBtns.push(bd);
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'pxh-btn pxh-fixed';
     b.dataset.id = bd.id;
-    b.setAttribute('aria-label', t(bd.label));
+    b.setAttribute('aria-label', tl(bd.label));
     b.appendChild(view(icon(bd.icon)));
     let t0 = 0;
     let timer = 0;
@@ -385,14 +394,14 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       e.stopPropagation();
       t0 = performance.now();
       b.classList.add('down');
-      timer = window.setTimeout(() => showSign(t(bd.label)), LONG_MS);
+      timer = window.setTimeout(() => showSign(tl(bd.label)), LONG_MS);
     });
     const up = (fire: boolean) => {
       clearTimeout(timer);
       if (!b.classList.contains('down')) return;
       b.classList.remove('down');
       const long = performance.now() - t0 >= LONG_MS;
-      if (long) showSign(t(bd.label), 600);
+      if (long) showSign(tl(bd.label), 600);
       if (fire && !long) bd.onTap();
     };
     b.addEventListener('pointerup', () => up(true));
@@ -406,7 +415,13 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       }
     });
     fixRow.prepend(b);
-  }
+  };
+  const removeButton = (id: string) => {
+    const i = allBtns.findIndex((x) => x.id === id);
+    if (i >= 0) allBtns.splice(i, 1);
+    fixRow.querySelector(`.pxh-btn[data-id="${id}"]`)?.remove();
+  };
+  for (const bd of o.buttons ?? []) addButton(bd);
 
   // 动作键（按住干活）、拿 / 放：和名册、地图一样只有图标 + 奶油贴纸边，不要底板。有活的靠右排：
   // 动作键永远在最右（最顺手），拿 / 放在它左边；只有一个活时它就在最右格。按着干活时贴纸边变金、图标两格一跳
@@ -612,6 +627,8 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     pop,
     place,
     setDebug,
+    addButton,
+    removeButton,
     peek(p) {
       const now = performance.now();
       // 同一个人、那行字还在：第二次点他 = 开卡片
@@ -666,7 +683,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         setAct(pick, pickLabel, pickIcon(pickLabel));
       }
       for (const b of fixRow.querySelectorAll<HTMLElement>('.pxh-btn')) {
-        const bd = o.buttons?.find((x) => x.id === b.dataset.id);
+        const bd = allBtns.find((x) => x.id === b.dataset.id);
         b.classList.toggle('on', !!bd?.pressed?.());
       }
       // 心情泡：分得出类的台词才出泡（"…"不出），画面里的、离总监近的最多 MOOD_MAX 个；点泡 = 那句话上方一行字
@@ -798,3 +815,7 @@ function showSheet() {
   add(textCanvas('和 Harper 说话', { px: 18 }), 1);
   document.body.appendChild(box);
 }
+
+export { hasIcon, iconRows, iconSpriteOf, registerIcons } from './icons';
+export type { HudKit, KitButton, KitCard, KitRow, Tone, WheelOpt } from './kit';
+export { mountKit } from './kit';

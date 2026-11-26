@@ -1,0 +1,116 @@
+// 大脚怪 S 档玩法（docs/design/research-sneaky-sasquatch-shortlist.md）的纯数据层：契约。
+// 冻结：改字段先改 docs/lab/2026-11-26-stier/README.md「契约」一节，再改这里。
+// 纯：不 import three、DOM、画面那几层（check:deps 的 clubgame-is-pure）；只许 import clubsite/cast、clubsite/world.ts 和本目录。
+// 状态是能 JSON 往返的普通对象；随机只用 rng.ts（种子 + 计数器在状态里）。
+
+/** 八个岗位（八个场景的活）。S1 顶岗、S2 熟练都按它记 */
+export type PostId = 'valet' | 'desk' | 'clay' | 'pickle' | 'plaza' | 'stadium' | 'courts' | 'food';
+export const POSTS: readonly PostId[] = ['valet', 'desk', 'clay', 'pickle', 'plaza', 'stadium', 'courts', 'food'];
+/** 岗位在哪个场景（clubwalk 的区域 id） */
+export const POST_SCENE: Record<PostId, string> = {
+  valet: 'clubpark',
+  desk: 'clubdesk',
+  clay: 'clubclay',
+  pickle: 'clubpickle',
+  plaza: 'clubplaza',
+  stadium: 'clubstadium',
+  courts: 'clubcourts',
+  food: 'clubfood',
+};
+
+/** S1–S9 */
+export type FeatureId = 's1' | 's2' | 's3' | 's4' | 's5' | 's6' | 's7' | 's8' | 's9';
+
+/**
+ * 活的计数单位（S2 熟练按它数）。场景每干完一个单位报一次（host.chore）。
+ * 一个单位 ≈ 一件"按一下就完"的活，或者持续的活干满一段（拖完一条、浇透一片）。
+ */
+export type ChoreKind =
+  | 'valet.key' // 接一把钥匙 / 递一把钥匙
+  | 'valet.bag' // 球包车送进门
+  | 'desk.checkin' // 签到一个人
+  | 'desk.towel' // 递一条毛巾
+  | 'water.refill' // 换一个水桶（任何场景）
+  | 'clay.drag' // 拖完一条（约 2 米宽的一趟）
+  | 'clay.line' // 扫完一段线
+  | 'clay.water' // 浇透一片
+  | 'pickle.net' // 摇好一张网
+  | 'pickle.balls' // 倒一篮散球
+  | 'pickle.umbrella' // 撑一把伞
+  | 'plaza.leaf' // 捞 / 扫一片叶子
+  | 'plaza.flower' // 浇一盆花
+  | 'stadium.sand' // 吹掉一片沙
+  | 'stadium.line' // 补一段线
+  | 'stadium.cups' // 收一摞杯子
+  | 'courts.sand'
+  | 'courts.squeegee'
+  | 'courts.balls'
+  | 'courts.machine' // 给发球机加一次球
+  | 'food.serve' // 出一份餐
+  | 'food.tray' // 收一个托盘 / 擦一张桌
+  | 'food.trash' // 倒一次垃圾
+  | 'food.stock'; // 补一次货
+
+export interface Clock {
+  /** 第几天（1 起） */
+  day: number;
+  /** 当天第几分钟（0..1440；6:00 = 360） */
+  minute: number;
+}
+
+/** 因果日志一行（准则 3）："因为……所以……" */
+export interface LogLine {
+  day: number;
+  minute: number;
+  f: FeatureId | 'core';
+  /** 机器读的键（测试、评判脚本按它找） */
+  key: string;
+  /** 给人看的一句（已经是玩家语言：中文；i18n 以后再拆） */
+  text: string;
+  /** 牵涉的人（cast 的 id） */
+  who?: string;
+  /** 俱乐部账的变化 */
+  cash?: number;
+  /** 好感变化（who 的） */
+  favor?: number;
+}
+
+/** 今天的账（收盘结算卡一行一条；准则 5：每天收盘结算一次） */
+export interface LedgerLine {
+  f: FeatureId | 'core';
+  key: string;
+  text: string;
+  amount: number;
+}
+
+/** 领域事件（同步总线；演出只订阅，不改状态） */
+export interface GameEvent {
+  f: FeatureId | 'core';
+  /** 例如 'shift-end'、'unlock'、'day-end' */
+  type: string;
+  data?: Record<string, unknown>;
+}
+
+export interface GameState {
+  v: 1;
+  seed: number;
+  /** rng 的计数器（按流名） */
+  rngN: Record<string, number>;
+  clock: Clock;
+  /** 俱乐部的账（和总监零用钱 cast.money 分开） */
+  cash: number;
+  /** 声望 0..100 */
+  rep: number;
+  /** 因果日志：最近 300 条 */
+  log: LogLine[];
+  /** 今天的账：收盘时结成一张卡，清空 */
+  today: LedgerLine[];
+  /** 昨天收盘的结果（结算卡读它） */
+  lastClose: { day: number; lines: LedgerLine[]; total: number; rep: number } | null;
+  /** 各玩法自己的状态（类型在各自模块里，形状自己定，但要能 JSON 往返） */
+  f: Partial<Record<FeatureId, unknown>>;
+}
+
+/** 营业时间（分钟）：6:00 开门，22:00 收盘 */
+export const OPEN_MIN = 6 * 60;
+export const CLOSE_MIN = 22 * 60;

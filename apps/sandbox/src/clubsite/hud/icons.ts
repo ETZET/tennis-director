@@ -488,3 +488,20 @@ export const WEATHER_ICONS = {
     '...........',
   ),
 } as const;
+
+/**
+ * 游戏层（大脚怪 S 档）各玩法自己画的图标：在自己的文件里 registerIcons({ id: S(...) })，同 ICONS 的画法和颜色键。
+ * 查图标一律 iconSpriteOf(id)：先 ICONS，再登记的，都没有 = 球拍。
+ */
+const EXTRA: Record<string, Sprite> = {};
+export function registerIcons(m: Record<string, Sprite>): void {
+  Object.assign(EXTRA, m);
+}
+export function iconSpriteOf(id: string): Sprite {
+  return (ICONS as Record<string, Sprite>)[id] ?? EXTRA[id] ?? ICONS.racket;
+}
+export function hasIcon(id: string): boolean {
+  return id in ICONS || id in EXTRA;
+}
+/** 画图标的格子（给各玩法 registerIcons 用） */
+export const iconRows = S;
