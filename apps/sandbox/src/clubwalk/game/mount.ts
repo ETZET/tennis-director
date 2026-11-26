@@ -180,14 +180,14 @@ export function mountGame(o: MountGameOpts): GameMount {
 }
 
 const ICON_OF: Record<string, string> = {
-  s1: 'cal',
-  s2: 'wrench',
+  s1: 'clock',
+  s2: 'star',
   s3: 'key',
   s4: 'ball',
-  s5: 'roster',
-  s6: 'racket',
+  s5: 'ticket',
+  s6: 'string',
   s7: 'heart',
-  s8: 'map',
-  s9: 'box',
+  s8: 'sign',
+  s9: 'stall',
   core: 'note',
 };
