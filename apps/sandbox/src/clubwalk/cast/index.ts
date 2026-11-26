@@ -85,6 +85,11 @@ export interface CastMount {
   nudge(id: string, delta: number, line: string): number;
   /** 今天几点（演员表的钟：分钟）、第几天 */
   clock(): { day: number; minute: number };
+  /**
+   * 安静区（游戏层用）：fn() 为真时，场景里的人不出"和 X 说话"的动作键、点屏幕也不选人（岗位上干活、摊位窗口前，别被排队的人抢走）。
+   * 返回移除函数。fn 每帧调，要便宜；常见写法：() => 一班正在跑 && 总监在岗位的范围里
+   */
+  mute(fn: () => boolean): () => void;
 }
 
 /** 互动点：总监多近才给人注册（米） */
@@ -431,6 +436,12 @@ export function mountCast(o: MountCastOpts): CastMount {
 
   // ── 场景里点人：附近的人注册互动点 ──
   const inters = new Map<string, { obj: THREE.Object3D; at: THREE.Vector3; h: number; remove: () => void }>();
+  /** 安静区（mute）：任何一个为真，人就不抢动作键、不被点屏幕选中 */
+  const mutes = new Set<() => boolean>();
+  const muted = () => {
+    for (const f of mutes) if (f()) return true;
+    return false;
+  };
   function refreshInters() {
     const keep = new Set<string>();
     for (const b of binder.bound) {
@@ -457,7 +468,7 @@ export function mountCast(o: MountCastOpts): CastMount {
         priority: -1,
         label: TXT.talkTo(name.split(' ')[0]),
         autoUse: true,
-        canUse: () => !panelOpen(),
+        canUse: () => !panelOpen() && !muted(),
         onUse: () => {
           const bb = binder.objOf(id);
           if (bb) openNear(id, bb);
@@ -482,7 +493,7 @@ export function mountCast(o: MountCastOpts): CastMount {
   // 点到的地方离某个人的互动点 ≤ 30 像素就是点他；不然照常（地面、场景里的活）
   const origTap = play.tapScreen.bind(play);
   play.tapScreen = (x, y, W, H) => {
-    if (!play.isBusy() && !panelOpen()) {
+    if (!play.isBusy() && !panelOpen() && !muted()) {
       let best = '';
       let bd = 30;
       for (const [iid, v] of inters) {
@@ -631,6 +642,10 @@ export function mountCast(o: MountCastOpts): CastMount {
       return after - before;
     },
     clock: () => ({ day: state.day, minute: state.minute }),
+    mute(fn) {
+      mutes.add(fn);
+      return () => mutes.delete(fn);
+    },
     whoOf(anchor) {
       const b = binder.bound.find((x) => x.obj === anchor);
       const p = b ? CAST.get(b.id) : null;
