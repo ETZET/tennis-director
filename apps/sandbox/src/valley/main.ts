@@ -1,17 +1,21 @@
 // valley：俱乐部所在的小镇和山谷（地图扩张 demo，2026-11-15）。clubwalk 的大世界（俱乐部的场景按区域建）+ 外面整座山谷的白模。
-// 走路、球车、汽车（走到车旁边上车，按住画面往手指那边开）；锁着的区域压暗、路口有路障，右上"调试"里开关；山谷里的事（旗子）走近了能点。
+// 走路、球车、汽车（走到车旁边上车，按住画面往手指那边开）；锁着的区域压暗、路口有路障；山谷里的事（旗子）走近了能点。
+// 像素界面（同 clubwalk）：右边的"调试"牌（区域开关、酒店、观察、传送）收进调试，?debug=1 或连点日钟 5 下才出来。
+// S8 听证会（clubwalk/game/rally.ts）的布景在 rally/stage.ts：rallyDetail 排在细节最后拿资产上下文，ready 里登记。
 // 布局和平面图：layout.ts / valleyplan.html；设计记录：docs/lab/2026-11-07-3d-pixel/valley.md。
 // URL：clubwalk 的那些（at=x,z、px、pal、perf=1……）+ unlock=all（全部解锁；不用 open：clubfood 的遮阳伞读 ?open= 当数字）、hotel=1（酒店盖好）。
 import '../clubsite/render/colors';
 import * as THREE from 'three';
 import type { DayLook } from '../clubsite/daylight/sky';
 import type { SharedUniforms } from '../clubsite/render/ctx';
+import { setRallyStage } from '../clubwalk/game/rally-stage';
 import { ALL_REGION_IDS, buildValley, type ValleyWorld } from './build';
 import { DETAILS } from './detail';
 import { INTERIORS } from './interiors/all';
 import { entryAt, exitAt, type InteriorDef, ORIGIN } from './interiors/index';
 import { distToLine, FLOOR, HOTEL_PLOT, POIS, type PoiKind, REGIONS, ROADS, regionAt, type V2, VIEW } from './layout';
 import { createValleyNav } from './nav';
+import { createRallyStage, rallyDetail } from './rally/stage';
 import { MOD_BOUNDS } from './relocate';
 import { mountWalk, type WalkApi } from './reuse';
 import { mountShadowCull } from './shadowcull';
@@ -70,7 +74,7 @@ function start() {
     build({ scene, ctx, uniforms }) {
       mapCtx = ctx;
       sharedUniforms = uniforms;
-      world = buildValley(ctx, uniforms, locked, DETAILS);
+      world = buildValley(ctx, uniforms, locked, [...DETAILS, rallyDetail]);
       vnav.extra = world.blocked;
       scene.add(world.root);
       world.setHotel(vnav.hotel);
@@ -108,6 +112,8 @@ function start() {
       }
       mountInteriors(a);
       mountDebug();
+      // S8 听证会的布景（游戏层在 ready 之后才挂，这时登记上正好）
+      setRallyStage(createRallyStage(a.scene));
       if (vnav.hotel) a.refreshBlocked();
     },
     placeName(x, z) {
@@ -433,6 +439,13 @@ const TELEPORTS: { name: string; at: V2 }[] = [
 function mountDebug() {
   const host = document.getElementById('debug');
   if (!host || !api) return;
+  // 像素界面开着时，调试牌只在调试里出来（clubsite/hud 的 body.pxh-debug：?debug=1 或连点日钟 5 下），画面和 clubwalk 一样干净
+  if (!document.getElementById('valley-dbg-css')) {
+    const st = document.createElement('style');
+    st.id = 'valley-dbg-css';
+    st.textContent = 'body.pxh-on:not(.pxh-debug) #debug{display:none!important}';
+    document.head.appendChild(st);
+  }
   const a = api;
   const chip = document.createElement('button');
   chip.type = 'button';
