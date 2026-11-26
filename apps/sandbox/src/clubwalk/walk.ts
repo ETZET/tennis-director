@@ -1185,6 +1185,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
       scene,
       director,
       params,
+      assetCtx: (v = 0) => dirKit.ctxFor(v),
       region: (id) => {
         const L = lives.find((l) => l.def.id === id);
         return L?.region ? { region: L.region, jobs: L.jobs, root: L.root, visible: L.visible } : null;

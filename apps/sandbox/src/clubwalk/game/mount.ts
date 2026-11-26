@@ -6,6 +6,7 @@ import { createGame, FEATURES, type Game, type GameState } from '../../clubsite/
 import type { ChoreKind } from '../../clubsite/game/types';
 import { type HudKit, mountKit, type PixelHud } from '../../clubsite/hud';
 import type { Hud, Play } from '../../clubsite/play';
+import type { AssetCtx } from '../../clubsite/render/ctx';
 import type { CastMount } from '../cast';
 import { CLUB_ANCHORS } from './anchors';
 import type { GameHost, Presenter, RegionView } from './host';
@@ -20,6 +21,7 @@ export interface MountGameOpts {
   scene: THREE.Scene;
   director: THREE.Object3D;
   params: URLSearchParams;
+  assetCtx(variant?: number): AssetCtx;
   region(id: string): RegionView | null;
   /** 现在接着的区域（mount 时补回调） */
   regionIds(): string[];
@@ -77,6 +79,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     scene: o.scene,
     director: o.director,
     params,
+    assetCtx: o.assetCtx,
     region: o.region,
     anchor(name) {
       return CLUB_ANCHORS[name] ?? o.anchors?.()[name] ?? null;
