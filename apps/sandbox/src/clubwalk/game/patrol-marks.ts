@@ -1,115 +1,125 @@
-// S5 场地巡查：人头顶的小标记（一组人今天查没查、正在打一分、鞋底看过了……）。kit 没有"常驻小图标"，先在这里画（同 kit 的像素精灵：
-// 墨色描边 + 奶油贴纸边 + 深影，2 倍）；画面中间只许人头上的小东西 —— 标记就是这种。edge = 人在画面外时贴着画面边（告诉你往哪走）。
-// 要收进 kit（kit.mark）的话报给 lead / UI 子代理。
-import * as THREE from 'three';
-import { CREAM } from '../../clubsite/hud/colors';
-import { iconSpriteOf } from '../../clubsite/hud/icons';
+// S5 场地巡查：画面外那几组人的指针（人头上的小圆牌用 kit.mark；人走出画面后 kit.mark 会贴边，但几组叠在一个点上分不清 ——
+// 这里换成带场地颜色角标和箭头的指针，贴着画面边、叠在一起时错开）。点指针 = 去那组。
+import type * as THREE from 'three';
+import { CREAM, hex, INK } from '../../clubsite/hud/colors';
+import { miniSpriteOf } from '../../clubsite/hud/icons';
 import { blit, spriteCanvas } from '../../clubsite/hud/sprite';
 import type { Play } from '../../clubsite/play';
 
-interface Mark {
-  el: HTMLCanvasElement;
+interface Ptr {
+  el: HTMLDivElement;
+  ic: HTMLCanvasElement;
+  arrow: HTMLDivElement;
   at: () => THREE.Vector3 | null;
   icon: string;
-  edge: boolean;
-  /** 一跳一跳（还没查的组） */
-  bob: boolean;
+  on: boolean;
   last: { x: number; y: number } | null;
 }
 
-export interface Marks {
-  set(key: string, at: () => THREE.Vector3 | null, icon: string, o?: { edge?: boolean; bob?: boolean }): void;
+export interface Pointers {
+  /** at = 这组人的世界点；off = 这一帧它在不在画面外（frame 算） */
+  set(key: string, at: () => THREE.Vector3 | null, icon: string, color: string): void;
   clear(key: string): void;
-  clearAll(prefix?: string): void;
-  /** 屏幕上的位置（点标记 = 点那组人；上一帧算的） */
+  /** 这一组现在在画面外（指针在显示） */
+  off(key: string): boolean;
   screen(key: string): { x: number; y: number } | null;
-  keys(): string[];
   frame(): void;
 }
 
-const SCALE = 2;
+const S = 2;
 
-export function createMarks(play: Play): Marks {
+export function createPointers(play: Play): Pointers {
   const root = document.createElement('div');
-  root.className = 's5-marks';
   root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:6';
   document.body.appendChild(root);
-  const marks = new Map<string, Mark>();
-
-  const draw = (el: HTMLCanvasElement, icon: string) => {
-    const src = spriteCanvas(iconSpriteOf(icon), `${icon}#ring`, true, CREAM);
-    blit(el, src, SCALE);
-    el.style.width = `${src.width * SCALE}px`;
-    el.style.height = `${src.height * SCALE}px`;
-  };
-
+  const ptrs = new Map<string, Ptr>();
   return {
-    set(key, at, icon, o = {}) {
-      let m = marks.get(key);
-      if (!m) {
-        const el = document.createElement('canvas');
-        el.style.cssText = 'position:absolute;image-rendering:pixelated;transform:translate(-50%,-100%)';
+    set(key, at, icon, color) {
+      let p = ptrs.get(key);
+      if (!p) {
+        const el = document.createElement('div');
+        el.style.cssText = `position:absolute;width:34px;height:34px;transform:translate(-50%,-50%);border-radius:50%;background:${hex(CREAM)};
+          box-shadow:0 0 0 2px ${hex(INK)},0 2px 0 2px ${hex(INK)};display:flex;align-items:center;justify-content:center;border:4px solid ${color};box-sizing:border-box`;
+        const ic = document.createElement('canvas');
+        ic.style.imageRendering = 'pixelated';
+        const arrow = document.createElement('div');
+        arrow.style.cssText = `position:absolute;width:0;height:0;border:7px solid transparent;left:50%;top:50%`;
+        el.append(ic, arrow);
         root.appendChild(el);
-        m = { el, at, icon: '', edge: false, bob: false, last: null };
-        marks.set(key, m);
+        p = { el, ic, arrow, at, icon: '', on: false, last: null };
+        ptrs.set(key, p);
       }
-      m.at = at;
-      m.edge = !!o.edge;
-      m.bob = !!o.bob;
-      if (m.icon !== icon) {
-        m.icon = icon;
-        draw(m.el, icon);
+      p.at = at;
+      if (p.icon !== icon) {
+        p.icon = icon;
+        blit(p.ic, spriteCanvas(miniSpriteOf(icon), `${icon}#mini`, true), S);
       }
+      (p.el.style as CSSStyleDeclaration & { borderColor: string }).borderColor = color;
     },
     clear(key) {
-      marks.get(key)?.el.remove();
-      marks.delete(key);
+      ptrs.get(key)?.el.remove();
+      ptrs.delete(key);
     },
-    clearAll(prefix = '') {
-      for (const k of [...marks.keys()]) if (k.startsWith(prefix)) this.clear(k);
+    off: (key) => !!ptrs.get(key)?.on,
+    screen: (key) => {
+      const p = ptrs.get(key);
+      return p?.on ? p.last : null;
     },
-    screen: (key) => marks.get(key)?.last ?? null,
-    keys: () => [...marks.keys()],
     frame() {
       const W = innerWidth;
       const H = innerHeight;
-      const t = performance.now() / 1000;
-      for (const m of marks.values()) {
-        const v = m.at();
-        if (!v) {
-          m.el.style.display = 'none';
-          m.last = null;
+      const shown: { p: Ptr; x: number; y: number; side: 'l' | 'r' | 't' | 'b' }[] = [];
+      for (const p of ptrs.values()) {
+        const v = p.at();
+        const s = v ? play.project(v, W, H) : null;
+        p.on = !!s && (s.x < 8 || s.x > W - 8 || s.y < 8 || s.y > H - 8);
+        if (!s || !p.on) {
+          p.el.style.display = 'none';
+          p.last = null;
           continue;
         }
-        const p = play.project(v, W, H);
-        let { x, y } = p;
-        const off = x < 0 || x > W || y < 0 || y > H;
-        if (off && !m.edge) {
-          m.el.style.display = 'none';
-          m.last = null;
-          continue;
+        // 贴边：上面躲开日钟和钱，下面躲开拇指区的按钮
+        const x = Math.max(26, Math.min(W - 26, s.x));
+        const y = Math.max(150, Math.min(H - 170, s.y));
+        const dx = s.x - W / 2;
+        const dy = s.y - H / 2;
+        const side = Math.abs(dx) * H > Math.abs(dy) * W ? (dx < 0 ? 'l' : 'r') : dy < 0 ? 't' : 'b';
+        shown.push({ p, x, y, side });
+      }
+      // 同一条边上叠在一起的错开（≥ 40 px）
+      for (const side of ['l', 'r', 't', 'b'] as const) {
+        const on = shown.filter((s) => s.side === side);
+        const vert = side === 'l' || side === 'r';
+        on.sort((a, b) => (vert ? a.y - b.y : a.x - b.x));
+        for (let i = 1; i < on.length; i++) {
+          if (vert && on[i].y - on[i - 1].y < 40) on[i].y = on[i - 1].y + 40;
+          if (!vert && on[i].x - on[i - 1].x < 40) on[i].x = on[i - 1].x + 40;
         }
-        if (m.edge) {
-          // 贴边：上面躲开日钟和钱，下面躲开拇指区的按钮
-          x = Math.max(24, Math.min(W - 24, x));
-          y = Math.max(130, Math.min(H - 150, y));
+      }
+      for (const s of shown) {
+        const { p } = s;
+        p.el.style.display = 'flex';
+        p.el.style.left = `${Math.round(s.x)}px`;
+        p.el.style.top = `${Math.round(s.y)}px`;
+        p.last = { x: s.x, y: s.y };
+        const a = p.arrow.style;
+        const ink = hex(INK);
+        a.borderColor = 'transparent';
+        a.transform = '';
+        if (s.side === 'l') {
+          a.borderRightColor = ink;
+          a.transform = 'translate(-38px,-7px)';
+        } else if (s.side === 'r') {
+          a.borderLeftColor = ink;
+          a.transform = 'translate(24px,-7px)';
+        } else if (s.side === 't') {
+          a.borderBottomColor = ink;
+          a.transform = 'translate(-7px,-38px)';
+        } else {
+          a.borderTopColor = ink;
+          a.transform = 'translate(-7px,24px)';
         }
-        if (m.bob) y -= Math.round(Math.abs(Math.sin(t * 3)) * 4);
-        m.el.style.display = '';
-        m.el.style.left = `${Math.round(x)}px`;
-        m.el.style.top = `${Math.round(y)}px`;
-        m.last = { x, y };
       }
     },
-  };
-}
-
-/** 某个人头顶上方 dy 米的世界点（每帧调；返回同一个 Vector3） */
-export function headOf(obj: THREE.Object3D, dy = 2.3): () => THREE.Vector3 {
-  const v = new THREE.Vector3();
-  return () => {
-    obj.getWorldPosition(v);
-    v.y += dy;
-    return v;
   };
 }
