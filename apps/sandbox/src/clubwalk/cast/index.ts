@@ -20,7 +20,7 @@ import { Commute } from './commute';
 import type { CastCtx, NowInfo } from './ctx';
 import { accentMid } from './portrait';
 import { createPxBoard } from './pxboard';
-import { createPxCard, shortName } from './pxcard';
+import { addCardRow, type CardRowFn, createPxCard, shortName } from './pxcard';
 import { createRoster } from './roster';
 import { loadState, saveState } from './save';
 import { injectCastCss } from './style';
@@ -90,6 +90,13 @@ export interface CastMount {
    * 返回移除函数。fn 每帧调，要便宜；常见写法：() => 一班正在跑 && 总监在岗位的范围里
    */
   mute(fn: () => boolean): () => void;
+  /** 他的记忆（人物卡"最近"那几行，最新的在后）：{ day, minute, text, favor } */
+  memories(id: string): readonly { day: number; minute: number; text: string; favor: number }[];
+  /**
+   * 人物卡第一层给游戏层留的一行（在 6 个固定槽上面）：fn(personId) 返回 { icon, text, buttons? } 或 null（这个人没有）。
+   * S7 他想做的事 + 陪他去 / 叫他过来、S5 前科都放这儿，不另弹卡。返回移除函数。按钮按了以后卡会重画。
+   */
+  cardRow(fn: CardRowFn): () => void;
 }
 
 /** 互动点：总监多近才给人注册（米） */
@@ -642,9 +649,13 @@ export function mountCast(o: MountCastOpts): CastMount {
       return after - before;
     },
     clock: () => ({ day: state.day, minute: state.minute }),
+    memories: (id) => memOf(state, id, CAST.get(id)).memory,
     mute(fn) {
       mutes.add(fn);
       return () => mutes.delete(fn);
+    },
+    cardRow(fn) {
+      return addCardRow(fn);
     },
     whoOf(anchor) {
       const b = binder.bound.find((x) => x.obj === anchor);

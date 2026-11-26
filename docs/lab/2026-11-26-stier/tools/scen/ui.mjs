@@ -4,7 +4,24 @@
 // 截图只放本地 ~/workspace/tennis-director-refs/stier/ui/round-N/。
 const SECTIONS = ['float', 'ring', 'mark', 'bar', 'card', 'wheel', 'stamp', 'sheet', 'log', 'icons'];
 
+import { readFileSync } from 'node:fs';
+
+/** 两张截图并排一张（新卡 / 旧卡、纸卡 / 人物卡对比）：开一个新页面摆两张图截下来 */
+async function sideBySide(page, a, b, la, lb, out) {
+  const p2 = await page.context().newPage();
+  const img = (f) => `data:image/png;base64,${readFileSync(f).toString('base64')}`;
+  await p2.setViewportSize({ width: 800, height: 880 });
+  await p2.setContent(
+    `<body style="margin:0;background:#2c2848;display:flex;gap:8px;padding:8px;font:600 14px system-ui;color:#fff0c4">` +
+      `<div><div>${la}</div><img src="${img(a)}" style="width:390px"></div>` +
+      `<div><div>${lb}</div><img src="${img(b)}" style="width:390px"></div></body>`,
+  );
+  await p2.screenshot({ path: out });
+  await p2.close();
+}
+
 export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
+  const OUT = process.argv[3];
   // ── 画廊 ──
   const hasGal = await page.evaluate(() => !!document.querySelector('.kit-gal'));
   if (hasGal) {
@@ -104,7 +121,7 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   await shot('live-card');
   // 点"好"
   const ok = await page.evaluate(() => {
-    const b = [...document.querySelectorAll('.kit-card .kit-btn.pri')].pop();
+    const b = [...document.querySelectorAll('.kit-card .kit-pb.pri')].pop();
     const r = b?.getBoundingClientRect();
     return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null;
   });
@@ -125,18 +142,88 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
     });
   });
   await sleep(500);
-  await shot('live-card-choose');
+  const chooseShot = await shot('live-card-choose');
+  try {
+    const oldC = `${process.env.HOME}/workspace/tennis-director-refs/stier/ui/round-3/${W > H ? 'land/09' : '20'}-live-card-choose.png`;
+    await sideBySide(page, oldC, `${OUT}/${chooseShot}`, '旧（第 3 版）', '新（纸卡）', `${OUT}/cmp-card-old-new.png`);
+  } catch (e) {
+    log('no old card shot', String(e));
+  }
   await tap(195, 200);
   await sleep(120);
   await shot('live-card-choose-shake');
   log('choose card still open after outside tap', await page.evaluate(() => !!document.querySelector('.kit-card')));
   const tick = await page.evaluate(() => {
-    const r = document.querySelector('.kit-card .kit-btn.pri')?.getBoundingClientRect();
+    const r = document.querySelector('.kit-card .kit-pb.pri')?.getBoundingClientRect();
     return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null;
   });
   log('choose card primary', tick);
   if (tick) await tap(tick.x, tick.y);
   log('choose result', await page.evaluate(() => window.__uiChoose));
+  // 卡讲的是谁（KitCard.who）：卡头是他的像素肖像，他头顶一个草帽色箭头
+  const whoName = await game((G) => {
+    const d = G.host.director.getWorldPosition(G.host.director.position.clone());
+    const dist = (o) => o.getWorldPosition(d.clone()).distanceTo(d);
+    const b = [...(G.host.cast?.bound() ?? [])].sort((x, y) => dist(x.obj) - dist(y.obj))[0];
+    window.__uiWho = G.kit.card({
+      icon: 'string',
+      who: b ? b.obj : undefined,
+      title: '要不要降磅？',
+      rows: [{ icon: 'heart', text: '他说手肘有点疼' }],
+      buttons: [
+        { id: 'coach', label: '交给教练', icon: 'director', gives: [{ icon: 'coin', value: '0' }] },
+        { id: 'lb', label: '降两磅', icon: 'string', primary: true, gives: [{ icon: 'coin', value: 25 }, { icon: 'risk', value: '复查' }] },
+      ],
+    });
+    return b ? b.id : null;
+  });
+  log('who card person', whoName);
+  await sleep(500);
+  const whoShot = await shot('live-card-who');
+  log(
+    'focus arrow',
+    await page.evaluate(() => {
+      const f = document.querySelector('.pxh-focus');
+      const r = f?.getBoundingClientRect();
+      return f ? { shown: !f.hidden, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) } : null;
+    }),
+  );
+  const lb2 = await page.evaluate(() => {
+    const r = document.querySelector('.kit-card .kit-pb.pri')?.getBoundingClientRect();
+    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+  });
+  if (lb2) await tap(lb2.x, lb2.y);
+  log('who card result', await page.evaluate(() => window.__uiWho), 'focus after close', await page.evaluate(() => !!document.querySelector('.pxh-focus')?.hidden));
+  // 人物卡的游戏行（cast.cardRow）：同一张纸
+  if (whoName) {
+    await game((G, id) => {
+      window.__uiRowOff = G.host.cast.cardRow((pid) =>
+        pid === id
+          ? {
+              icon: 'heart',
+              text: '想去泳池躺一会儿',
+              buttons: [
+                { id: 'go', icon: 'director', label: '陪他去', gives: [{ icon: 'clock', value: '30分' }], onTap: () => (window.__uiRowTap = 'go') },
+                { id: 'call', icon: 'talk', label: '叫他过来', gives: [{ icon: 'stall', value: -15 }], onTap: () => (window.__uiRowTap = 'call') },
+              ],
+            }
+          : null,
+      );
+      G.host.cast.open(id);
+    }, whoName);
+    await sleep(600);
+    const personShot = await shot('live-personcard-row');
+    await sideBySide(page, `${OUT}/${whoShot}`, `${OUT}/${personShot}`, '结果卡（kit.card + who）', '人物卡 + 游戏行', `${OUT}/cmp-kitcard-vs-personcard.png`);
+    const rb = await page.evaluate(() => {
+      const r = document.querySelector('.pxc-game .pxs-big')?.getBoundingClientRect();
+      return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+    });
+    if (rb) await tap(rb.x, rb.y);
+    log('card row tap', await page.evaluate(() => window.__uiRowTap));
+    await tap(195, 120);
+    await sleep(300);
+    await game(() => window.__uiRowOff?.());
+  }
   // 转盘：贴着离总监最近的一个演员（没有就贴总监）
   await game((G) => {
     const d = G.host.director;
@@ -247,7 +334,7 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   await sleep(500);
   await shot('live-log-18');
   const close = await page.evaluate(() => {
-    const r = document.querySelector('.kit-sheet .kit-btn.pri')?.getBoundingClientRect();
+    const r = document.querySelector('.kit-sheet .pxs-x')?.getBoundingClientRect();
     return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
   });
   if (close) await tap(close.x, close.y);
@@ -259,7 +346,28 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
     G.hour(21.98);
   });
   await step(3);
-  await shot('live-settle');
+  const settleShot = await shot('live-settle');
+  // 收盘卡是纯通知：右下的按钮还点得到；点日志按钮 = 收起收盘卡、打开日志
+  const hit = await page.evaluate(() => {
+    const b = document.querySelector('.pxh-btn[data-id="log"]');
+    const r = b?.getBoundingClientRect();
+    if (!r) return null;
+    const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return { onButton: !!(e && b.contains(e)), x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  log('settle open: log button reachable', hit);
+  const old = `${process.env.HOME}/workspace/tennis-director-refs/stier/ui/round-3/${W > H ? 'land/17' : '28'}-live-settle.png`;
+  try {
+    await sideBySide(page, old, `${OUT}/${settleShot}`, '旧（第 3 版）', '新（纸卡）', `${OUT}/cmp-settle-old-new.png`);
+  } catch (e) {
+    log('no old settle shot', String(e));
+  }
+  if (hit) {
+    await tap(hit.x, hit.y);
+    await sleep(500);
+    log('after tapping log: settle gone, log open', await page.evaluate(() => [!document.querySelector('.pxs-kitsettle'), !!document.querySelector('.pxs-kitlog')]));
+    await shot('live-settle-then-log');
+  }
   // 中间 60% 的界面框：数一下（转盘、浮动数字、进度环以外不该有）
   const mid = await page.evaluate(
     ([w, h]) => {
