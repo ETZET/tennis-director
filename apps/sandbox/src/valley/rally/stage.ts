@@ -1,9 +1,9 @@
 // S8 听证会（大脚怪 S 档，docs/lab/2026-11-26-stier/rally.md）在山谷里的布景：子代理 RALLY 的目录。
-// - 市政厅大厅的听证会布置：店内（interiors/v2/cityhall.ts）是按 ?event=hearing 在加载时烘死的，平时那一版；
-//   听证会那晚这里把平时那间（烘好的 'valley:interior:cityhall' + 窗口上的"…"气泡）藏起来，换一间听证会的：
-//   摆法照 cityhall.ts 的 HEARING（复制过来，不改它）—— 窗口卷帘、委员台、两面旗、讲台、三排椅子；
-//   左边三排坐的是**你交过的人**（演员表里的长相），右边是反对的街坊（种子随机的长相）。
-//   作证的人（live 个）不烘：演出模块让他站起来、转身说话、再坐下。
+// - 市政厅大厅的听证会布置：店内（interiors/v2/cityhall.ts）平时那一版是加载时烘死的；听证会那晚这里把平时那间
+//   （烘好的 'valley:interior:cityhall' + 窗口上的"…"气泡）藏起来，换一间听证会的。资产照 cityhall.ts 的听证会那一套（复制摆法，不改它），
+//   但**掉了个头**（第 1 轮评判：观众背对镜头认不出人）：观众席在北边、面朝镜头；讲台在中间；委员台在南边（门里面），背对镜头。
+//   左边三排给你的人（演出模块用 host.makePerson 建，从门口走进来坐下），右边三排坐反对的街坊（这里烘好，种子随机的素衣服）。
+//   三位委员不烘：演出模块让他们举手表决。
 // - "夜场灯"院子牌（大门口一摞、牌位上立一块）：新画的小件，材质照 material-spec（朝南的牌面落中档：SIGN_FACE）。
 // valley/main.ts 把 rallyDetail 排进 DETAILS（拿到资产上下文），ready 以后 setRallyStage(createRallyStage(...))。
 import * as THREE from 'three';
@@ -33,14 +33,29 @@ export const rallyDetail: Detail = (d) => {
 const HALL = 'cityhall' as const;
 const W = 16;
 const WIN = [3.6, 8, 12.4];
-/** 三排椅子（z）、左右两块的中心 x、一排 5 个、间距 */
-const ROWS = [7.0, 8.2, 9.4];
-const BLOCK_X = { friends: 4.9, neighbors: 11.1 };
+/** 三排椅子（z，北 → 南；面朝南 = 朝镜头）、左右两块的中心 x、一排 5 个、间距 */
+const ROWS = [3.0, 4.2, 5.4];
+const BLOCK_X = { friends: 5.0, neighbors: 11.0 };
 const PER_ROW = 5;
 const SEAT_DX = 0.66;
 const SEAT_H = 0.48;
-/** 讲台：台子在 z 5.4（面朝北），总监站 z 5.95 */
-const PODIUM_STAND: [number, number] = [8, 5.95];
+/** 讲台在 z 7.4（说话的一面朝北），总监站在它北边 z 6.85、面朝南（朝委员、朝镜头） */
+const PODIUM_AT: [number, number] = [8, 7.4];
+const PODIUM_STAND: [number, number] = [8, 6.75];
+/** 委员台：原点 z 8.6、掉头（正面朝北），委员坐在它南边 z 10.15、背对镜头 */
+const DAIS_Z = 8.6;
+const COMMITTEE_Z = 10.15;
+const COMMITTEE_X = [5.8, 8, 10.2];
+/** 证人站出来说话的地方（过道，讲台西边一点，面朝镜头） */
+const SPEAK_AT: [number, number] = [6.75, 6.45];
+/** 从门口走到座位：进门 → 绕委员台西边 → 前排前面 → 座位（局部坐标） */
+const DOOR: [number, number] = [8, 11.6];
+const LANE: [number, number][] = [
+  [8, 11.3],
+  [3.6, 11.2],
+  [2.8, 9.6],
+  [3.0, 6.4],
+];
 
 interface Place {
   id: string;
@@ -49,22 +64,21 @@ interface Place {
   rot?: number;
   v?: number;
 }
-/** 照 interiors/v2/cityhall.ts 的 PLACES + PLACES_HEARING（听证会那一版） */
+/** 照 interiors/v2/cityhall.ts 的听证会那一套资产，掉了个头摆 */
 const HEARING_PLACES: Place[] = [
   { id: 'in2-cityhall-floor', x: W / 2, z: 0 },
   { id: 'in2-cityhall-north-wall', x: W / 2, z: 0 },
   ...WIN.map((x, i) => ({ id: 'in2-cityhall-window', x, z: 0, v: 10 + i })),
-  { id: 'in2-cityhall-notice', x: 2.6, z: 6.4, v: 1 },
   { id: 'in2-cityhall-plant', x: 0.8, z: 0.8 },
   { id: 'in2-cityhall-plant', x: 15.2, z: 0.8 },
-  { id: 'in2-cityhall-plant', x: 5.6, z: 11.2 },
-  { id: 'in2-cityhall-dais', x: 8, z: 4.0 },
-  { id: 'in2-cityhall-flag', x: 3.9, z: 2.6, v: 0 },
-  { id: 'in2-cityhall-flag', x: 12.1, z: 2.6, v: 1 },
-  { id: 'in2-cityhall-podium', x: 8, z: 5.4, rot: Math.PI },
+  { id: 'in2-cityhall-plant', x: 15.2, z: 11.2 },
+  { id: 'in2-cityhall-dais', x: 8, z: DAIS_Z, rot: Math.PI },
+  { id: 'in2-cityhall-flag', x: 1.0, z: 2.6, v: 0 },
+  { id: 'in2-cityhall-flag', x: 15.0, z: 2.6, v: 1 },
+  { id: 'in2-cityhall-podium', x: PODIUM_AT[0], z: PODIUM_AT[1] },
   ...ROWS.flatMap((z) => [
-    { id: 'in2-cityhall-chairs', x: BLOCK_X.friends, z, rot: Math.PI, v: 5 },
-    { id: 'in2-cityhall-chairs', x: BLOCK_X.neighbors, z, rot: Math.PI, v: 5 },
+    { id: 'in2-cityhall-chairs', x: BLOCK_X.friends, z, v: 5 },
+    { id: 'in2-cityhall-chairs', x: BLOCK_X.neighbors, z, v: 5 },
   ]),
 ];
 
@@ -85,10 +99,10 @@ const STYLES = ['short', 'ponytail', 'bun', 'bob', 'curly', 'buzz', 'long'] as c
 /** 反对的街坊穿得素一点（灰、卡其、藏青），和你的人（各穿各的）分得开 */
 const DULL = ['gray', 'khaki', 'navy', 'charcoal', 'white'] as const;
 
-/** 座位：front row first，靠过道的先坐（左块从东往西、右块从西往东） */
+/** 座位：前排（南边、离镜头近）先坐，靠过道的先坐（左块从东往西、右块从西往东） */
 function seats(block: 'friends' | 'neighbors'): [number, number][] {
   const out: [number, number][] = [];
-  for (const z of ROWS)
+  for (const z of [...ROWS].reverse())
     for (let k = 0; k < PER_ROW; k++) {
       const i = block === 'friends' ? PER_ROW - 1 - k : k;
       out.push([BLOCK_X[block] + (i - 2) * SEAT_DX, z]);
@@ -237,7 +251,7 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
     const p = new THREE.Vector3();
     scene.traverse((o) => {
       if (o.name === 'valley:interior:cityhall') dayRoom?.push(o);
-      else if (o.name === 'in2-kit-bubble') {
+      else if (o.name === 'in2-kit-bubble' || o.name.startsWith('in2-kit-tag:')) {
         o.getWorldPosition(p);
         if (p.x > ox - 1 && p.x < ox + W + 1 && p.z > oz - 1 && p.z < oz + 13) dayRoom?.push(o);
       }
@@ -251,7 +265,14 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
   const hall: RallyHall = {
     origin: [ox, oz],
     podium: at(...PODIUM_STAND),
-    inside: (x, z) => x >= ox - 1 && x <= ox + W + 1 && z >= oz - 1 && z <= oz + (def?.d ?? 12) + 3,
+    speakAt: at(...SPEAK_AT),
+    door: at(...DOOR),
+    lane: LANE.map(([x, z]) => at(x, z)),
+    inside: (x, z) => x >= ox - 1 && x <= ox + W + 1 && z >= oz - 1 && z <= oz + (def?.d ?? 12) + 1,
+    blockers: () => [
+      ...[5.0, 6.5, 8, 9.5, 11].map((x) => ({ x: ox + x, z: oz + DAIS_Z + 0.9, r: 0.95 })),
+      { x: ox + PODIUM_AT[0], z: oz + PODIUM_AT[1], r: 0.45 },
+    ],
     setHearing(on, cfg) {
       const day = findDay();
       if (!on) {
@@ -260,9 +281,8 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
         return null;
       }
       for (const o of day) o.visible = false;
-      const friends = cfg?.friends ?? [];
       const nNeighbors = Math.min(PER_ROW * ROWS.length, cfg?.neighbors ?? 6);
-      const k = JSON.stringify([friends, nNeighbors, cfg?.live ?? 0]);
+      const k = String(nNeighbors);
       if (hearing && k === key && lastSeats) {
         hearing.visible = true;
         return lastSeats;
@@ -281,36 +301,6 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
         obj.rotation.y = p.rot ?? 0;
         objs.push(obj);
       }
-      // 委员三位（同 cityhall.ts）
-      for (const [i, x] of [5.8, 8, 10.2].entries())
-        objs.push(
-          person(
-            look({
-              skin: SKINS[i * 2],
-              hair: HAIRS[i + 4],
-              hairStyle: i === 1 ? 'bald' : 'short',
-              shirt: 'navy',
-              longSleeves: true,
-              eyes: i === 1 ? 'glasses' : undefined,
-            }),
-            x,
-            2.45,
-            0,
-            0.68,
-          ),
-        );
-      const fs = seats('friends').slice(0, friends.length);
-      const nLive = Math.min(cfg?.live ?? 0, fs.length);
-      const live: THREE.Object3D[] = [];
-      friends.forEach((l, i) => {
-        if (!fs[i]) return;
-        const o = person(l, fs[i][0], fs[i][1], Math.PI, SEAT_H);
-        if (i < nLive) {
-          o.position.x += ox;
-          o.position.z += oz;
-          live.push(o);
-        } else objs.push(o);
-      });
       const ns = seats('neighbors').slice(0, nNeighbors);
       const rnd = d.rng('s8:hall:neighbors');
       const pick = <T>(arr: readonly T[]) => arr[Math.floor(rnd() * arr.length) % arr.length];
@@ -328,20 +318,42 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
             }),
             x,
             z,
-            Math.PI,
+            0,
             SEAT_H,
           ),
         );
       const room = bake(objs, 's8:hearing-room');
       room.position.set(ox, 0, oz);
+      // 三位委员（不烘：举手表决）：坐在委员台南边、背对镜头
+      const committee = COMMITTEE_X.map((x, i) =>
+        person(
+          look({
+            skin: SKINS[i * 2],
+            hair: HAIRS[i + 4],
+            hairStyle: i === 1 ? 'bald' : 'short',
+            shirt: 'navy',
+            longSleeves: true,
+            eyes: i === 1 ? 'glasses' : undefined,
+          }),
+          ox + x,
+          oz + COMMITTEE_Z,
+          Math.PI,
+          0.68,
+        ),
+      );
       hearing = new THREE.Group();
       hearing.name = 's8:hearing';
-      hearing.add(room, ...live);
+      hearing.add(room, ...committee);
       d.asset(hearing, 'none');
       hearing.traverse((o) => {
         o.castShadow = false;
       });
-      lastSeats = { friends: fs.map(([x, z]) => at(x, z)), neighbors: ns.map(([x, z]) => at(x, z)), live };
+      lastSeats = {
+        friends: seats('friends').map(([x, z]) => at(x, z)),
+        neighbors: ns.map(([x, z]) => at(x, z)),
+        committee,
+        seatH: SEAT_H,
+      };
       return lastSeats;
     },
   };

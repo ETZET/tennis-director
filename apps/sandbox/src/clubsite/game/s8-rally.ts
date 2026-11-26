@@ -1,10 +1,11 @@
 // S8 集结任务（选举的翻版）：市政厅夜场灯听证会。子代理 RALLY 负责（山谷的镇子 + 像素界面）。说明：docs/lab/2026-11-26-stier/rally.md。
 //
 // 起因：球场灯按现在的许可 20:00 就关。第一次关灯那晚（20:00），一个会员来找总监："灯能开晚点吗？"——接下来就开始集结。
-// 四件事顺序随意、可以同时做，后天 19:00 市政厅开听证会：
-//   1. 签名：找人签（握手那样按住、松在金色那段；握软了、捏疼了，这个人这回就不签）。好感高的人好签（金色那段宽）。
-//   2. 立牌子：大门口的一摞牌子一次只拿 5 块，俱乐部 5 个牌位 + 镇上 5 个牌位，立完了回去补。
-//   3. 请人出席作证：好感 ≥ 7 的人才答应，答应了欠他个人情（好感 −1）；那晚他真的坐在大厅里。
+// 四件事顺序随意、可以同时做，第二天 19:00 市政厅开听证会：
+//   1. 签名：找人签（握手：按住，你的手往他的手那儿走，松在金色那段）。每个人的力道不一样（老人要轻、打得好的要重、
+//      生人那段窄），好感高的人金色那段宽。握软了、捏疼了，这个人这回就不签。来找你的那个人先陪你练一次（练手不算砸）。
+//   2. 立牌子：大门口的一摞牌子一次只拿 3 块，6 个牌位（人多的地方算 2 块），立完了回去补。
+//   3. 请人出席作证：好感 ≥ 7 的人才答应，答应了欠他个人情（好感 −1）；那晚他真的坐在大厅里、站起来替你说话。
 //   4. 登公告：报社登小广告（便宜、效果一般）或整版（贵）。
 // 结果跟着完成度走，不是定死能赢（准则 3，不学大脚怪"永远赢一票"）：街坊里反对的人数开局随机，
 // 支持度 − 反对 ≥ 0.55 灯开到 22:00；≥ 0.30 开到 21:00；不够 = 驳回，半年后才能再申请。总监那晚没去，支持度扣一截。
@@ -27,25 +28,24 @@ export const BASE_UNTIL = 20 * 60;
 /** 有人来找的时刻：第一次关灯那一刻 */
 export const OFFER_AT = BASE_UNTIL;
 /** 签名要多少个 */
-export const SIGN_GOAL = 12;
+export const SIGN_GOAL = 8;
 /** 一次能拿几块牌子 */
-export const CARRY = 5;
+export const CARRY = 3;
 /** 牌位（名字；位置由演出层按锚点定：模拟只按名字引用位置） */
-export const SLOT_IDS = [
-  'club.gate',
-  'club.plaza',
-  'club.food',
-  'club.pickle',
-  'club.courts',
-  'town.cityhall',
-  'town.paper',
-  'town.diner',
-  'town.sports',
-  'town.bank',
-] as const;
+export const SLOT_IDS = ['club.gate', 'club.plaza', 'club.courts', 'town.cityhall', 'town.diner', 'town.bank'] as const;
 export type SlotId = (typeof SLOT_IDS)[number];
+/** 牌位的分量：人多的地方（大门、市政厅、餐馆门口）算 2 */
+export const SLOT_WEIGHT: Record<SlotId, number> = {
+  'club.gate': 2,
+  'club.plaza': 1,
+  'club.courts': 1,
+  'town.cityhall': 2,
+  'town.diner': 2,
+  'town.bank': 1,
+};
+const SLOT_TOTAL = Object.values(SLOT_WEIGHT).reduce((a, b) => a + b, 0);
 /** 作证要几个人、好感门槛、答应了欠的人情 */
-export const WIT_GOAL = 4;
+export const WIT_GOAL = 3;
 export const WIT_FAVOR = 7;
 export const PLEDGE_COST = 1;
 /** 登公告：1 = 小广告，2 = 整版 */
@@ -54,7 +54,7 @@ export const NOTICE = [
   { tier: 2, price: 240, k: 1 },
 ] as const;
 /** 听证会：开始集结后的第几天、几点开、几点散（总监没去就按没去算） */
-export const HEARING_AFTER = 2;
+export const HEARING_AFTER = 1;
 export const HEARING_AT = 19 * 60;
 export const HEARING_END = 21 * 60;
 /** 驳回后多少天才能再申请（半年） */
@@ -85,6 +85,10 @@ export interface HearingResult {
   neighbors: number;
   /** 好感的变化（演出层改演员表） */
   favor: { id: string; d: number; line: string }[];
+  /** 四件事各做了多少（0..1） */
+  parts: { sign: number; signs: number; witness: number; notice: number };
+  /** 离下一档还差什么（22 点了就是 null） */
+  short: Short | null;
 }
 
 export interface S8State {
@@ -110,6 +114,10 @@ export interface S8State {
   result: HearingResult | null;
   /** 球场灯最晚开到（分钟） */
   until: number;
+  /** 和总监的交情（S7 陪他做过的事）：证人说话时用 */
+  memo: Record<string, string>;
+  /** 练过手了（来找你的那个人陪练的第一次握手） */
+  practiced: boolean;
 }
 
 const st = (g: Game) => g.st<S8State>('s8');
@@ -123,18 +131,60 @@ export function askers(): string[] {
     .map((p) => p.id);
 }
 
-/** 握手：金色那段 [lo, hi]（0..1 的力度）。好感越高越宽；镇上的生人按 4 算 */
+function hash01(str: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 8) / 0x1000000;
+}
+
+export type GripHint = 'soft' | 'firm' | 'shy' | null;
+export interface GripSpec {
+  /** 金色那段（0..1.15 的力度） */
+  zone: [number, number];
+  /** 力度条涨到 1 要几秒（人不一样，快慢不一样） */
+  rise: number;
+  /** 卡上的提示：老人要轻、打得好的要重、生人那段窄 */
+  hint: GripHint;
+}
+
+/**
+ * 握手的手感（每个人不一样；同一个人永远一样）：中心按人（年纪大 → 轻、体能 / 水平高 → 重、别的人按名字散开），
+ * 宽度按好感（好感高宽；镇上的生人窄），涨的快慢按人散开。练手那次放宽。
+ */
+export function gripSpec(id: string, favor: number | null, practice = false): GripSpec {
+  const p = CAST.get(id);
+  const h = hash01(id);
+  let c = 0.5 + h * 0.3;
+  let hint: GripHint = null;
+  if (p && p.age >= 62) {
+    c = 0.42;
+    hint = 'soft';
+  } else if (p && (p.attrs.ntrp >= 4.5 || p.attrs.fitness >= 75 || p.role === 'pro' || p.role === 'coach')) {
+    c = 0.88;
+    hint = 'firm';
+  } else if (!p) hint = 'shy';
+  const f = Math.max(0, Math.min(10, favor ?? 3));
+  let w = p ? 0.1 + 0.02 * f : 0.12;
+  if (practice) w = Math.max(w, 0.26);
+  const rise = 0.85 + hash01(`${id}#r`) * 0.6;
+  return { zone: [Math.max(0.05, c - w / 2), Math.min(1.12, c + w / 2)], rise, hint };
+}
+
+/** 兼容第 1 版的接口：按好感的金色那段（生人按 4） */
 export function gripZone(favor: number | null): [number, number] {
   const f = Math.max(0, Math.min(10, favor ?? 4));
   const w = 0.14 + 0.02 * f;
-  const c = 0.7;
-  return [c - w / 2, c + w / 2];
+  return [0.7 - w / 2, 0.7 + w / 2];
 }
 
-export function grade(grip: number, favor: number | null): 'ok' | 'soft' | 'hard' {
-  const [lo, hi] = gripZone(favor);
-  if (grip < lo) return 'soft';
-  if (grip > hi) return 'hard';
+export function grade(grip: number, zone: [number, number]): 'ok' | 'soft' | 'hard' {
+  if (grip < zone[0]) return 'soft';
+  if (grip > zone[1]) return 'hard';
   return 'ok';
 }
 
@@ -142,7 +192,7 @@ export function grade(grip: number, favor: number | null): 'ok' | 'soft' | 'hard
 export function parts(s: Pick<S8State, 'signed' | 'placed' | 'notice'>, attended: number) {
   return {
     sign: Math.min(1, s.signed.length / SIGN_GOAL),
-    signs: Math.min(1, s.placed.length / SLOT_IDS.length),
+    signs: Math.min(1, s.placed.reduce((a, id) => a + (SLOT_WEIGHT[id] ?? 1), 0) / SLOT_TOTAL),
     witness: Math.min(1, attended / WIT_GOAL),
     notice: s.notice === 0 ? 0 : NOTICE[s.notice - 1].k,
   };
@@ -164,6 +214,61 @@ export function judge(p: ReturnType<typeof parts>, present: boolean, neighbors: 
 
 const progress = (g: Game, task: RallyTask, n: number, of: number) =>
   g.emit({ f: 's8', type: 'progress', data: { task, n, of } });
+
+/** 集结中的估算（左上的条、结果卡的条）：现在去开会会是什么样（答应作证的都到场、总监到场） */
+export function forecast(g: Game) {
+  const s = st(g);
+  return judge(parts(s, s.pledged.length), true, s.neighbors);
+}
+
+export interface Short {
+  next: '21' | '22';
+  task: RallyTask;
+  n: number;
+  /** 只补这一件就够 */
+  alone: boolean;
+}
+
+/** 离下一档还差什么（最省事的那一件）：结果卡上"再 1 位证人就到 22:00" */
+export function shortfall(
+  s: Pick<S8State, 'signed' | 'placed' | 'notice'>,
+  attended: number,
+  present: boolean,
+  neighbors: number,
+): Short | null {
+  const base = judge(parts(s, attended), present, neighbors);
+  const next = base.result === 'none' ? '21' : base.result === '21' ? '22' : null;
+  if (!next) return null;
+  const need = (next === '22' ? WIN_22 : WIN_21) - base.score;
+  const opts: { task: RallyTask; n: number }[] = [];
+  // 证人：一位 0.35 / WIT_GOAL
+  const wLeft = WIT_GOAL - Math.min(WIT_GOAL, attended);
+  const wUnit = WEIGHT.witness / WIT_GOAL;
+  if (wLeft > 0 && wLeft * wUnit >= need - 1e-9) opts.push({ task: 'witness', n: Math.ceil((need - 1e-9) / wUnit) });
+  const sLeft = SIGN_GOAL - Math.min(SIGN_GOAL, s.signed.length);
+  const sUnit = WEIGHT.sign / SIGN_GOAL;
+  if (sLeft > 0 && sLeft * sUnit >= need - 1e-9) opts.push({ task: 'sign', n: Math.ceil((need - 1e-9) / sUnit) });
+  const placedW = s.placed.reduce((a, id) => a + (SLOT_WEIGHT[id] ?? 1), 0);
+  const pUnit = WEIGHT.signs / SLOT_TOTAL;
+  if (SLOT_TOTAL - placedW > 0 && (SLOT_TOTAL - placedW) * pUnit >= need - 1e-9)
+    opts.push({ task: 'signs', n: Math.ceil((need - 1e-9) / pUnit) });
+  const nk = s.notice === 0 ? 0 : NOTICE[s.notice - 1].k;
+  if (nk < 1) {
+    const gain1 = s.notice === 0 ? NOTICE[0].k * WEIGHT.notice : 0;
+    const gain2 = (1 - nk) * WEIGHT.notice;
+    if (gain1 >= need - 1e-9) opts.push({ task: 'notice', n: 1 });
+    else if (gain2 >= need - 1e-9) opts.push({ task: 'notice', n: 2 });
+  }
+  // 一件补不上：给分量最重、还没做满的那件（n = 它剩下的），alone = false（"还差不少"）
+  if (!opts.length) {
+    if (wLeft > 0) return { next, task: 'witness', n: wLeft, alone: false };
+    if (sLeft > 0) return { next, task: 'sign', n: sLeft, alone: false };
+    return null;
+  }
+  // 最省事：件数最少；一样多时证人优先（分量最重）
+  opts.sort((a, b) => a.n - b.n || (a.task === 'witness' ? -1 : 0));
+  return { next, ...opts[0], alone: true };
+}
 
 /** 演出层挂上时调：这里有镇子（山谷）才开这条线 */
 export function setTown(g: Game, on: boolean): void {
@@ -201,6 +306,7 @@ export function accept(g: Game): boolean {
   s.pledged = [];
   s.notice = 0;
   s.result = null;
+  s.practiced = false;
   const who = s.asker ? (CAST.get(s.asker)?.nameZh ?? s.asker) : '会员';
   g.log({
     f: 's8',
@@ -234,9 +340,12 @@ export function canSign(g: Game, id: string): boolean {
   return s.phase === 'rally' && !s.signed.includes(id) && !s.refused.includes(id);
 }
 
+/** 来找你的那个人陪你练手（第一次握手）：握砸了不算，他再伸一次手 */
+export const isPractice = (s: S8State, id: string) => s.phase === 'rally' && !s.practiced && id === s.asker;
+
 /**
- * 签名：grip = 玩家按住松手时的力度（0..1，演出层按按住的时长算）；favor = 这个人现在的好感（镇上的生人给 null）。
- * 金色那段里 = 签了；软了 / 捏疼了 = 这回不签。返回结果（不能签 = null）
+ * 签名：grip = 玩家按住松手时的力度（演出层按按住的时长 / spec.rise 算）；favor = 这个人现在的好感（镇上的生人给 null）。
+ * 金色那段里 = 签了；软了 / 捏疼了 = 这回不签（练手那次不算，再来）。返回结果（不能签 = null）
  */
 export function sign(
   g: Game,
@@ -247,9 +356,11 @@ export function sign(
 ): 'ok' | 'soft' | 'hard' | null {
   if (!canSign(g, id)) return null;
   const s = st(g);
-  const r = grade(grip, favor);
+  const practice = isPractice(s, id);
+  const r = grade(grip, gripSpec(id, favor, practice).zone);
   const who = name ?? CAST.get(id)?.nameZh ?? id;
   if (r === 'ok') {
+    if (id === s.asker) s.practiced = true;
     s.signed.push(id);
     g.log({
       f: 's8',
@@ -258,7 +369,7 @@ export function sign(
       who: CAST.get(id) ? id : undefined,
     });
     progress(g, 'sign', s.signed.length, SIGN_GOAL);
-  } else {
+  } else if (!practice) {
     s.refused.push(id);
     g.log({
       f: 's8',
@@ -357,7 +468,9 @@ export function hold(g: Game, present: boolean): HearingResult | null {
   if (s.phase !== 'rally') return null;
   const day = g.s.clock.day;
   const { attended, supporters } = turnout(g);
-  const j = judge(parts(s, attended.length), present, s.neighbors);
+  const p = parts(s, attended.length);
+  const j = judge(p, present, s.neighbors);
+  const short = shortfall(s, attended.length, present, s.neighbors);
   const favor: HearingResult['favor'] = [];
   const won = j.result !== 'none';
   for (const id of s.pledged)
@@ -368,7 +481,17 @@ export function hold(g: Game, present: boolean): HearingResult | null {
     );
   if (s.asker && !s.pledged.includes(s.asker))
     favor.push({ id: s.asker, d: won ? 1 : -0.5, line: won ? '夜场灯批下来了' : '夜场灯没批' });
-  const res: HearingResult = { day, ...j, present, supporters, attended, neighbors: s.neighbors, favor };
+  const res: HearingResult = {
+    day,
+    ...j,
+    present,
+    supporters,
+    attended,
+    neighbors: s.neighbors,
+    favor,
+    parts: p,
+    short,
+  };
   s.result = res;
   if (won) {
     s.phase = 'done';
@@ -414,7 +537,18 @@ export const S8: FeatureDef<S8State> = {
       notice: 0,
       result: null,
       until: BASE_UNTIL,
+      memo: {},
+      practiced: false,
     };
+  },
+  on(_g, s, ev) {
+    // S7 陪他做过的事 → 证人说话时提一句
+    if (ev.f === 's7' && ev.type === 'wish-done') {
+      const who = ev.data?.who as string | undefined;
+      const d = ev.data ?? {};
+      const what = (d.label ?? d.text ?? d.name ?? d.wish) as unknown;
+      if (who && typeof what === 'string' && what) (s.memo ??= {})[who] = what;
+    }
   },
   tick(g, s) {
     // 读档的状态（init 没跑）：查询照样给

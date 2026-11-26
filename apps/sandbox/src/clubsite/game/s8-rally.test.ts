@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CAST } from '../cast';
 import { createGame, FEATURES, type Game } from './index';
 import {
   accept,
@@ -6,8 +7,10 @@ import {
   BASE_UNTIL,
   CARRY,
   decline,
-  gripZone,
+  forecast,
+  gripSpec,
   hold,
+  isPractice,
   judge,
   parts,
   placeSign,
@@ -17,6 +20,7 @@ import {
   SIGN_GOAL,
   SLOT_IDS,
   setTown,
+  shortfall,
   sign,
   takeSigns,
   WIT_GOAL,
@@ -37,16 +41,16 @@ function started(seed = 3): Game {
 }
 
 const members = askers();
-/** 握在金色那段正中 */
-const firm = (f: number | null) => {
-  const [lo, hi] = gripZone(f);
+/** 握在这个人金色那段正中 */
+const firm = (id: string, f: number | null) => {
+  const [lo, hi] = gripSpec(id, f).zone;
   return (lo + hi) / 2;
 };
 
 /** 四件事做到 frac（0..1） */
 function doTasks(g: Game, frac: number, notice: 0 | 1 | 2, wit = Math.round(WIT_GOAL * frac)) {
   const nSign = Math.round(SIGN_GOAL * frac);
-  for (let i = 0; i < nSign; i++) sign(g, `town:x:${i}`, firm(null), null, `镇民${i}`);
+  for (let i = 0; i < nSign; i++) sign(g, `town:x:${i}`, firm(`town:x:${i}`, null), null, `镇民${i}`);
   const nSlots = Math.round(SLOT_IDS.length * frac);
   for (let i = 0; i < nSlots; i++) {
     if (!s8(g).held) takeSigns(g);
@@ -74,7 +78,7 @@ describe('S8 听证会集结', () => {
     expect(members).toContain(s8(g).asker);
     accept(g);
     expect(seen).toEqual(['offer', 'start']);
-    expect(s8(g).hearingDay).toBe(3);
+    expect(s8(g).hearingDay).toBe(2);
     expect(s8(g).neighbors).toBeGreaterThanOrEqual(4);
     expect(s8(g).neighbors).toBeLessThanOrEqual(9);
   });
@@ -90,20 +94,33 @@ describe('S8 听证会集结', () => {
     expect(s8(g).phase).toBe('offer');
   });
 
-  it('握手：金色那段里才签；握软、捏疼这回不签；好感高的金色那段宽', () => {
+  it('握手：金色那段里才签；握软、捏疼这回不签；好感高的那段宽、每个人中心不一样；来找你的人陪练一次', () => {
     const g = started();
-    const [lo, hi] = gripZone(2);
-    const [lo9, hi9] = gripZone(9);
-    expect(hi9 - lo9).toBeGreaterThan(hi - lo);
-    expect(sign(g, 'a', lo - 0.05, 2)).toBe('soft');
-    expect(sign(g, 'a', firm(2), 2)).toBeNull();
-    expect(sign(g, 'b', hi + 0.05, 2)).toBe('hard');
-    expect(sign(g, 'c', firm(2), 2)).toBe('ok');
-    expect(s8(g).signed).toEqual(['c']);
+    const a = gripSpec(members[5], 2).zone;
+    const a9 = gripSpec(members[5], 9).zone;
+    expect(a9[1] - a9[0]).toBeGreaterThan(a[1] - a[0]);
+    const centers = new Set(['a', 'b', 'c', 'd', 'e'].map((id) => gripSpec(id, 5).zone[0].toFixed(2)));
+    expect(centers.size).toBeGreaterThan(2);
+    expect(sign(g, 'a', a[0] - 0.05, 2)).toBe('soft');
+    expect(sign(g, 'a', firm('a', 2), 2)).toBeNull();
+    const b = gripSpec('b', 2).zone;
+    expect(sign(g, 'b', b[1] + 0.05, 2)).toBe('hard');
+    expect(sign(g, 'c', firm('c', 2), 2)).toBe('ok');
     expect(s8(g).refused).toEqual(['a', 'b']);
+    // 练手：来找你的人，握砸了不算
+    const asker = s8(g).asker as string;
+    expect(isPractice(s8(g), asker)).toBe(true);
+    expect(sign(g, asker, 0.01, 6)).toBe('soft');
+    expect(s8(g).refused).not.toContain(asker);
+    expect(sign(g, asker, firm(asker, 6), 6)).toBe('ok');
+    expect(isPractice(s8(g), asker)).toBe(false);
+    // 老人要轻、打得好的要重
+    const old = CAST.roster().find((p) => p.age >= 62);
+    const strong = CAST.roster().find((p) => p.age < 62 && (p.role === 'coach' || p.role === 'pro'));
+    if (old && strong) expect(gripSpec(old.id, 5).zone[0]).toBeLessThan(gripSpec(strong.id, 5).zone[0]);
   });
 
-  it('牌子一次只拿 5 块，立完回去补；同一个牌位只立一次', () => {
+  it('牌子一次只拿 3 块，立完回去补；同一个牌位只立一次；人多的牌位算两块', () => {
     const g = started();
     expect(placeSign(g, 'club.gate')).toBe(false);
     expect(takeSigns(g)).toBe(CARRY);
@@ -111,11 +128,15 @@ describe('S8 听证会集结', () => {
     expect(placeSign(g, 'club.gate')).toBe(true);
     expect(placeSign(g, 'club.gate')).toBe(false);
     expect(takeSigns(g)).toBe(1);
-    for (const id of SLOT_IDS.slice(1, 5)) placeSign(g, id);
-    expect(s8(g).held).toBe(1);
-    expect(takeSigns(g)).toBe(4);
-    for (const id of SLOT_IDS.slice(5)) placeSign(g, id);
+    const p1 = parts(s8(g), 0).signs;
+    placeSign(g, 'club.plaza');
+    expect(parts(s8(g), 0).signs - p1).toBeLessThan(p1);
+    for (const id of SLOT_IDS.slice(2, 4)) placeSign(g, id);
+    expect(s8(g).held).toBe(0);
+    expect(takeSigns(g)).toBe(2);
+    for (const id of SLOT_IDS.slice(4)) placeSign(g, id);
     expect(s8(g).placed.length).toBe(SLOT_IDS.length);
+    expect(parts(s8(g), 0).signs).toBe(1);
     expect(takeSigns(g)).toBe(0);
   });
 
@@ -144,7 +165,10 @@ describe('S8 听证会集结', () => {
     // 越做越高（单调）
     let last = -1;
     for (let k = 0; k <= 10; k++) {
-      const p = parts({ signed: Array(Math.round(1.2 * k)).fill('x'), placed: SLOT_IDS.slice(0, k), notice: 0 }, 0);
+      const p = parts(
+        { signed: Array(Math.round(0.8 * k)).fill('x'), placed: SLOT_IDS.slice(0, Math.round(0.6 * k)), notice: 0 },
+        0,
+      );
       const sc = judge(p, true, 6).score;
       expect(sc).toBeGreaterThanOrEqual(last);
       last = sc;
@@ -156,7 +180,7 @@ describe('S8 听证会集结', () => {
     doTasks(g, 1, 2);
     const evs: unknown[] = [];
     g.on('s8/hearing', (e) => evs.push(e.data));
-    g.setClock(3, 19 * 60 + 10);
+    g.setClock(2, 19 * 60 + 10);
     const r = hold(g, true);
     expect(r?.result).toBe('22');
     expect(until(g)).toBe(22 * 60);
@@ -165,14 +189,14 @@ describe('S8 听证会集结', () => {
     expect(r?.favor.find((f) => f.id === members[0])?.d).toBeGreaterThan(0);
     expect(evs.length).toBe(1);
     expect(s8(g).phase).toBe('done');
-    g.setClock(3, 22 * 60 + 1);
+    g.setClock(2, 22 * 60 + 1);
     expect(g.s.lastClose?.lines.some((l) => l.key === 'night' && l.amount > 0)).toBe(true);
   });
 
   it('总监没去：21:00 自己散会，按没到场算；驳回后半年才能再申请', () => {
     const g = started(6);
     doTasks(g, 0.25, 0, 0);
-    g.setClock(3, 21 * 60 + 1);
+    g.setClock(2, 21 * 60 + 1);
     const s = s8(g);
     expect(s.result?.present).toBe(false);
     expect(s.result?.result).toBe('none');
@@ -180,7 +204,7 @@ describe('S8 听证会集结', () => {
     expect(until(g)).toBe(BASE_UNTIL);
     g.setClock(10, 20 * 60 + 30);
     expect(s8(g).phase).toBe('cooldown');
-    g.setClock(3 + 180, 20 * 60 + 30);
+    g.setClock(2 + 180, 20 * 60 + 30);
     expect(s8(g).phase).toBe('offer');
   });
 
@@ -188,10 +212,29 @@ describe('S8 听证会集结', () => {
     const g = started(7);
     doTasks(g, 1, 2);
     g.provide('s7.away', (id: string) => id === members[0]);
-    g.setClock(3, 19 * 60);
+    g.setClock(2, 19 * 60);
     const r = hold(g, true);
     expect(r?.attended).not.toContain(members[0]);
     expect(r?.favor.find((f) => f.id === members[0])?.d).toBeLessThan(0);
+  });
+
+  it('还差什么：差一位证人就说证人；估算和开会的结果一致', () => {
+    const g = started(9);
+    doTasks(g, 1, 2, WIT_GOAL - 1);
+    const s = s8(g);
+    const f = forecast(g);
+    const sh = shortfall(s, s.pledged.length, true, s.neighbors);
+    if (f.result === '22') expect(sh).toBeNull();
+    else expect(sh?.task).toBe('witness');
+    const none = shortfall({ signed: [], placed: [], notice: 0 }, 0, true, 6);
+    expect(none?.next).toBe('21');
+    expect(shortfall({ signed: Array(8).fill('x'), placed: [...SLOT_IDS], notice: 2 }, WIT_GOAL, true, 9)).toBeNull();
+  });
+
+  it('S7 陪他做过的事记下来（证人说话用）', () => {
+    const g = started(10);
+    g.emit({ f: 's7', type: 'wish-done', data: { who: members[1], wish: '去喷泉边喂鸟' } });
+    expect(s8(g).memo[members[1]]).toBe('去喷泉边喂鸟');
   });
 
   it('存档往返：读档以后查询还在', () => {

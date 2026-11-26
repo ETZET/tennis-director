@@ -2,26 +2,35 @@
 // 由山谷（valley/rally/stage.ts，有山谷的资产上下文和市政厅店内的资产）建好登记进来。clubwalk 本身没有镇子，这里就是 null。
 // 子代理 RALLY 负责。
 import type * as THREE from 'three';
-import type { CastLook } from '../../clubsite/cast/types';
 
 export interface HallSeats {
-  /** 支持的人坐哪（世界坐标，按 friends 的顺序；坐不下的不在里面） */
+  /** 你的人坐哪（世界坐标）：前排、靠过道的先坐；一共 15 个座 */
   friends: [number, number][];
-  /** 反对的街坊坐哪 */
+  /** 反对的街坊坐哪（已经坐好了，烘在大厅里） */
   neighbors: [number, number][];
-  /** 前 live 个支持的人（作证的）：没烘，能站起来、转身（userData.pose / setSeat，clubsite/people） */
-  live: THREE.Object3D[];
+  /** 三位委员（没烘：userData.pose / setSeat，clubsite/people）：举手表决 */
+  committee: THREE.Object3D[];
+  /** 座面高 */
+  seatH: number;
 }
 
 export interface RallyHall {
   /** 店内的西北角（世界坐标） */
   origin: [number, number];
-  /** 讲台前总监站的地方（世界坐标） */
+  /** 讲台后面总监站的地方（世界坐标；面朝南 = 朝镜头） */
   podium: [number, number];
+  /** 证人站出来说话的地方（世界坐标，面朝镜头） */
+  speakAt: [number, number];
+  /** 门里（进来的人从这儿出现） */
+  door: [number, number];
+  /** 从门口到座位前面的路（世界坐标，几段折线）；最后一段之后直走到座位 */
+  lane: [number, number][];
   /** 总监在大厅里 */
   inside(x: number, z: number): boolean;
-  /** 听证会布置：开（坐上这些人；同样的人再调不重建）/ 关（回到平时的办事大厅） */
-  setHearing(on: boolean, cfg?: { friends: CastLook[]; neighbors: number; live?: number }): HallSeats | null;
+  /** 听证会布置开着时挡路的（委员台、讲台）：play.addBlocker 用 */
+  blockers(): { x: number; z: number; r: number }[];
+  /** 听证会布置：开（同样的街坊数再调不重建）/ 关（回到平时的办事大厅） */
+  setHearing(on: boolean, cfg?: { neighbors: number }): HallSeats | null;
 }
 
 /** 镇上能找来签名的人（店里能说话的那几个：餐馆的食客、店员……） */
