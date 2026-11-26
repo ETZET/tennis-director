@@ -818,5 +818,5 @@ function showSheet() {
 }
 
 export { hasIcon, iconRows, iconSpriteOf, miniSpriteOf, registerIcons } from './icons';
-export type { HudKit, KitButton, KitCard, KitLogLine, KitRow, Tone, WheelOpt } from './kit';
+export type { HudKit, KitButton, KitCard, KitLogLine, KitRow, RingTint, Tone, WheelOpt } from './kit';
 export { mountKit } from './kit';

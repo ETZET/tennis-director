@@ -432,19 +432,21 @@ export const ICONS = {
     'tttttttttttttttu',
     '.uuuuuuuuuuuuuu.',
   ),
-  /** 摇把（摇球网）：铁的摇轮（中间轴心），一根横臂伸到右边的木柄 */
+  /** 摇把（摇球网）：网柱上一只摇把（横臂 + 往下的木柄），柱子右边是白网带 —— 放在网柱上才认得出 */
   crank: S(
-    '....SSSSS.......',
-    '..SSsssssSS.....',
-    '.SsS.....SsS....',
-    '.Ss.......sS....',
-    'Ss...ddd...sS...',
-    'Ss...dSSSSSSSSS.',
-    'Ss...ddd...sS.TT',
-    '.Ss.......sS.TTt',
-    '.SsS.....SsS.Ttu',
-    '..SSsssssSS...uu',
-    '....SSSSS.......',
+    '.SS..............',
+    '.SsZZZZZZZZZZZZZz',
+    '.Ss..............',
+    '.Ss..............',
+    'dSSd.............',
+    'dSSdSSSSSSSs.....',
+    'dSSd.......Ss....',
+    '.Ss........Ss....',
+    '.Ss.......TTTt...',
+    '.Ss.......TTtt...',
+    '.Ss.......TTtu...',
+    '.Ss........uu....',
+    'dddd.............',
   ),
   /** 工作服：场地的绿 T 恤，领口白边，胸口一个小牌 */
   shirt: S(
@@ -657,6 +659,35 @@ export const ICONS = {
     '..ffFFFFFfff..',
     '....ffffff....',
   ),
+  /** 总监（代价：占用总监）：草帽 + 脸 + 蓝衣领 */
+  director: S(
+    '....XXXXXX....',
+    '...XXXXXXXx...',
+    '...RRRRRRRr...',
+    'XXXXXXXXXXXXXx',
+    '.xxxxxxxxxxxx.',
+    '...FFFFFFFf...',
+    '...FKFFFKFf...',
+    '...FFFFFFFf...',
+    '....FFFFFf....',
+    '.....fff......',
+    '...BBBBBBBb...',
+    '..BBBBBBBBBb..',
+  ),
+  /** 以后的风险（代价）：草黄的三角警告牌 + 墨色 ! */
+  risk: S(
+    '.......X.......',
+    '......XXX......',
+    '......XKX......',
+    '.....XXKXX.....',
+    '.....XXKXX.....',
+    '....XXXKXXX....',
+    '....XXXKXXX....',
+    '...XXXXXXXXX...',
+    '...XXXXKXXXXx..',
+    '..XXXXXXXXXXx..',
+    '.xxxxxxxxxxxxx.',
+  ),
   /** 月亮（收盘）：干草黄的弯月 */
   moon: {
     ...S(
@@ -713,7 +744,7 @@ export const MINI = {
   towel: S('.ZZZZZZ.', 'ZBBBBBBz', 'ZZZZZZZz', '.ZZZZZZ.', 'ZBBBBBBz', 'zzzzzzzz'),
   umbrella: S('...WW...', '.RRWWRR.', 'RRRWWRRr', 'rrrwwrrm', '...Ss...', '...Ss...', '...Ss...'),
   tray: S('......Z.', '.TTT..A.', 'TRRRt.A.', '.PPP..a.', 'TTTTTTTt', '.uuuuuu.'),
-  crank: S('..SSS....', '.S...S...', 'S..d..S..', 'S..dSSSST', 'S..d..S.T', '.S...S...', '..SSS....'),
+  crank: S('S.ZZZZ', 'S.....', 'SSSSS.', 'S...S.', 'S..TT.', 'S..Tt.', 'd.....'),
   shirt: S('.PPZZPP.', 'PPPPPPPp', 'PPPPPWWp', '.PPPPPp.', '.PPPPPp.', '.ppppqq.'),
   cart: S('.g.g.g..S', 'GGGGGGGS.', 'SsSsSsS..', 'SSSSSSS..', '.d...d...'),
   check: S('......P', '.....Pp', 'P...Pp.', 'pP.Pp..', '.pPp...', '..p....'),
@@ -726,10 +757,12 @@ export const MINI = {
   wrench: S('....S.S', '....SSs', '...SSd.', '..SSd..', '.SSd...', 'SSd....', 'sd.....'),
   stall: S('RWRWRWRw', 'rwrwrwrm', '.T....u.', '.T.GA.u.', 'TTTTTTTt', 'uuuuuuuu'),
   sign: S('TTTTTTt', 'TWWWWTt', 'TWWTTTt', 'uuuuuuu', '...S...', '...S...', '..ddd..'),
-  string: S('.BBBB...', 'BWdWdB..', 'BdWwwb..', 'BWwwwb..', '.bbbb...', '..T.GG..', '..R...Gg'),
+  string: S('TTTTT...', '.GGG....', '.GgG....', '.GGGg...', '.GgG.g..', 'TTTTT.g.', '.......g'),
   /** 皱眉的脸（不用心情泡里的青筋：那个在场景外认不出） */
   grr: S('.FFFFF.', 'FKFFFKf', 'FFKFKFf', 'FFFFFFf', 'FFKKKFf', 'FKFFFKf', '.fffff.'),
   zzz: S('BBBB.....', '..Bb.....', '.Bb..BBB.', 'BBBB...Bb', '.....BBBb'),
+  director: S('..XXXX..', '..RRRR..', 'XXXXXXXx', '.FKFFKf.', '.FFFFFf.', '..fff...', '.BBBBBb.'),
+  risk: S('...X...', '..XKX..', '..XKX..', '.XXKXX.', '.XXXXX.', 'XXXKXXx', 'xxxxxxx'),
   moon: { ...S('..YYY.', '.YYy..', 'YWy...', 'YYy...', 'YYYy..', '.YYYyy', '..yyy.'), keys: STAR_KEYS },
 } as const satisfies Record<string, Sprite>;
 

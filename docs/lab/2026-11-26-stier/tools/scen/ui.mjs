@@ -118,8 +118,8 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
       title: '开单还是放过？',
       rows: [{ icon: 'net', text: '没订场占着 3 号场' }],
       buttons: [
-        { id: 'let', label: '放过', icon: 'cross', gives: [{ icon: 'heart', value: -2 }] },
-        { id: 'warn', label: '口头提醒', icon: 'talk', gives: [{ icon: 'heart', value: -1 }] },
+        { id: 'let', label: '放过', icon: 'cross', gives: [{ icon: 'heart', value: -2 }, { icon: 'risk', value: '再犯' }] },
+        { id: 'warn', label: '口头提醒', icon: 'talk', gives: [{ icon: 'clock', value: '5分钟' }] },
         { id: 'tick', label: '开单', icon: 'ticket', primary: true, gives: [{ icon: 'coin', value: 40 }, { icon: 'heart', value: -3 }] },
       ],
     });
@@ -186,20 +186,40 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
     const r = document.querySelector('.kit-root .kit-wheel')?.getBoundingClientRect();
     return r ? { x: r.x, y: r.y } : null;
   });
-  // 按住右边的盘：名字牌贴在它外侧；滑到下一个：牌子跟着走；滑回中间松手：不选、转盘还在
-  await page.mouse.move(ctr[1].x, ctr[1].y);
-  await page.mouse.down();
+  // 手指（CDP 的触摸事件，不用鼠标：第 2 轮评判发现手指滑动会被浏览器当成拖页面）：
+  // 按住右边的盘 → 名字牌在它上方；滑到下一个 → 牌子跟着走；滑回中间松手 → 不选、转盘还在
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, x, y) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const slide = async (a, b, n = 6) => {
+    for (let k = 1; k <= n; k++) {
+      await touch('touchMove', a.x + ((b.x - a.x) * k) / n, a.y + ((b.y - a.y) * k) / n);
+      await sleep(30);
+    }
+  };
+  await page.evaluate(() => {
+    window.__ev = [];
+    for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
+      document.addEventListener(t, (e) => window.__ev.push(`${t}:${e.pointerType}`), true);
+  });
+  await touch('touchStart', ctr[1].x, ctr[1].y);
   await sleep(150);
   await shot('live-wheel-press');
-  await page.mouse.move(ctr[2].x, ctr[2].y, { steps: 6 });
+  await slide(ctr[1], ctr[2]);
   await sleep(150);
   await shot('live-wheel-slide');
-  await page.mouse.move(wc.x, wc.y, { steps: 6 });
-  await page.mouse.up();
+  await slide(ctr[2], wc);
+  await touch('touchEnd');
   await sleep(150);
+  log('touch events', await page.evaluate(() => [...new Set(window.__ev)]));
   log('wheel1 open after center release', await page.evaluate(() => !!document.querySelector('.kit-root .kit-wheel')));
-  await tap(ctr[1].x, ctr[1].y);
-  log('wheel1 result', await page.evaluate(() => window.__uiWheel1));
+  // 再用手指：按在第 1 个上，滑到第 2 个上松手 = 选第 2 个
+  await touch('touchStart', ctr[0].x, ctr[0].y);
+  await sleep(80);
+  await slide(ctr[0], ctr[1]);
+  await touch('touchEnd');
+  await sleep(200);
+  log('wheel1 result (touch slide 0→1)', await page.evaluate(() => Promise.race([window.__uiWheel1, new Promise((r) => setTimeout(() => r('pending'), 50))])));
   // 日志：先记几条，点右下的日志按钮
   await game((G) => {
     const T = [
@@ -261,9 +281,9 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   // 小按钮 ≥ 44 px
   const small = await page.evaluate(() =>
     [...document.querySelectorAll('.kit-root button, .pxh-root button')]
-      .map((b) => b.getBoundingClientRect())
-      .filter((r) => r.width && (r.width < 44 || r.height < 44))
-      .map((r) => [Math.round(r.width), Math.round(r.height)]),
+      .map((b) => [b, b.getBoundingClientRect()])
+      .filter(([, r]) => r.width && (r.width < 44 || r.height < 44))
+      .map(([b, r]) => [Math.round(r.width), Math.round(r.height), b.className, b.getAttribute('aria-label')]),
   );
   log('buttons < 44px', small);
 };
