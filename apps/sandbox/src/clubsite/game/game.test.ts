@@ -20,6 +20,8 @@ describe('clubsite/game core', () => {
     expect(g.s.lastClose?.total).toBeGreaterThan(0);
     const g2 = createGame(7, FEATURES, JSON.parse(g.save()));
     expect(g2.s.clock.day).toBe(2);
+    // 读档以后 init 里 provide 的查询还在
+    expect(typeof g2.query('s2.tier')).toBe('function');
     const g3 = createGame(7, FEATURES);
     expect(g3.rng('x')()).toBe(r1);
   });
