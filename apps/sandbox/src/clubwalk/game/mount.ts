@@ -117,13 +117,13 @@ export function mountGame(o: MountGameOpts): GameMount {
       rows: c.lines.map((l) => ({
         icon: ICON_OF[l.f] ?? 'note',
         text: l.text,
-        value: l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
+        value: l.amount === 0 ? undefined : l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
       })),
       total: c.total,
     });
   });
   // 日志按钮（因果日志，准则 3）
-  o.hud.addButton({ id: 'log', icon: 'cal', label: '日志', onTap: () => kit.log(game.s.log) });
+  o.hud.addButton({ id: 'log', icon: 'log', label: '日志', onTap: () => kit.log(game.s.log) });
 
   // 游戏层建好之前就接上的区域（开局就在画面里的前台、代客）：现在补挂 onChore（之后接上的走 attached）
   const hookChore = (id: string) => {
