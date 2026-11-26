@@ -14,6 +14,7 @@ import type { ChoreKind } from '../../clubsite/game/types';
 import type { HudKit, PixelHud } from '../../clubsite/hud';
 import type { Hud, Play } from '../../clubsite/play';
 import type { Region, RegionJobs } from '../../clubsite/region';
+import type { AssetCtx } from '../../clubsite/render/ctx';
 import type { CastMount } from '../cast';
 
 export interface RegionView {
@@ -35,6 +36,11 @@ export interface GameHost {
   readonly scene: THREE.Scene;
   readonly director: THREE.Object3D;
   readonly params: URLSearchParams;
+  /**
+   * 建 3D 东西用的材质上下文（俱乐部的调色板 ClubPal + ?pal= 配色方案、共用的日夜 / 天气 / 风 uniform；clubsite/render/ctx 的 AssetCtx）。
+   * variant 同场景的 ctxFor。新东西照 .claude/skills/pixel-scene 的材质规范画
+   */
+  assetCtx(variant?: number): AssetCtx;
   /** 场景（区域）：没建 / 没接 = null。区域是走近才建的，别缓存 */
   region(id: string): RegionView | null;
   /** 有名字的世界点：俱乐部的（'desk'、'clay.far'……，见 anchors.ts）+ 山谷镇上的（valley 给：'town.cityhall'……） */
