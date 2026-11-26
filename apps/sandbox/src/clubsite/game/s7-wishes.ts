@@ -19,15 +19,18 @@ import type { FeatureDef, Game } from './core';
 import { fitOf, WISHES, type WishDef, wishById } from './s7-catalog';
 import { CLOSE_MIN, OPEN_MIN } from './types';
 
-export { WISHES, type WishDef, type WishKind, wishById } from './s7-catalog';
+export { reasonOf, taOf, WISHES, type WishDef, type WishKind, wishById } from './s7-catalog';
 
 /** 最多几个人跟着 */
 export const PARTY_MAX = 3;
 /** 多少天没碰过的题换一个 */
 export const SWAP_DAYS = 11;
 /** 叫走在岗的人：每关门 1 分钟扣多少声望（收盘时结），一个人一天最多扣多少 */
-export const REP_PER_MIN = 0.02;
-export const REP_CAP = 1.5;
+export const REP_PER_MIN = 0.03;
+export const REP_CAP = 4;
+/** 一个客人在关着的摊前放弃走开：再扣多少声望、他的好感掉多少 */
+export const REP_PER_LOST = 0.2;
+export const FAVOR_PER_LOST = -0.3;
 
 export interface Friend {
   /** 现在想做的事（题库 id）；null = 还没说 / 满了 */
@@ -70,8 +73,14 @@ export interface S7State {
   party: string[];
   /** 被叫走、岗位空着的人 */
   away: Record<string, AwayRec>;
-  /** 今天各岗位空了多少分钟（营业时间里），收盘结 */
-  closed: Record<string, { post: string; min: number }>;
+  /** 今天各岗位空了多少分钟（营业时间里）、几个客人扑空走了，收盘结 */
+  closed: Record<string, { post: string; min: number; lost: number }>;
+  /** 今天谁在哪个关着的岗位前扑过空（一人一天一次） */
+  snubbed: Record<string, number>;
+  /** 昨天岗位关了的人：哪天要念叨一句（"昨天的客人都跑了"） */
+  grumble: Record<string, number>;
+  /** 上一次收盘关门的几行（结算卡按它把那一行画成声望） */
+  lastClosed: { text: string; rep: number; lost: number }[];
 }
 
 export interface WishView {
@@ -107,6 +116,9 @@ const st = (g: Game) => {
   s.party ??= [];
   s.away ??= {};
   s.closed ??= {};
+  s.snubbed ??= {};
+  s.grumble ??= {};
+  s.lastClosed ??= [];
   return s;
 };
 const nameOf = (id: string) => CAST.get(id)?.nameZh ?? id;
@@ -359,6 +371,11 @@ export function dismiss(g: Game, id: string, why: BackWhy): void {
   g.emit({ f: 's7', type: 'back', data: { who: id, why } });
 }
 
+/** 关门扣的声望：每分钟 REP_PER_MIN + 每个扑空的客人 REP_PER_LOST，一人一天最多 REP_CAP */
+export function closeRep(min: number, lost: number): number {
+  return r1(Math.min(REP_CAP, min * REP_PER_MIN + lost * REP_PER_LOST));
+}
+
 /** 关门的分钟数：[at, 现在] 和营业时间的交集 */
 function closedMinutes(a: AwayRec, day: number, now: number): number {
   if (a.day !== day) return 0;
@@ -372,8 +389,31 @@ function settleAway(g: Game, id: string) {
   delete s.away[id];
   const min = closedMinutes(a, g.s.clock.day, g.s.clock.minute);
   if (min <= 0) return;
-  const c = (s.closed[id] ??= { post: a.post, min: 0 });
+  const c = (s.closed[id] ??= { post: a.post, min: 0, lost: 0 });
   c.min += min;
+}
+
+/**
+ * 一个客人在关着的岗位前等不下去走了（演出：岗位旁边的人冒"算了"）。一人一天只算一次；
+ * 返回这个人掉多少好感（演出 nudge；0 = 今天已经算过 / 岗位没关）
+ */
+export function gaveUp(g: Game, customer: string, worker: string): number {
+  const s = st(g);
+  const a = s.away[worker];
+  if (!a || s.snubbed[customer] === g.s.clock.day) return 0;
+  s.snubbed[customer] = g.s.clock.day;
+  const c = (s.closed[worker] ??= { post: a.post, min: 0, lost: 0 });
+  c.lost += 1;
+  g.log({ f: 's7', key: 'lost', who: customer, text: `${nameOf(customer)}在${a.post}前等不到人，走了` });
+  return FAVOR_PER_LOST;
+}
+
+/** 昨天岗位关了的人今天念叨一句：该说了没有（说了就记下） */
+export function grumbleDue(g: Game, id: string): boolean {
+  const s = st(g);
+  if (s.grumble[id] !== g.s.clock.day) return false;
+  delete s.grumble[id];
+  return true;
 }
 
 /** 他回到岗位上了（演出：走回去、站回原位的那一刻） */
@@ -401,8 +441,8 @@ export function reloadParty(g: Game): void {
 export const away = (g: Game, id: string): boolean => !!st(g).away[id];
 export const party = (g: Game): readonly string[] => st(g).party;
 
-/** 查询（存档读回来时 init 不跑：演出层开局再调一次） */
-export function provideS7(g: Game): void {
+/** 查询（init 里 provide；core 读档时也调 init） */
+function provideS7(g: Game): void {
   g.provide('s7.away', (id: string) => !!st(g).away[id]);
   g.provide('s7.party', () => st(g).party.slice());
   g.provide('s7.friends', () =>
@@ -416,7 +456,7 @@ export const S7: FeatureDef<S7State> = {
   id: 's7',
   init(g) {
     provideS7(g);
-    return { people: {}, party: [], away: {}, closed: {} };
+    return { people: {}, party: [], away: {}, closed: {}, snubbed: {}, grumble: {}, lastClosed: [] };
   },
   close(g, s) {
     // 招待：同一个人的几份并成一行（结算卡上一人一行）
@@ -430,16 +470,20 @@ export const S7: FeatureDef<S7State> = {
     // 收盘：跟着的人都回去；空着的岗位按营业时间结关门的分钟数
     for (const id of s.party.slice()) dismiss(g, id, 'close');
     for (const id of Object.keys(s.away)) settleAway(g, id);
+    s.lastClosed = [];
     for (const [id, c] of Object.entries(s.closed)) {
-      if (c.min < 1) continue;
-      const rep = r1(Math.min(REP_CAP, c.min * REP_PER_MIN));
-      g.earn('s7', `closed.${id}`, `${c.post}关了 ${c.min} 分钟`, 0);
+      if (c.min < 1 && !c.lost) continue;
+      const rep = closeRep(c.min, c.lost);
+      const text = `${c.post}关了 ${c.min} 分钟`;
+      g.earn('s7', `closed.${id}`, text, 0);
       if (rep > 0) g.repDelta(-rep);
+      s.lastClosed.push({ text, rep, lost: c.lost });
+      s.grumble[id] = g.s.clock.day + 1;
       g.log({
         f: 's7',
         key: 'closed',
         who: id,
-        text: `${nameOf(id)}被叫走，${c.post}关了 ${c.min} 分钟，没进账，排队的人扑了空（声望 −${rep}）`,
+        text: `${nameOf(id)}被叫走，${c.post}关了 ${c.min} 分钟，没进账${c.lost ? `，${c.lost} 个客人扑空走了` : ''}（声望 −${rep}）`,
       });
     }
     s.closed = {};
@@ -448,5 +492,6 @@ export const S7: FeatureDef<S7State> = {
     s.party = [];
     s.away = {};
     s.closed = {};
+    s.snubbed = {};
   },
 };

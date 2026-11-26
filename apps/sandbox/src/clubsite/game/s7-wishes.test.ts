@@ -7,9 +7,12 @@ import {
   advance,
   arrived,
   canInvite,
+  closeRep,
   dismiss,
   gainFor,
+  gaveUp,
   greet,
+  grumbleDue,
   hear,
   invite,
   meetPerson,
@@ -154,6 +157,12 @@ describe('S7 他想做的事', () => {
     const awayQ = g.query<(id: string) => boolean>('s7.away');
     expect(awayQ('yusuf')).toBe(true);
     at(g, 1, 12.5);
+    // 摊前等着的两个客人放弃走了（一人一天只算一次）；岗位没关的人前面不算
+    const m = member();
+    expect(gaveUp(g, m.id, 'yusuf')).toBeLessThan(0);
+    expect(gaveUp(g, m.id, 'yusuf')).toBe(0);
+    expect(gaveUp(g, 'reg:1', 'yusuf')).toBeLessThan(0);
+    expect(gaveUp(g, 'reg:2', 'bao')).toBe(0);
     dismiss(g, 'yusuf', 'sent');
     // 往回走的路上岗位还空着
     expect(awayQ('yusuf')).toBe(true);
@@ -165,8 +174,16 @@ describe('S7 他想做的事', () => {
     const line = g.s.lastClose?.lines.find((l) => l.key === 'closed.yusuf');
     expect(line?.amount).toBe(0);
     expect(line?.text).toContain('40 分钟');
-    expect(g.s.rep).toBeCloseTo(rep0 - 0.8, 5);
-    expect(g.s.log.some((l) => l.key === 'closed' && l.who === 'yusuf')).toBe(true);
+    // 40 分钟 × 0.03 + 2 个扑空 × 0.2
+    expect(closeRep(40, 2)).toBe(1.6);
+    expect(g.s.rep).toBeCloseTo(rep0 - 1.6, 5);
+    expect(s7(g).lastClosed).toEqual([{ text: '塔可车关了 40 分钟', rep: 1.6, lost: 2 }]);
+    expect(g.s.log.some((l) => l.key === 'closed' && l.who === 'yusuf' && l.text.includes('2 个客人'))).toBe(true);
+    // 第二天摊主念叨一句，只一次
+    expect(grumbleDue(g, 'yusuf')).toBe(false);
+    at(g, 2, 9);
+    expect(grumbleDue(g, 'yusuf')).toBe(true);
+    expect(grumbleDue(g, 'yusuf')).toBe(false);
   });
 
   it('叫走的人到收盘还没回来：收盘结到 22:00；会员不算关门', () => {

@@ -307,3 +307,36 @@ export function fitOf(w: WishDef, p: CastPerson): number {
   if (w.likes && p.likes.some((l) => w.likes?.test(l))) k += 3;
   return k;
 }
+
+/** 他 / 她（演员表没有性别字段：按故事里"她""他"哪个先出现；没有就"他"） */
+export function taOf(p: CastPerson): '他' | '她' {
+  const i = p.bio.indexOf('她');
+  const j = p.bio.indexOf('他');
+  return i >= 0 && (j < 0 || i < j) ? '她' : '他';
+}
+
+/** 一天里的哪段（说话用） */
+function partOfDay(minute: number): string {
+  return minute < 10 * 60 ? '一早上' : minute < 13 * 60 ? '一上午' : minute < 17 * 60 ? '一下午' : '一天';
+}
+
+/**
+ * 他为什么想做这件事（一句，≤ 16 字）：按身份、特质、喜好写。点他时上方那行字、带上他时他说的就是这句。
+ * 例：温德尔（摊主）"卖了一上午，想看红土场打球"；吃货"饿了，想吃鱼塔可"
+ */
+export function reasonOf(p: CastPerson, w: WishDef, minute: number): string {
+  const verb = w.text.replace(/^想/, '');
+  const has = (t: string) => p.traits.includes(t);
+  const liked = w.likes ? p.likes.find((l) => w.likes?.test(l)) : undefined;
+  if (p.role === 'vendor') return `卖了${partOfDay(minute)}，想${verb}`;
+  if (p.role === 'staff') return `忙了${partOfDay(minute)}，想${verb}`;
+  if (p.role === 'coach') return `教了${partOfDay(minute)}，想${verb}`;
+  if (w.kind === 'eat' && has('foodie')) return `饿了，想${verb}`;
+  if (liked && liked.length <= 5) return `说起${liked}……想${verb}`;
+  if (has('tired') || has('oldinjury')) return `有点累，想${verb}`;
+  if (has('oldguard') && w.kind !== 'eat') return `跟以前一样，想${verb}`;
+  if (has('sporty') && w.kind === 'eat') return `练完渴了，想${verb}`;
+  if (has('shy')) return `不麻烦的话……想${verb}`;
+  if (has('curious')) return `第一次来，想${verb}`;
+  return w.text;
+}

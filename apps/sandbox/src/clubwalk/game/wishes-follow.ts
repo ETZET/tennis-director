@@ -34,6 +34,20 @@ export interface Follower {
   act: string | null;
   /** 好朋友来打招呼：到了以后挥手几秒 */
   waved: number;
+  /** 陪他待着的那个位置（长椅上、池边躺下）；null = 排在总监身后 */
+  spot: Spot | null;
+  /** 坐好 / 躺好了 */
+  settled: boolean;
+}
+
+/** 陪他待着时他去的位置：站哪、朝哪、坐多高（null = 站着）、做什么、手里拿什么 */
+export interface Spot {
+  x: number;
+  z: number;
+  yaw: number;
+  seat: number | null;
+  pose: string;
+  prop: string | null;
 }
 
 interface Inner extends Follower {
@@ -49,6 +63,12 @@ interface Inner extends Follower {
   lostT: number;
   t: number;
   actPhase: number;
+  /** 一下子的动作（接过东西、鼓掌）：姿势、还剩几秒 */
+  flashPose: string | null;
+  flashT: number;
+  /** 手里该拿什么（演出递了别的就换回来） */
+  wantProp: string | null;
+  seated: boolean;
 }
 
 export interface FollowOpts {
@@ -60,13 +80,16 @@ export interface FollowOpts {
   onGreet(id: string, obj: THREE.Object3D): void;
 }
 
-/** 排在总监身后多远（米）：第一个、之后每个 */
-const SLOT0 = 1.35;
-const SLOT_GAP = 1.05;
+/** 排在总监身后多远（米）：第一个、之后每个；第二个起左右错开一点（窄路上不叠成一个） */
+const SLOT0 = 1.4;
+const SLOT_GAP = 1.2;
+const SIDE = 0.38;
+/** 跟着走最快多快（米/秒）：比总监跑起来慢一点，开车、跑远了就跟丢 */
+const V_MAX = 4.4;
 /** 多远算跟上了 */
 const CAUGHT = 1.4;
 /** 多远、多久算跟丢 */
-const LOST_R = 26;
+const LOST_R = 22;
 const LOST_T = 3.5;
 /** 回去：走多久还没到就直接放回去（秒）；离总监多远就不用演走回去（看不见） */
 const RETURN_MAX = 70;
@@ -86,6 +109,10 @@ export interface Follow {
   /** 他现在在哪（世界 xz） */
   pos(id: string): [number, number] | null;
   setAct(id: string, pose: string | null): void;
+  /** 去一个位置待着（坐长椅、躺下）；null = 回到总监身后 */
+  setSpot(id: string, spot: Spot | null): void;
+  /** 一下子的动作（接过东西 handout、鼓掌 clap）几秒 */
+  flash(id: string, pose: string, sec: number): void;
   step(dt: number, order: readonly string[]): void;
 }
 
@@ -126,6 +153,7 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
       cur.t = 0;
       cur.path = [];
       cur.waved = 0;
+      cur.spot = null;
       return cur;
     }
     const parent = obj.parent;
@@ -187,6 +215,12 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
       lostT: 0,
       t: 0,
       actPhase: 0,
+      spot: null,
+      settled: false,
+      flashPose: null,
+      flashT: 0,
+      wantProp: null,
+      seated: false,
     } satisfies Inner);
     all.set(id, f);
     return f;
@@ -212,7 +246,8 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
       p.remove(home.holder);
     }
     obj.rotation.y = home.yaw;
-    if (home.prop) obj.userData.setProp?.(home.prop);
+    obj.userData.setSeat?.(null);
+    obj.userData.setProp?.(home.prop ?? null);
     obj.userData.pose?.('idle');
     all.delete(f.id);
     o.onHome(f.id);
@@ -244,6 +279,18 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
       az = p.z;
     }
     return [ax, az];
+  }
+
+  /** 身后 dist 米、往左 / 右错开 side 米的点（按那一段路的方向） */
+  function behindSide(dist: number, side: number): [number, number] {
+    const [ax, az] = behind(dist);
+    if (!side) return [ax, az];
+    const [bx, bz] = behind(dist + 0.6);
+    const dx = ax - bx;
+    const dz = az - bz;
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-3) return [ax, az];
+    return [ax + (-dz / l) * side, az + (dx / l) * side];
   }
 
   function face(f: Inner, dx: number, dz: number, dt: number) {
@@ -299,13 +346,27 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
       ud.pose?.('walk', f.phase);
       f.actPhase = 0;
     } else {
-      const name = f.waved > 0 ? 'call' : (f.act ?? 'idle');
+      if (f.flashT > 0) f.flashT -= dt;
+      const name =
+        f.waved > 0
+          ? 'call'
+          : f.flashT > 0 && f.flashPose
+            ? f.flashPose
+            : f.settled && f.spot
+              ? f.spot.pose
+              : (f.act ?? 'idle');
       const per = (ud.period?.(name) as number | undefined) ?? 3;
       f.actPhase = (f.actPhase + dt / per) % 1;
       ud.pose?.(name, f.actPhase);
     }
-    // 演出在同一步里可能又递了东西给他
-    if (ud.prop?.()) ud.setProp?.(null);
+    // 坐着 / 站着；手里的东西（演出在同一步里可能又递了别的给他）
+    const sit = moved <= 1e-4 && f.settled && f.spot?.seat != null;
+    if (sit !== f.seated) {
+      f.seated = sit;
+      ud.setSeat?.(sit ? f.spot?.seat : null, 0);
+    }
+    const want = f.settled ? (f.spot?.prop ?? null) : f.wantProp;
+    if ((ud.prop?.() ?? null) !== want) ud.setProp?.(want);
     f.raw.y = heightAt(f.raw.x, f.raw.z, f.raw.y);
     f.obj.rotation.y = f.yaw;
   }
@@ -342,19 +403,35 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
             f.replanT = 0.8;
             plan(f, d.x, d.z);
           }
-          const v = Math.min(6, Math.max(2.6, 2.6 + (dd - 4) * 0.18));
+          const v = Math.min(V_MAX, Math.max(2.6, 2.6 + (dd - 4) * 0.18));
           moved = walkPath(f, v, dt);
           if (dd <= want + CAUGHT) f.mode = 'trail';
+        } else if (f.spot) {
+          const sp = f.spot;
+          const gap = Math.hypot(sp.x - f.raw.x, sp.z - f.raw.z);
+          if (gap > 0.05) {
+            f.settled = false;
+            moved = moveTo(f, sp.x, sp.z, Math.min(2.6, gap * 3 + 0.5), dt);
+          } else {
+            f.raw.x = sp.x;
+            f.raw.z = sp.z;
+            face(f, Math.sin(sp.yaw), Math.cos(sp.yaw), dt);
+            f.settled = true;
+          }
         } else {
-          const [tx, tz] = behind(want);
+          f.settled = false;
+          const side = slot > 1 ? (slot % 2 ? SIDE : -SIDE) : 0;
+          const [tx, tz] = behindSide(want, side);
           const gap = Math.hypot(tx - f.raw.x, tz - f.raw.z);
-          if (gap > 0.06) moved = moveTo(f, tx, tz, Math.min(6.5, gap * 3.2 + 0.4), dt);
+          if (gap > 0.06) moved = moveTo(f, tx, tz, Math.min(V_MAX, gap * 3.2 + 0.4), dt);
           else face(f, d.x - f.raw.x, d.z - f.raw.z, dt * 0.3);
         }
         if (dd > LOST_R) {
           f.lostT += dt;
           if (f.lostT > LOST_T) {
             f.lostT = 0;
+            f.spot = null;
+            f.settled = false;
             f.mode = 'return';
             f.t = 0;
             f.path = [];
@@ -425,6 +502,8 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
       f.t = 0;
       f.path = [];
       f.act = null;
+      f.spot = null;
+      f.settled = false;
     },
     releaseAll() {
       for (const f of [...all.values()]) {
@@ -444,6 +523,24 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
     setAct(id, pose) {
       const f = all.get(id);
       if (f) f.act = pose;
+    },
+    setSpot(id, spot) {
+      const f = all.get(id);
+      if (!f) return;
+      if (!spot) {
+        f.spot = null;
+        f.settled = false;
+        return;
+      }
+      if (f.spot && Math.hypot(f.spot.x - spot.x, f.spot.z - spot.z) < 0.05 && f.spot.pose === spot.pose) return;
+      f.spot = spot;
+      f.settled = false;
+    },
+    flash(id, pose, sec) {
+      const f = all.get(id);
+      if (!f) return;
+      f.flashPose = pose;
+      f.flashT = sec;
     },
     step,
   };
