@@ -123,6 +123,16 @@ export function mountGame(o: MountGameOpts): GameMount {
   // 日志按钮（因果日志，准则 3）
   o.hud.addButton({ id: 'log', icon: 'cal', label: '日志', onTap: () => kit.log(game.s.log) });
 
+  // 游戏层建好之前就接上的区域（开局就在画面里的前台、代客）：现在补挂 onChore（之后接上的走 attached）
+  const hookChore = (id: string) => {
+    const v = o.region(id);
+    if (v?.jobs?.onChore && !choreHooked.has(id)) {
+      choreHooked.add(id);
+      v.jobs.onChore((kind, n) => host.chore(kind as ChoreKind, n ?? 1));
+    }
+  };
+  for (const id of o.regionIds()) hookChore(id);
+
   for (const P of PRESENTERS as Presenter[]) {
     try {
       P(host);
@@ -173,10 +183,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     attached(id) {
       const v = o.region(id);
       if (!v) return;
-      if (v.jobs?.onChore && !choreHooked.has(id)) {
-        choreHooked.add(id);
-        v.jobs.onChore((kind, n) => host.chore(kind as ChoreKind, n ?? 1));
-      }
+      hookChore(id);
       for (const fn of regionFns) fn(id, v);
     },
   };
