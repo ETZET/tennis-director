@@ -891,6 +891,32 @@ export function presentClinic(host: GameHost): void {
     say(`${TXT.thing[t]}坏了`, 'wrench', 3);
   });
 
+  // ── 安静区：总监在穿线间、在场边看他、在坏了的东西旁边时，场景里的人不抢动作键、点屏幕不选人 ──
+  const near = (o: THREE.Object3D | null, r: number) => {
+    if (!o) return false;
+    const p = play.state();
+    return Math.hypot(p.x - o.position.x, p.z - o.position.z) < r;
+  };
+  host.cast?.mute(() => {
+    const s = st();
+    const p = play.state();
+    if ((s.visit || s.waiting) && p.x > -58.2 && p.x < -53.4 && p.z > -33 && p.z < -21.6 && p.y < 2) return true;
+    if (s.visit?.where === 'court' && near(court, 7)) return true;
+    const f = s.fault;
+    if (f) {
+      const [x, z] = THING_AT[f.thing];
+      if (Math.hypot(p.x - x, p.z - z) < 3.5) return true;
+    }
+    return false;
+  });
+  /** 头顶草帽色箭头：病人在跟前时指着他（hud.focus） */
+  let focusOn: THREE.Object3D | null = null;
+  const setFocus = (o: THREE.Object3D | null) => {
+    if (o === focusOn) return;
+    focusOn = o;
+    hud.focus(o);
+  };
+
   // ── 每步：对上状态、走路、挥拍、显隐 ──
   host.onStep((dt) => {
     popT -= dt;
@@ -944,6 +970,14 @@ export function presentClinic(host: GameHost): void {
     if (v && court && courtWho === v.who && v.where === 'court' && !v.seen.includes('swing'))
       kit.mark('s6:ct', court, 's6-eye', 'plain');
     else kit.mark('s6:ct', null);
+    // 病人在跟前（8 米内）：头顶草帽色箭头指着他
+    const fo =
+      v && win && v.where === 'window' && near(win, 8)
+        ? win
+        : v && court && v.where === 'court' && near(court, 9)
+          ? court
+          : null;
+    setFocus(fo);
     // 场上的人：没病人以后，总监走远了（或进了会所）就收掉
     if (court && (!v || courtWho !== v.who)) {
       const p = play.state();
@@ -977,7 +1011,7 @@ export function presentClinic(host: GameHost): void {
       const dx = tgt[0] - wk.obj.position.x;
       const dz = tgt[1] - wk.obj.position.z;
       const d = Math.hypot(dx, dz);
-      const step = 1.3 * dt;
+      const step = 1.8 * dt;
       if (d <= step) {
         wk.obj.position.x = tgt[0];
         wk.obj.position.z = tgt[1];
@@ -1028,6 +1062,7 @@ export function presentClinic(host: GameHost): void {
     state: () => st(),
     pos: () => ({
       win: win ? [win.position.x, win.position.z] : null,
+      arrived: !!win && !walking(win),
       queued: queued ? [queued.position.x, queued.position.z] : null,
       court: court ? [court.position.x, court.position.z] : null,
       racket: racket ? [racket.position.x, racket.position.z] : null,

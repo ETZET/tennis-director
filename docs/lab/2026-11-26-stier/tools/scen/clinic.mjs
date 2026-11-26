@@ -26,7 +26,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   };
   const closeSheets = async () => {
     for (let i = 0; i < 4; i++) {
-      if (!(await tapSel('.kit-sheet', true))) break;
+      if (!(await tapSel('.kit-sheet .kit-btn', true)) && !(await tapSel('.kit-sheet', true))) break;
       await sleep(400);
     }
   };
@@ -63,7 +63,17 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     await step(1);
     await walkNear(-56.9, -23.6, 3);
   };
+  /** 等病人走进穿线间站好（最多 30 秒） */
+  const waitArrive = async () => {
+    for (let i = 0; i < 60; i++) {
+      if ((await game(() => window.__s6.pos())).arrived) return true;
+      await sleep(500);
+    }
+    log('病人没走到');
+    return false;
+  };
   const talkTo = async () => {
+    await waitArrive();
     await walkNear(-56.7, -29.2, 3);
     log('ui at patient', await ui());
     await use();
@@ -96,7 +106,9 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await talkTo();
   await step(1.6);
   await shot('ask');
-  await step(2);
+  // 他回场上去了；趁这会儿窗口来第二位（脚本里点名是琼，球老出底线：该换硬线）
+  await step(3);
+  await game(() => window.__s6.spawn('june', 'long-soft'));
   await lookRacket();
   await shot('racket');
   log('after racket', await st());
@@ -118,9 +130,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     await step(2.2);
   }
   await shot('swing');
-  // 走开的这会儿，窗口又来一位（脚本里点名是琼，球老出底线）
-  await game(() => window.__s6.spawn('june', 'long-soft'));
-  await step(4);
+  await step(2);
   await shot('queue-far');
   log('after swing', await st());
   // 开对：看理疗（不收钱）
