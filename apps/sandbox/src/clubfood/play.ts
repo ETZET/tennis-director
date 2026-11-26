@@ -9,7 +9,9 @@
 // 放着不管：桌上的脏托盘多了没人坐那张桌、鸟来翻；桶满了地上掉垃圾、客人嫌臭；车卖光了关窗、队伍散了 —— 满意度往下掉。
 // 总监在这里干活，外面球场的活就没人做（玩法准则 2 的取舍，和 clubdesk / clubplaza 一样）。
 import * as THREE from 'three';
+import { foodDims, tempLeft } from '../clubsite/game/posts-service';
 import { type Hud, type Item, mountPlay, type Play, type PlayState } from '../clubsite/play';
+import type { RegionJobs } from '../clubsite/region';
 import type { FoodLife, StallId } from './life';
 import { STALL_ZH, STOCKED } from './life';
 import { foodNavSpec } from './navspec';
@@ -40,8 +42,14 @@ export function mountFoodPlay(env: FoodPlayEnv): Play & { hud: Hud } {
   });
 }
 
+/** 游戏层（顶岗 + 熟练）接进来以后：干完一件活报一声；托盘一次能端几只（大托盘） */
+export interface FoodBus {
+  chore(kind: string, n?: number): void;
+  trayMax: number;
+}
+
 /** 第二步：总监的活（互动点 + 手里的东西），life 建好之后 */
-export function registerFoodJobs(play: Play, life: FoodLife) {
+export function registerFoodJobs(play: Play, life: FoodLife, bus: FoodBus = { chore: () => {}, trayMax: 4 }) {
   const J = life.jobs;
   const { scene } = play;
   const up = (p: THREE.Vector3, dy: number) => p.clone().setY(p.y + dy);
@@ -133,6 +141,7 @@ export function registerFoodJobs(play: Play, life: FoodLife) {
     putLabel: '扔掉垃圾',
     onPutDown: (it, p) => {
       it.stow(away);
+      bus.chore('food.trash');
       p.toast('垃圾扔进厨房后门的大桶');
     },
     pickBusy: { pose: 'dump', dur: 0.9 },
@@ -155,9 +164,9 @@ export function registerFoodJobs(play: Play, life: FoodLife) {
     label: (s) => {
       if (!tgt) return '';
       if (s.held && !holding(s, 'stack')) return '';
-      return J.stack() >= 4 ? '端满了' : '收托盘';
+      return J.stack() >= bus.trayMax ? '端满了' : '收托盘';
     },
-    canUse: (s) => !!tgt && (!s.held || holding(s, 'stack')) && J.stack() < 4,
+    canUse: (s) => !!tgt && (!s.held || holding(s, 'stack')) && J.stack() < bus.trayMax,
     onUse: (p) => {
       const ref = tgt;
       if (!ref) return;
@@ -168,7 +177,7 @@ export function registerFoodJobs(play: Play, life: FoodLife) {
         face: ref.pos.clone(),
         mid: () => {
           if (J.collect(ref) && !p.held()) p.give(stack);
-          if (J.stack() >= 4) p.toast('端满了：送回回收台');
+          if (J.stack() >= bus.trayMax) p.toast('端满了：送回回收台');
         },
       });
     },
@@ -184,6 +193,7 @@ export function registerFoodJobs(play: Play, life: FoodLife) {
     onPutDown: (it, p) => {
       const n = J.returnStack();
       it.stow(away);
+      if (n) bus.chore('food.tray', n);
       p.toast(`收回 ${n} 只托盘`);
     },
   });
@@ -225,6 +235,7 @@ export function registerFoodJobs(play: Play, life: FoodLife) {
           mid: () => {
             J.restock(id);
             J.setTruckLoad(J.truckLoad() - 1);
+            bus.chore('food.stock');
             p.toast(`${STALL_ZH[id]}补满了`);
           },
         }),
@@ -294,5 +305,153 @@ export function registerFoodJobs(play: Play, life: FoodLife) {
       } else if (st.dirty < 2) warned.dirty = false;
     },
     items: { bag, stack, truck } as Record<string, Item | null>,
+  };
+}
+
+/**
+ * 游戏层的接口（clubwalk/game/jobs-service.ts）：probe = here（总监在塔可车窗口里）+ speed / temp / tidy（posts-service 的 foodDims）；
+ * tune 交给 life.game（高峰、员工、点单板、第二个窗口、防鸟网）和这里（保温灯、托盘）；onChore：出餐（帮忙时塔可车出的每一份、跑腿送到的每一杯）、
+ * 收托盘、倒垃圾、补货。
+ *
+ * 跑腿（R Corp：吃的要热、饮料要冰）：高峰里隔一阵有个坐着吃的客人头上冒"热咖啡！"或"冰水！"→ 总监去咖啡车 / 鲜果水的窗口"取"
+ * → 端过去"递过去"。端在手上越久越不热 / 不冰（保温灯慢一半）；送错了只算三成；45 秒没送到，客人不要了（这一单算 0）。
+ */
+export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus): RegionJobs {
+  const J = life.jobs;
+  const G = life.game;
+  let chore: (kind: string, n?: number) => void = () => {};
+  bus.chore = (k, n) => chore(k, n);
+  let lamp = false;
+  let rush = false;
+  let helped = G.helped();
+  /** 最近 4 单送到时的冷热（0..1） */
+  const temps: number[] = [];
+  const pushTemp = (t: number) => {
+    temps.push(t);
+    if (temps.length > 4) temps.shift();
+  };
+  // 确定性的小随机（不用 Math.random）
+  let seed = 0x2f6e2b1;
+  const rnd = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  type Kind = 'hot' | 'cold';
+  let order: { who: THREE.Object3D; kind: Kind; t0: number } | null = null;
+  let cup: { item: Item; kind: Kind; t0: number } | null = null;
+  let nextOrder = 6;
+  let cupN = 0;
+  const now = () => play.state().t;
+  const WIN: Record<Kind, THREE.Vector3> = { hot: G.windowOf('coffee'), cold: G.windowOf('agua') };
+  const NAME: Record<Kind, string> = { hot: '热咖啡', cold: '冰水' };
+  const dropOrder = () => {
+    order = null;
+    play.bubble('food-order', null);
+  };
+  for (const k of ['hot', 'cold'] as Kind[]) {
+    const w = WIN[k];
+    const at = w.clone().setY(w.y + 1.3);
+    play.add({
+      id: `food-fetch-${k}`,
+      at: () => at,
+      radius: 1.7,
+      priority: 4,
+      stand: () => [w.x + 0.9, w.z],
+      label: (s) => (order?.kind === k && !cup && !s.held ? `取${NAME[k]}` : ''),
+      canUse: (s) => order?.kind === k && !cup && !s.held,
+      onUse: (p) =>
+        p.busy({
+          name: 'fetch',
+          dur: 0.6,
+          pose: 'pickup',
+          mid: () => {
+            const item = p.addItem({ id: `food-cup-${cupN++}`, name: NAME[k], obj: new THREE.Group(), prop: 'cup' });
+            p.give(item);
+            cup = { item, kind: k, t0: now() };
+          },
+        }),
+    });
+  }
+  const whoAt = new THREE.Vector3();
+  play.add({
+    id: 'food-deliver',
+    at: () => (order ? order.who.getWorldPosition(whoAt).setY(whoAt.y + 1.2) : whoAt.set(0, -50, 0)),
+    // 客人坐在长凳上、隔着桌子：够得着就行
+    radius: 2.0,
+    priority: 4,
+    accepts: (it) => !!cup && it.id === cup.item.id && !!order,
+    putLabel: '递过去',
+    pickBusy: { pose: 'pickup', dur: 0.4 },
+    onPutDown: (it, p) => {
+      if (!cup || !order) return;
+      it.remove();
+      let t = tempLeft(now() - cup.t0, lamp);
+      if (cup.kind !== order.kind) t *= 0.3;
+      pushTemp(t);
+      p.say(order.who, t > 0.6 ? (order.kind === 'hot' ? '还热！' : '冰的！') : t > 0.25 ? '温了…' : '凉了…', 1.8);
+      chore('food.serve');
+      cup = null;
+      dropOrder();
+    },
+  });
+
+  const step = (dt: number) => {
+    // 帮忙出餐：塔可车每出一份算一件活
+    const h = G.helped();
+    if (h > helped) chore('food.serve', h - helped);
+    helped = h;
+    // 跑腿的单：只在高峰里来
+    if (cup && cup.item.where !== 'held') cup = null;
+    if (order && (!order.who.visible || now() - order.t0 > 45)) {
+      if (order.who.visible) play.say(order.who, '算了…', 1.6);
+      pushTemp(0);
+      dropOrder();
+    }
+    if (!rush || order) return;
+    nextOrder -= dt;
+    if (nextOrder > 0) return;
+    nextOrder = 20 + 10 * rnd();
+    const seated = G.seated();
+    if (!seated.length) return;
+    const who = seated[Math.floor(rnd() * seated.length)];
+    const kind: Kind = rnd() < 0.5 ? 'hot' : 'cold';
+    order = { who, kind, t0: now() };
+    play.bubble('food-order', who, `${NAME[kind]}！`, 2.3);
+  };
+
+  return {
+    step,
+    probe: () => {
+      const s = play.state();
+      const hp = J.helperAt();
+      const st = life.state;
+      return {
+        here: s.y > 0.5 && Math.hypot(s.x - hp.x, s.z - hp.z) < 1.3 ? 1 : 0,
+        // 调试 / 试玩脚本：跑腿的单（0 没有、1 热、2 冰）和那个客人在哪
+        order: order ? (order.kind === 'hot' ? 1 : 2) : 0,
+        orderX: order ? order.who.position.x : 0,
+        orderZ: order ? order.who.position.z : 0,
+        ...foodDims({
+          tacoQueue: st.tacoQueue,
+          temp: temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : Number.NaN,
+          dirty: st.dirty,
+          bins: Math.max(...st.bins),
+        }),
+      };
+    },
+    tune: (k, v) => {
+      if (k === 'food.heatLamp') lamp = !!v;
+      else if (k === 'food.trayMax') bus.trayMax = v;
+      if (k === 'food.rush') {
+        rush = !!v;
+        if (!rush && order) dropOrder();
+      }
+      G.tune(k, v);
+    },
+    onChore: (cb) => {
+      chore = (k, n) => cb(k, n);
+    },
   };
 }

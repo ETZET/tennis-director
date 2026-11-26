@@ -12,7 +12,7 @@ import { createDeskLife, type DeskLife } from './life';
 import { buildNav, SPOT_NAMES } from './nav';
 import { PAL, type Pal } from './palette';
 import { NEW_SPECS, placeholder, SPECS } from './placeholders';
-import { attachDeskJobs, DESK_START, deskNav } from './play';
+import { attachDeskJobs, DESK_START, deskGameJobs, deskNav } from './play';
 import { REUSED } from './reuse';
 import { buildTerrain } from './terrain';
 
@@ -180,7 +180,8 @@ export function createDeskRegion(host: RegionHost, kit = createDeskKit(host)): D
       const jobs = attachDeskJobs(play, { scene: parent, ctx: ctxFor(0) });
       // life 用同 id 替换 play.ts 的样板互动点
       if (life) life.attachPlay(play);
-      return jobs;
+      // 游戏层（大脚怪 S 档的顶岗 + 熟练）：probe / tune / onChore
+      return life ? deskGameJobs(play, life, jobs) : jobs;
     },
     counts,
     debug: { own: Object.keys(OWN), reused: Object.keys(REUSED), palOpts: kit.palOpts, life },

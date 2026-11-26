@@ -6,6 +6,7 @@
 // 毛巾随手放在地上 → "拿起 毛巾"。
 import * as THREE from 'three';
 import { BERMS, WALKABLE as PARK_WALKABLE, STRIPS, WALL_OUT } from '../clubpark/layout';
+import { deskDims } from '../clubsite/game/posts-service';
 import { footprint, type Play, type Rect, rampFromStairs, type Shape, stairCheeks } from '../clubsite/play';
 import type { RegionJobs, RegionNav, RegionStart } from '../clubsite/region';
 import {
@@ -21,6 +22,7 @@ import {
 } from '../clubsite/world';
 import type { AssetCtx } from './ctx';
 import { CANOPY, CLIP, COUNTER, GATE_SPEC, HEAD_LINE_Z, PICKLE, SLOTS, SPOTS, STAIRS, WALL } from './layout';
+import type { DeskLife } from './life';
 
 /** 墙里面的脸（东墙中心 x 60、厚 0.7） */
 const WALL_IN = GATE.x - WALL.t / 2;
@@ -210,6 +212,23 @@ export function attachDeskJobs(play: Play, env: DeskPlayEnv): RegionJobs {
 
   addDemos(play, scene, ctx);
   return { step: () => {} };
+}
+
+/**
+ * 游戏层的接口（clubwalk/game/jobs-service.ts）：probe = here（总监在柜台转角里）+ wait / supplies / names（posts-service 的 deskDims）；
+ * tune / onChore 交给 life.game（来人按游戏钟、员工、扫码枪、签到机、毛巾架）。
+ */
+export function deskGameJobs(play: Play, life: DeskLife, base: RegionJobs): RegionJobs {
+  play.addBlocker(() => life.game.obstacles());
+  return {
+    step: base.step,
+    probe: () => {
+      const r = life.game.raw();
+      return { here: r.here, ...deskDims({ ...r, towelWaiting: r.towelWaiting > 0 }) };
+    },
+    tune: (k, v) => life.game.tune(k, v),
+    onChore: (cb) => life.game.onChore((k) => cb(k)),
+  };
 }
 
 /** 卷起来的毛巾（白 + 两道俱乐部蓝），0.32 米长，握在中间 */

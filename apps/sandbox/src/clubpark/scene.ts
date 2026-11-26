@@ -136,6 +136,8 @@ export function createParkRegion(host: RegionHost, kit = createParkKit(host)): P
   const counts: Record<Kind, number> = { own: 0, reused: 0, placeholder: 0 };
   let life: ParkLife | undefined;
   let play: Play | null = null;
+  /** 游戏层（顶岗 + 熟练）：高峰（tune 'valet.rush'），没接游戏层时一直算高峰 = 原来的样子 */
+  const gameCtl = { rush: true };
 
   // ── 建场景 ──
   const ctx = ctxFor(0);
@@ -187,6 +189,7 @@ export function createParkRegion(host: RegionHost, kit = createParkKit(host)): P
       play: host.play,
       director: () => play?.director ?? null,
       onSay: (obj, text, sec) => play?.say(obj, text, sec),
+      rush: () => gameCtl.rush,
     });
   }
 
@@ -206,7 +209,7 @@ export function createParkRegion(host: RegionHost, kit = createParkKit(host)): P
     },
     attach(p) {
       play = p;
-      return attachParkJobs(p, { scene: parent, ctx, life });
+      return attachParkJobs(p, { scene: parent, ctx, life, gameCtl });
     },
     counts,
     debug: { own: Object.keys(OWN), reused: Object.keys(REUSED), palOpts: kit.palOpts, life, terrain },

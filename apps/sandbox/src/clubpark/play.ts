@@ -10,8 +10,11 @@
 // 递钥匙让会员自己去取车：代客能腾出手接下一辆，可是总监离开了大门口（门童装满推车、落客的人没人接）。
 // 玩法模式比只看模式多一辆落客、一个取车（layout.ts GATE_TIMING.rush）：代客一个人忙不过来。
 import * as THREE from 'three';
+import { valetDims } from '../clubsite/game/posts-service';
+import { coach } from '../clubsite/people';
 import type { Play, Shape } from '../clubsite/play';
 import type { RegionJobs, RegionNav, RegionStart } from '../clubsite/region';
+import type { BaseCtx } from '../clubsite/render/ctx';
 import { GATE } from '../clubsite/world';
 import { PIER, POST_X, POST_Z } from './assets/carport';
 import { makeKeys } from './assets/staff/uniform';
@@ -25,6 +28,8 @@ export interface ParkPlayEnv {
   scene: THREE.Object3D;
   ctx: AssetCtx;
   life: ParkLife | undefined;
+  /** 游戏层的开关（scene.ts 建，life 读 rush） */
+  gameCtl?: { rush: boolean };
 }
 
 /** 挡路的植物（树干半径） */
@@ -83,6 +88,22 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
   const slot = (id: string) => scene.getObjectByName(`slot:${id}`) ?? null;
   if (!life) return { step: () => {} };
   const H = life.hooks;
+  // ── 游戏层（顶岗 + 熟练）：干完一件活报一声；奖励换来的参数 ──
+  let chore: (kind: string, n?: number) => void = () => {};
+  const g = {
+    /** 大钥匙板：接 / 挂 / 摘钥匙快一倍 */
+    keyBoard: false,
+    /** 记得谁的车：递钥匙时会员认得你 */
+    memory: false,
+    /** 取车叫号机：取车的人等久了，机器叫号、他自己去岗亭拿钥匙（每 15 秒最多一个） */
+    caller: false,
+    /** 快轮球包车：推着走得快 */
+    trolleySpeed: 1.9,
+    /** 门童自己送包：推车满了 10 秒，门童推进去 */
+    bellhop: false,
+    staff: null as THREE.Object3D | null,
+  };
+  const keyBusy = () => ({ pose: 'pickup', dur: g.keyBoard ? 0.2 : 0.45 });
 
   // 车、人、推车：会动的挡路圆
   play.addBlocker(() => life.obstacles());
@@ -116,9 +137,10 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
       if (!H.takeKeys()) return;
       const it = p.addItem({ id: `valet-keys-${keyN++}`, name: '钥匙', obj: keysObj(), droppable: false, radius: 0.6 });
       p.give(it);
+      chore('valet.key');
       p.toast('接过钥匙：挂到岗亭，代客回来去停车');
     },
-    pickBusy: { pose: 'pickup', dur: 0.4 },
+    pickBusy: keyBusy(),
   });
   const booth = slot('valet-booth');
   const boothAt = new THREE.Vector3();
@@ -140,7 +162,7 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
     },
     accepts: (item) => item.id.startsWith('valet-keys') || item.id.startsWith('pickup-keys'),
     putLabel: (item) => (item.id.startsWith('valet-keys') ? '挂钥匙' : '挂回去'),
-    pickBusy: { pose: 'pickup', dur: 0.5 },
+    pickBusy: keyBusy(),
     onPutDown: (item, p) => {
       item.remove();
       if (item.id.startsWith('valet-keys')) {
@@ -160,10 +182,15 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
     priority: 2,
     accepts: (item) => item.id.startsWith('pickup-keys'),
     putLabel: '递钥匙',
-    pickBusy: { pose: 'pickup', dur: 0.4 },
+    pickBusy: keyBusy(),
     onPutDown: (item, p) => {
       item.remove();
-      if (H.givePickupKeys()) p.toast('会员自己去取车了');
+      const m = H.pickupMember();
+      if (H.givePickupKeys()) {
+        chore('valet.key');
+        if (g.memory && m) p.say(m, '总监记得我的车！', 1.8);
+        p.toast('会员自己去取车了');
+      }
     },
   });
 
@@ -190,7 +217,7 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
           name: '球包车',
           obj: new THREE.Group(),
           carryPose: 'push',
-          carrySpeed: 1.9,
+          carrySpeed: g.trolleySpeed,
           radius: 0.1,
         });
         p.give(it);
@@ -209,6 +236,7 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
         item.remove();
         H.setTrolleyCarried(false);
         const n = H.deliverBags();
+        if (n) chore('valet.bag', n);
         if (n) p.toast(`${n} 个球包送进去了`);
       },
     });
@@ -225,8 +253,77 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
     play.stat('served', '已停', st.served);
   };
   stats();
+  // ── 游戏层：推车撞人、取车的人等多久、叫号机、门童、员工 ──
+  const bumpTimes: number[] = [];
+  let bumpCd = 0;
+  let pickupT = 0;
+  let callerCd = 0;
+  let fullT = 0;
+  let keysT = 0;
+  const gameStep = (dt: number) => {
+    const s = play.state();
+    const t = s.t;
+    // 推着球包车撞上人 / 车（出租车的"撞东西掉星"）：车头 0.9 米处 0.45 米内有挡路圆、还走得快
+    bumpCd -= dt;
+    if (s.held?.id.startsWith('trolley-push') && s.speed > 1.2 && bumpCd <= 0) {
+      const fx = s.x + Math.sin(s.yaw) * 0.9;
+      const fz = s.z + Math.cos(s.yaw) * 0.9;
+      if (life.obstacles().some((c) => Math.hypot(c.x - fx, c.z - fz) < c.r + 0.45)) {
+        bumpCd = 1.5;
+        bumpTimes.push(t);
+        play.say(play.director, '哎哟', 1.0);
+      }
+    }
+    while (bumpTimes.length && t - bumpTimes[0] > 25) bumpTimes.shift();
+    // 取车的人在代客台前等了多久
+    if (H.pickupWaiting()) pickupT += dt;
+    else pickupT = 0;
+    // 叫号机：取车的人等了 8 秒，自己去岗亭拿钥匙走（总监手上没拿着他的钥匙）
+    callerCd -= dt;
+    if (g.caller && pickupT > 8 && callerCd <= 0 && !H.directorHasPickupKeys()) {
+      callerCd = 15;
+      if (H.takePickupKeys() && H.givePickupKeys()) pickupT = 0;
+    }
+    // 门童自己送包
+    if (g.bellhop && H.trolleyBags() >= 4 && !H.trolleyCarried()) {
+      fullT += dt;
+      if (fullT > 10) {
+        fullT = 0;
+        H.deliverBags();
+      }
+    } else fullT = 0;
+    // 员工：落客点有人拿着钥匙等，2.5 秒内去接、挂上
+    if (g.staff) {
+      if (H.keysWaiting() && !H.directorHasKeys()) {
+        keysT += dt;
+        if (keysT > 2.5 && H.takeKeys()) {
+          H.hangKeys();
+          keysT = 0;
+        }
+      } else keysT = 0;
+      g.staff.userData.update?.(dt);
+    }
+  };
+  const setStaff = (on: boolean) => {
+    if (on && !g.staff) {
+      const o = coach(ctx as unknown as BaseCtx);
+      o.name = 'valet:staff';
+      o.userData.setProp?.(null);
+      // 落客点南边、代客台旁（面朝车道）
+      o.position.set(SPOTS.podium[0] + 1.1, 0, SPOTS.podium[1] + 1.2);
+      o.rotation.y = Math.PI / 2;
+      scene.add(o);
+      play.blockPerson(o, 0.28);
+      g.staff = o;
+    } else if (!on && g.staff) {
+      g.staff.removeFromParent();
+      g.staff = null;
+    }
+  };
+
   // 每步（play.update 之后）
   const step = (dt: number) => {
+    gameStep(dt);
     const h = play.held()?.id ?? '';
     if (lastHeld.startsWith('trolley-push') && !h.startsWith('trolley-push')) {
       // 推车被放下了（随手放下 / 门口）：随手放下的那个"推车"东西删掉
@@ -241,5 +338,36 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
       stats();
     }
   };
-  return { step };
+  return {
+    step,
+    // 游戏层的接口：probe = here（总监在落客点 / 代客台 / 岗亭边）+ wait / gentle / right-key（posts-service 的 valetDims）
+    probe: () => {
+      const s = play.state();
+      const st = life.stats();
+      const near = (p: readonly [number, number], r: number) => Math.hypot(s.x - p[0], s.z - p[1]) < r;
+      return {
+        here: near(SPOTS.dropoff, 3.2) || near(SPOTS.podium, 2.2) || near(H.boothWindow(), 1.6) ? 1 : 0,
+        ...valetDims({ keyWait: st.wait, queue: st.queue, bumps: bumpTimes.length, pickupWait: pickupT }),
+      };
+    },
+    tune: (k, v) => {
+      if (k === 'valet.rush') {
+        if (env.gameCtl) env.gameCtl.rush = !!v;
+      } else if (k === 'valet.keyBoard') {
+        g.keyBoard = !!v;
+        // 互动点登记时是拷一份的：直接改登记好的那份
+        for (const id of ['park-keys', 'park-booth', 'park-pickup']) {
+          const x = play.get(id);
+          if (x) x.pickBusy = keyBusy();
+        }
+      } else if (k === 'valet.memory') g.memory = !!v;
+      else if (k === 'valet.caller') g.caller = !!v;
+      else if (k === 'valet.trolleySpeed') g.trolleySpeed = v;
+      else if (k === 'valet.bellhop') g.bellhop = !!v;
+      else if (k === 'valet.staff') setStaff(!!v);
+    },
+    onChore: (cb) => {
+      chore = (k, n) => cb(k, n);
+    },
+  };
 }
