@@ -2,7 +2,7 @@
 //   PORT=5301 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/ui.mjs <输出目录> \
 //     'http://localhost:5301/clubwalk.html?gamereset=1&kitsheet=1'
 // 截图只放本地 ~/workspace/tennis-director-refs/stier/ui/round-N/。
-const SECTIONS = ['float', 'ring', 'bar', 'card', 'wheel', 'stamp', 'sheet', 'log', 'icons'];
+const SECTIONS = ['float', 'ring', 'mark', 'bar', 'card', 'wheel', 'stamp', 'sheet', 'log', 'icons'];
 
 export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   // ── 画廊 ──
@@ -47,6 +47,21 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   });
   await sleep(450);
   await shot('live-float-ring-bar');
+  // 头顶小圆牌：一个在总监头上（叠在进度环上面），一个在画面外（贴边）
+  await game((G) => {
+    const d = G.host.director;
+    G.kit.mark('ui-a', d, 'ticket', 'loss');
+    const far = d.position.clone();
+    far.x += 80;
+    far.y += 2;
+    G.kit.mark('ui-b', far, 'stall', 'coin');
+  });
+  await sleep(400);
+  await shot('live-mark');
+  await game((G) => {
+    G.kit.mark('ui-a', null);
+    G.kit.mark('ui-b', null);
+  });
   // 进度环满
   await game((G) => {
     G.kit.ring('ui-demo', G.host.director, 1, 'drag');
@@ -96,6 +111,32 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   log('card ok button', ok);
   if (ok) await tap(ok.x, ok.y);
   log('card result', await page.evaluate(() => window.__uiCard));
+  // 要你选的卡：每个按钮写着代价；点外面不关（抖一下）
+  await game((G) => {
+    window.__uiChoose = G.kit.card({
+      icon: 'ticket',
+      title: '开单还是放过？',
+      rows: [{ icon: 'net', text: '没订场占着 3 号场' }],
+      buttons: [
+        { id: 'let', label: '放过', icon: 'cross', gives: [{ icon: 'heart', value: -2 }] },
+        { id: 'warn', label: '口头提醒', icon: 'talk', gives: [{ icon: 'heart', value: -1 }] },
+        { id: 'tick', label: '开单', icon: 'ticket', primary: true, gives: [{ icon: 'coin', value: 40 }, { icon: 'heart', value: -3 }] },
+      ],
+    });
+  });
+  await sleep(500);
+  await shot('live-card-choose');
+  await tap(195, 200);
+  await sleep(120);
+  await shot('live-card-choose-shake');
+  log('choose card still open after outside tap', await page.evaluate(() => !!document.querySelector('.kit-card')));
+  const tick = await page.evaluate(() => {
+    const r = document.querySelector('.kit-card .kit-btn.pri')?.getBoundingClientRect();
+    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null;
+  });
+  log('choose card primary', tick);
+  if (tick) await tap(tick.x, tick.y);
+  log('choose result', await page.evaluate(() => window.__uiChoose));
   // 转盘：贴着离总监最近的一个演员（没有就贴总监）
   await game((G) => {
     const d = G.host.director;
@@ -135,14 +176,43 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   });
   await sleep(400);
   await shot('live-wheel-single');
-  const o1 = await page.evaluate(() => {
-    const r = document.querySelectorAll('.kit-root .kit-wheel .opt')[1]?.getBoundingClientRect();
-    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+  const ctr = await page.evaluate(() =>
+    [...document.querySelectorAll('.kit-root .kit-wheel .opt')].map((b) => {
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }),
+  );
+  const wc = await page.evaluate(() => {
+    const r = document.querySelector('.kit-root .kit-wheel')?.getBoundingClientRect();
+    return r ? { x: r.x, y: r.y } : null;
   });
-  if (o1) await tap(o1.x, o1.y);
+  // 按住右边的盘：名字牌贴在它外侧；滑到下一个：牌子跟着走；滑回中间松手：不选、转盘还在
+  await page.mouse.move(ctr[1].x, ctr[1].y);
+  await page.mouse.down();
+  await sleep(150);
+  await shot('live-wheel-press');
+  await page.mouse.move(ctr[2].x, ctr[2].y, { steps: 6 });
+  await sleep(150);
+  await shot('live-wheel-slide');
+  await page.mouse.move(wc.x, wc.y, { steps: 6 });
+  await page.mouse.up();
+  await sleep(150);
+  log('wheel1 open after center release', await page.evaluate(() => !!document.querySelector('.kit-root .kit-wheel')));
+  await tap(ctr[1].x, ctr[1].y);
   log('wheel1 result', await page.evaluate(() => window.__uiWheel1));
   // 日志：先记几条，点右下的日志按钮
   await game((G) => {
+    const T = [
+      ['s5', '给 Dan 开了单：没订场占着 3 号场', 9, -1],
+      ['s7', '陪 Harper 去泳池躺了一会儿，他说下次还想来', 0, 2],
+      ['s1', '红土一班 ★★☆', 34, 0],
+      ['s6', '穿线机坏了，Mia 的拍子没穿完，她很不高兴', -12, -2],
+      ['s9', '餐车分成', 31, 0],
+    ];
+    for (let i = 0; i < 15; i++) {
+      const [f, text, cash, favor] = T[i % T.length];
+      G.game.log({ f, key: 'ui.demo', text, cash: cash || undefined, favor: favor || undefined });
+    }
     G.game.log({ f: 's1', key: 'ui.demo', text: '红土一班两颗星', cash: 34 });
     G.game.log({ f: 's7', key: 'ui.demo', text: '陪 Harper 去泳池躺了一会儿', favor: 2 });
     G.game.log({ f: 's5', key: 'ui.demo', text: '给 Dan 开了单：没订场占着 3 号场', cash: 40, favor: -3 });
@@ -155,7 +225,7 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   await shot('live-dock');
   if (lb) await tap(lb.x, lb.y);
   await sleep(500);
-  await shot('live-log');
+  await shot('live-log-18');
   const close = await page.evaluate(() => {
     const r = document.querySelector('.kit-sheet .kit-btn.pri')?.getBoundingClientRect();
     return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;

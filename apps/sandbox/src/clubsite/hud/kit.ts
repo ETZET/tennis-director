@@ -1,18 +1,22 @@
 // 游戏界面的小组件（大脚怪 S 档玩法用；说明和样子的规则：docs/lab/2026-11-26-stier/ui.md）。和像素 HUD（index.ts）一家：
 // - 全是像素图：图标、星、金币、进度环、条、按钮的边，都是纹素格子按整数倍放大（界面纹素 = hudScale() = 2 CSS 像素）。
-// - 字分两种（redo-ui 第 2 条）：数字（+3、+34、07:30）用 5×7 点阵字（font.ts），和图标同一个网格；
+// - 字分两种（redo-ui 第 2 条）：数字（+3、+34、07:30）用 5×7 点阵字（本文件的 DIG，0 不带斜杠），和图标同一个网格；
 //   话（标题、一行说明）用平滑的系统字：场景上 = 奶油字 + 1 px 墨描边，奶油牌子上 = 墨字。不做阈值切的伪像素字。
 // - 颜色全从调色板拿（colors.ts / PAL），暖色都比草帽淡；奶油牌子 = 墨色缺角描边 + 下面一纹素深影（同按钮名小牌子）。
-// - 位置：画面中间 60% 只许人头上的小东西（浮动数字、进度环、贴着人的转盘）；卡片、结算卡、日志在拇指区（下半屏），条在左上日钟下面，
-//   解锁在上方。按钮 ≥ 48 px，只用 Pointer Events。
+// - 位置：画面中间 60% 只许人头上的小东西（浮动数字、进度环、贴着人的转盘）；卡片、结算卡、日志在拇指区（下半屏；横屏靠右半屏），
+//   条在左上日钟下面（宽 ≤ 40%），解锁在右上钱的下面。按钮 ≥ 48 px，只用 Pointer Events。
 //
 //   const kit = mountKit({ play, canvas });                 // clubwalk/game/mount.ts 建
 //   kit.float(人或点, '+3', 'gain', 'heart')                 // 浮动数字（成长第一层）：弹出来往上飘 1.2 秒
 //   kit.ring('shift', 人或点, 0.4, 'clock')                  // 头顶小进度环（常驻，同 key 更新；null 去掉）；满了变绿打勾
+//   kit.mark('s5:dan', 人, 'ticket', 'loss')                 // 头顶常驻小图标（同 key 更新；null 去掉）；人在画面外就贴着画面边
 //   kit.bar({ icon, progress, dims: [{ icon, v }] } | null)  // 左上日钟下面一小条：正在干的一班（进度 + 每项几颗星）
 //   await kit.card({ icon, stars, rows, coins, buttons })     // 拇指区底部的一张结果卡（图片优先）；返回点了哪个按钮的 id（点空白收起 = null）
-//   await kit.wheel(人或点, [{ id, icon, label }], { multi }) // 围着一个点的图标转盘（开方、勾违规）；返回选了的 id[]（取消 = null）
-//   kit.stamp('cart', '场地小车')                             // 解锁：大徽章从上落下 + 一行字（几个连着来就排队）
+//     按钮可以写代价：{ id, label, icon, gives: [{ icon: 'coin', value: 40 }, { icon: 'heart', value: -3 }] }（第 2 轮加的可选字段）；
+//     ≥ 2 个按钮的卡点外面不关（抖一下），纯通知卡点外面就关
+//   await kit.wheel(人或点, [{ id, icon, label }], { multi }) // 围着一个点的图标转盘（开方、勾违规）；返回选了的 id[]（点转盘外面 = null）
+//     按住在盘之间滑，名字牌贴在按着的盘外侧；在盘上松手 = 选，滑回中间松手 = 不选（转盘还开着）
+//   kit.stamp('cart', '场地小车')                             // 解锁：右上角一枚徽章落下 + 一行字（几个连着来就排队）
 //   await kit.sheet({ title, rows, total })                  // 收盘结算卡（一行一个图标 + 一句 + 钱，一行行亮出来，总数滚上去）
 //   kit.log(lines)                                            // 因果日志（右下"日志"按钮开），按天分组，新的在上
 // ?kitsheet=1：所有组件的各种状态摆成一页（组件画廊，评判用）。
@@ -20,7 +24,6 @@ import type * as THREE from 'three';
 import type { Anchor, Play } from '../play';
 import { PAL } from '../render/palette';
 import { COIN_KEYS, CREAM, hex, INK, INK_SHADOW, PALE_SUN } from './colors';
-import { textCanvas } from './font';
 import { ICONS, iconSpriteOf, MINI, miniSpriteOf } from './icons';
 import { blit, rasterize, type Sprite, spriteCanvas } from './sprite';
 
@@ -41,6 +44,11 @@ export interface KitButton {
   label: string;
   icon?: string;
   primary?: boolean;
+  /**
+   * 选这个换来 / 付出什么（准则 2）：画在按钮里靠右，小图标 + 点阵数（正绿负红），例如开单 [金币 +40][心 −3]。
+   * 有任何一个按钮写了它，按钮就竖着排满宽。（第 2 轮加的可选字段）
+   */
+  gives?: { icon: string; value: number | string }[];
 }
 
 export interface KitCard {
@@ -73,6 +81,11 @@ export interface KitLogLine {
 export interface HudKit {
   float(at: Anchor, text: string, tone?: Tone, icon?: string): void;
   ring(key: string, at: Anchor | null, value?: number, icon?: string): void;
+  /**
+   * 头顶常驻的小图标（巡查要查的人、摊位满了……）：同 key 更新，at = null 去掉；人走出画面时贴在画面边上。
+   * tone 决定小圆牌的底色（plain 奶油、gain 绿、coin 金、loss 红）。（第 2 轮加的）
+   */
+  mark(key: string, at: Anchor | null, icon?: string, tone?: Tone): void;
   bar(b: { icon: string; progress: number; dims?: { icon: string; v: number }[] } | null): void;
   card(c: KitCard): Promise<string | null>;
   wheel(at: Anchor, opts: WheelOpt[], o?: { multi?: boolean; title?: string }): Promise<string[] | null>;
@@ -93,15 +106,18 @@ const TXT = {
   day: (d: number) => `第 ${d} 天`,
   today: '今天',
   pick: '选好了',
+  idle: '今天没人在岗、没有客人，账不动',
 };
 
 const ramp = (k: keyof typeof PAL, i: 0 | 1 | 2) => PAL[k].ramp[i];
-/** 浮动数字的颜色（都比草帽淡；绿 = 鼠尾草亮档、金 = 金币、红 = 红衣亮档、好感 = 紫花亮档） */
+/**
+ * 浮动数字的颜色（都比草帽淡；绿 = 鼠尾草亮档、金 = 金币、红 = 红衣亮档）。好感和卡、日志里一样：心 + 正绿负红（第 1 轮评判：别用第三种颜色）。
+ */
 const TONE: Record<Tone, number> = {
   gain: ramp('sage', 0),
   coin: COIN_KEYS.Y,
   loss: ramp('clothRed', 0),
-  favor: ramp('flowerPurple', 0),
+  favor: ramp('sage', 0),
   plain: CREAM,
 };
 /** 浮动数字默认带的小图标 */
@@ -152,11 +168,15 @@ const CSS = `
 .kit-float{display:flex;align-items:center;gap:${sp(1)}}
 .kit-float.pop>*{animation:kit-pop .24s steps(3,end)}
 @keyframes kit-pop{0%{transform:scale(.4)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
-.kit-ring.full{animation:kit-pop .3s steps(3,end)}
+/* 跟着世界点的东西用 transform 定位，弹一下用独立的 scale（不和定位打架） */
+.kit-ring.full{animation:kit-pops .3s steps(3,end)}
+@keyframes kit-pops{0%{scale:.4}60%{scale:1.25}100%{scale:1}}
+.kit-mark.edge{opacity:.85}
 
-/* 一班的条：左上日钟下面，没有底板（图标、条、星都自带描边） */
+/* 一班的条：左上日钟下面，没有底板（图标、条、星都自带描边）。第一行 = 岗位 + 进度，下面评分项两个一行（宽 ≤ 40%） */
 .kit-bar{position:absolute;left:max(8px,env(safe-area-inset-left));top:calc(max(6px,env(safe-area-inset-top)) + var(--s) * 52px);
-  display:flex;align-items:center;flex-wrap:wrap;gap:${sp(2)} ${sp(4)};max-width:calc(100vw - 20px)}
+  display:grid;grid-template-columns:auto auto;justify-items:start;align-items:center;gap:${sp(1)} ${sp(5)}}
+.kit-bar .hdr{grid-column:1/-1;display:flex;align-items:center;gap:${sp(2)}}
 .kit-bar .dim{display:flex;align-items:center;gap:${sp(1)}}
 .kit-bar .pips{display:flex;gap:0}
 .kit-bar .pips .on{animation:kit-pop .3s steps(3,end)}
@@ -166,10 +186,15 @@ const CSS = `
 .kit-sign{${PANEL(cream, creamMid)}padding:${sp(1)} ${sp(4)};white-space:nowrap}
 
 /* 拇指区底部的卡（结果卡、结算卡、日志共用的位置） */
-.kit-dock{position:absolute;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + var(--s) * 2px);transform:translateX(-50%);
+.kit-dock{--tx:-50%;position:absolute;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + var(--s) * 2px);transform:translateX(var(--tx));
   width:min(360px,calc(100vw - 24px));pointer-events:auto;display:flex;flex-direction:column}
+/* 横屏：靠右半屏（右手拇指），不挡画面正中的总监 */
+@media (orientation:landscape) and (max-height:520px){.kit-dock{--tx:0%;left:auto;right:max(12px,env(safe-area-inset-right));width:min(400px,calc(50vw - 24px))}}
 .kit-dock.rise{animation:kit-rise .22s steps(4,end)}
-@keyframes kit-rise{0%{transform:translate(-50%,40px);opacity:0}100%{transform:translate(-50%,0);opacity:1}}
+@keyframes kit-rise{0%{transform:translateX(var(--tx)) translateY(40px);opacity:0}100%{transform:translateX(var(--tx));opacity:1}}
+/* 要你选的卡点外面不关：抖一下 */
+.kit-dock.shake{animation:kit-shake .3s steps(6,end)}
+@keyframes kit-shake{0%,100%{transform:translateX(var(--tx))}20%,60%{transform:translateX(var(--tx)) translateX(-6px)}40%,80%{transform:translateX(var(--tx)) translateX(6px)}}
 .kit-card{padding:${sp(5)} ${sp(6)} ${sp(5)};display:flex;flex-direction:column;gap:${sp(4)}}
 .kit-card .hd{display:flex;align-items:center;gap:${sp(5)}}
 .kit-card .hd .ttl{display:flex;flex-direction:column;gap:${sp(2)};min-width:0}
@@ -191,6 +216,12 @@ const CSS = `
   ${PANEL('#fff8e4', creamMid)}color:${ink};font-weight:700;font-size:14px}
 .kit-btn.pri{${PANEL(ink, hex(INK_SHADOW))}color:${cream}}
 .kit-btn.down{transform:translateY(${sp(1)});box-shadow:${sp(1)} 0 0 0 ${ink},${sp(-1)} 0 0 0 ${ink},0 ${sp(1)} 0 0 ${ink},0 ${sp(-1)} 0 0 ${ink}}
+/* 按钮：两个以内、没写代价 = 一排等宽；三个以上或写了代价 = 竖着排满宽，代价靠右 */
+.kit-btns.row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:${sp(4)}}
+.kit-btns.col{display:flex;flex-direction:column;gap:${sp(4)};margin-top:${sp(1)}}
+.kit-btns.col .kit-btn{justify-content:flex-start;width:100%;padding:0 ${sp(5)}}
+.kit-btn .gv{margin-left:auto;display:flex;align-items:center;gap:${sp(4)}}
+.kit-btn .gv>div{display:flex;align-items:center;gap:${sp(1)}}
 
 /* 结算卡、日志：同一个底部卡，中间一段能滚 */
 .kit-sheet{padding:${sp(5)} ${sp(6)};display:flex;flex-direction:column;gap:${sp(4)};max-height:min(62vh,560px)}
@@ -198,6 +229,14 @@ const CSS = `
 .kit-sheet .hd{display:flex;align-items:center;gap:${sp(4)}}
 .kit-sheet .hd .kit-ti{font-size:15px;flex:1}
 .kit-sheet .list{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:${sp(2)};margin:0 ${sp(-2)};padding:0 ${sp(2)}}
+.kit-sheet .list>*{flex-shrink:0}
+/* 日志一行：时刻、图标、一句（最多两行）、右边一竖列的数 */
+.kit-row.lg{align-items:flex-start;padding:${sp(1)} 0}
+.kit-row.lg>.kit-px,.kit-row.lg>.tm{margin-top:${sp(1)}}
+.kit-row.lg .txt{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.kit-row .vals{display:flex;flex-direction:column;align-items:flex-end;gap:${sp(1)};margin-left:auto}
+.kit-row .vals>div{display:flex;align-items:center;gap:${sp(1)}}
+.kit-sheet .tot .kit-ti{font-size:17px}
 .kit-sheet .kit-row{opacity:1}
 .kit-sheet .kit-row.wait{opacity:0}
 .kit-sheet .kit-row.show{animation:kit-in .18s steps(3,end)}
@@ -209,17 +248,17 @@ const CSS = `
 
 /* 转盘：贴着人，一圈奶油圆盘 */
 .kit-wheel{position:absolute;left:0;top:0;width:0;height:0}
-.kit-wheel .opt{position:absolute;left:0;top:0;width:56px;height:56px;margin:-28px 0 0 -28px;display:grid;place-items:center}
+.kit-wheel .opt{position:absolute;left:0;top:0;width:56px;height:56px;margin:-28px 0 0 -28px;display:grid;place-items:center;pointer-events:none}
 .kit-wheel .opt>*{grid-area:1/1}
 .kit-wheel .opt.in{animation:kit-pop .24s steps(3,end) both}
 .kit-wheel .opt.down>*{transform:translateY(${sp(1)})}
 .kit-wheel .opt .tick{align-self:start;justify-self:end;margin:2px 0 0 0}
-.kit-wheel .lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%)}
+.kit-wheel .lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);pointer-events:none}
 .kit-wheel .lbl .kit-ti{font-size:13px}
 .kit-wheel .okb{position:absolute;left:0;top:0;transform:translate(-50%,0);white-space:nowrap}
 
 /* 解锁：上方一枚徽章落下来 */
-.kit-stamp{position:absolute;left:50%;top:max(9%,calc(env(safe-area-inset-top) + 76px));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:${sp(2)}}
+.kit-stamp{position:absolute;right:max(6px,env(safe-area-inset-right));top:calc(max(6px,env(safe-area-inset-top)) + var(--s) * 20px);display:flex;flex-direction:column;align-items:flex-end;gap:0}
 .kit-stamp .badge{display:grid;place-items:center}
 .kit-stamp .badge>*{grid-area:1/1}
 .kit-stamp .rays{animation:kit-blink .4s steps(2,end) infinite}
@@ -241,7 +280,8 @@ const CSS = `
 .kit-gal .kit-dock.st{width:min(360px,100%)}
 .kit-gal .cell{display:flex;flex-direction:column;align-items:center;gap:3px}
 .kit-gal .cap{font:600 10px/1.2 system-ui,sans-serif;color:${cream};${OUTLINE}}
-.kit-gal .wst{position:relative;height:330px;flex:1 1 100%}
+.kit-gal .wst{position:relative;height:330px;flex:1 1 100%;touch-action:none}
+.kit-gal .kit-stamp.st{align-items:center}
 `;
 
 /** 像素圆盘（直径 d 纹素）：fill 底、1 纹素墨边、右下一圈暗档（立体），下面一纹素深影 */
@@ -266,7 +306,7 @@ function discCanvas(d: number, fill: number, shade: number, edge = INK): HTMLCan
   return c;
 }
 
-/** 头顶的进度环（17 纹素）：外墨边、2 纹素的带（空 = 铁艺中档，满的那段 = 奶油，整圈满 = 绿）、内墨边、奶油的心 + 小图标 */
+/** 头顶的进度环（17 纹素）：外墨边、2 纹素的带（空 = 招牌漆暗档的淡紫，0 的时候不是一整圈深墨；满的那段 = 奶油，整圈满 = 绿）、内墨边、奶油的心 + 小图标 */
 function ringCanvas(v: number, glyph: Sprite | null): HTMLCanvasElement {
   const d = 17;
   const c = document.createElement('canvas');
@@ -287,7 +327,7 @@ function ringCanvas(v: number, glyph: Sprite | null): HTMLCanvasElement {
           // 从 12 点顺时针
           let a = Math.atan2(dx, -dy) / (Math.PI * 2);
           if (a < 0) a += 1;
-          col = full ? GREEN : a < v ? CREAM : ironMid;
+          col = full ? GREEN : a < v ? CREAM : ramp('signPaint', 2);
         } else col = CREAM;
       } else if (Math.hypot(dx, dy - 1) <= r) col = INK_SHADOW;
       if (col !== null) {
@@ -304,6 +344,31 @@ function ringCanvas(v: number, glyph: Sprite | null): HTMLCanvasElement {
     g.drawImage(tmp, Math.floor((d - w) / 2), Math.floor((d - h) / 2));
   }
   return c;
+}
+
+/** 头顶的小圆牌（15 纹素 + 下面 3 纹素的小尖）：底色按色调，中间一个小图标 */
+function markCanvas(glyph: Sprite, fill: number, shade: number): HTMLCanvasElement {
+  const d = 15;
+  const c = discCanvas(d, fill, shade);
+  const out = document.createElement('canvas');
+  out.width = d;
+  out.height = d + 4;
+  const g = out.getContext('2d') as CanvasRenderingContext2D;
+  g.drawImage(c, 0, 0);
+  // 小尖：墨边、底色心
+  const cx = Math.floor(d / 2);
+  for (let y = 0; y < 3; y++)
+    for (let x = -2 + y; x <= 2 - y; x++) {
+      g.fillStyle = hex(Math.abs(x) === 2 - y || y === 2 ? INK : fill);
+      g.fillRect(cx + x, d - 1 + y, 1, 1);
+    }
+  const { w, h, px } = rasterize(glyph, false);
+  const tmp = document.createElement('canvas');
+  tmp.width = w;
+  tmp.height = h;
+  (tmp.getContext('2d') as CanvasRenderingContext2D).putImageData(new ImageData(px, w, h), 0, 0);
+  g.drawImage(tmp, Math.floor((d - w) / 2), Math.floor((d - h) / 2));
+  return out;
 }
 
 /** 一班的进度条（w × 6 纹素）：墨边缺角、空 = 铁艺中档、满的 = 奶油（顶上一行白）、整条满 = 绿；下面一纹素深影 */
@@ -332,7 +397,56 @@ function trackCanvas(w: number, v: number): HTMLCanvasElement {
   return c;
 }
 
+/**
+ * 5×7 点阵数字（钱、+3、07:30）：自己一份，0 不带斜杠（第 1 轮评判：带斜杠的 0 像"禁止"）。
+ * 和图标一样走 rasterize：自动 1 纹素墨描边 + 下面 1 纹素深影。
+ */
+const DIG: Record<string, string> = {
+  '0': '.###.|#...#|#...#|#...#|#...#|#...#|.###.',
+  '1': '..#..|.##..|..#..|..#..|..#..|..#..|.###.',
+  '2': '.###.|#...#|....#|...#.|..#..|.#...|#####',
+  '3': '####.|....#|....#|.###.|....#|....#|####.',
+  '4': '...#.|..##.|.#.#.|#..#.|#####|...#.|...#.',
+  '5': '#####|#....|####.|....#|....#|#...#|.###.',
+  '6': '..##.|.#...|#....|####.|#...#|#...#|.###.',
+  '7': '#####|....#|...#.|..#..|.#...|.#...|.#...',
+  '8': '.###.|#...#|#...#|.###.|#...#|#...#|.###.',
+  '9': '.###.|#...#|#...#|.####|....#|...#.|.##..',
+  '+': '.....|..#..|..#..|#####|..#..|..#..|.....',
+  '-': '....|....|....|####|....|....|....',
+  ',': '..|..|..|..|.#|.#|#.',
+  '.': '.|.|.|.|.|#|#',
+  ':': '.|#|#|.|#|#|.',
+  '/': '....#|...#.|...#.|..#..|.#...|.#...|#....',
+  '%': '##..#|##.#.|...#.|..#..|.#...|.#.##|#..##',
+  '·': '..|..|..|##|##|..|..',
+};
 const DOT = /^[0-9+\-,.:/%·]+$/;
+const dotCache = new Map<string, HTMLCanvasElement>();
+function dotCanvas(text: string, color: number, outline = true): HTMLCanvasElement {
+  const key = `${text}|${color}|${outline}`;
+  const hit = dotCache.get(key);
+  if (hit) return hit;
+  const rows = ['', '', '', '', '', '', ''];
+  [...text].forEach((ch, i) => {
+    const g = (DIG[ch] ?? DIG['-']).split('|');
+    for (let y = 0; y < 7; y++) rows[y] += (i ? '.' : '') + g[y].replace(/#/g, 'Q');
+  });
+  const { w, h, px } = rasterize({ rows, keys: { Q: color } }, outline, outline);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  (c.getContext('2d') as CanvasRenderingContext2D).putImageData(new ImageData(px, w, h), 0, 0);
+  if (dotCache.size > 400) dotCache.clear();
+  dotCache.set(key, c);
+  return c;
+}
+/** 一句话末尾的 ★★☆ → 拿出来画成像素星（第 1 轮评判：系统字的星是第三种星） */
+function splitStars(text: string): { text: string; stars?: number } {
+  const m = /\s*([★☆]+)\s*$/.exec(text);
+  if (!m) return { text };
+  return { text: text.slice(0, m.index), stars: [...m[1]].filter((c) => c === '★').length };
+}
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
 export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: number }): HudKit {
@@ -361,9 +475,8 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
   const iconEl = (id: string, k = 1) => view(spriteCanvas(iconSpriteOf(id), `kit-${id}`, true), k);
   /** 小图标（≤ 9 纹素 + 墨描边 + 深影） */
   const miniEl = (id: string, k = 1, cls = '') => view(spriteCanvas(miniSpriteOf(id), `kit-mini-${id}`, true), k, cls);
-  /** 点阵数字（5×7，带墨描边 + 深影）；ink = 墨色、不描边（奶油牌子上的小字） */
-  const digits = (s: string, color: number = CREAM, k = 1, inkOnly = false) =>
-    view(inkOnly ? textCanvas(s, { color: INK, outline: null }) : textCanvas(s, { color }), k);
+  /** 点阵数字（5×7，带墨描边 + 深影） */
+  const digits = (s: string, color: number = CREAM, k = 1) => view(dotCanvas(s, color), k);
   /** 话：场景上 = 奶油 + 墨描边；牌子上 = 墨字 */
   const say = (s: string, onPanel = false, color?: number) => {
     const e = document.createElement('span');
@@ -399,17 +512,22 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
   };
 
   /** 按钮：按下沉一纹素，松开在按钮上才算点（手指滑出去 = 不点） */
-  const button = (b: { label?: string; icon?: string; primary?: boolean; mini?: boolean }, onTap: () => void) => {
+  const button = (
+    b: { label?: string; icon?: string; primary?: boolean; gives?: KitButton['gives'] },
+    onTap: () => void,
+  ) => {
     const be = document.createElement('button');
     be.type = 'button';
     be.className = `kit-btn${b.primary ? ' pri' : ''}`;
-    if (b.icon) be.appendChild(b.mini === false ? iconEl(b.icon) : miniEl(b.icon));
-    if (b.label) be.appendChild(say(b.label, false));
-    const lbl = be.querySelector('span');
-    if (lbl) {
-      lbl.className = '';
+    if (b.icon) be.appendChild(miniEl(b.icon));
+    if (b.label) {
+      const lbl = document.createElement('span');
+      lbl.textContent = b.label;
       lbl.style.color = b.primary ? cream : ink;
+      be.appendChild(lbl);
     }
+    if (b.gives?.length) be.appendChild(div('gv', ...b.gives.map((g) => div('', miniEl(g.icon), valueEl(g.value)))));
+    if (b.label) be.setAttribute('aria-label', b.label);
     tapper(be, onTap);
     return be;
   };
@@ -454,7 +572,9 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     const el = div('kit-float pop');
     const ic = icon ?? TONE_ICON[tone];
     if (ic) el.appendChild(miniEl(ic));
-    el.appendChild(num(text, TONE[tone]));
+    const col =
+      tone === 'favor' || tone === 'gain' ? (text.trim().startsWith('-') ? TONE.loss : TONE.gain) : TONE[tone];
+    el.appendChild(num(text, col));
     return el;
   };
   const floats: { el: HTMLElement; at: Anchor; t0: number; lane: number }[] = [];
@@ -467,6 +587,23 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     blit(el, ringCanvas(v, glyph), S);
   };
 
+  // ── 头顶常驻小图标 ──
+  const marks = new Map<string, { el: HTMLCanvasElement; at: Anchor; icon: string; tone: Tone; drawn: string }>();
+  const MARK_FILL: Record<Tone, [number, number]> = {
+    plain: [CREAM, ramp('signPaint', 1)],
+    gain: [GREEN, GREEN_DARK],
+    favor: [GREEN, GREEN_DARK],
+    coin: [COIN_KEYS.Y, COIN_KEYS.y],
+    loss: [ramp('pot', 0), ramp('pot', 1)],
+  };
+  /** 头顶已经叠了几层（进度环、小圆牌），浮动数字从最上面冒 */
+  const headStack = (at: Anchor) => {
+    let h = 0;
+    for (const r of rings.values()) if (r.at === at) h += 36;
+    for (const m of marks.values()) if (m.at === at) h += 40;
+    return h;
+  };
+
   // ── 条 ──
   let barEl: HTMLElement | null = null;
   let barKey = '';
@@ -476,8 +613,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     prev: number[] = [],
   ) => {
     const el = div('kit-bar');
-    el.appendChild(miniEl(b.icon));
-    el.appendChild(view(trackCanvas(34, b.progress)));
+    el.appendChild(div('hdr', miniEl(b.icon), view(trackCanvas(40, b.progress))));
     const now: number[] = [];
     (b.dims ?? []).forEach((d, i) => {
       const n = Math.max(0, Math.min(3, Math.round(d.v * 3)));
@@ -532,20 +668,26 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       for (const r of lines) box.appendChild(rowEl(r));
       el.appendChild(box);
     }
-    // 底：金币 + 数（2 倍点阵）……按钮靠右（右手拇指）
-    const foot = div('kit-foot');
+    // 底：金币 + 数（2 倍点阵）……按钮。两个以内、没写代价 = 和金币一排，等宽靠右；三个以上或写了代价 = 竖着排满宽，代价靠右
+    const btns = c.buttons ?? [];
+    const col = btns.length >= 3 || btns.some((b) => b.gives?.length);
     let coinNum: HTMLCanvasElement | null = null;
+    let coinRow: HTMLElement | null = null;
     if (c.coins != null) {
       if (chips.length || lines.length) el.appendChild(div('kit-rule'));
-      const cs = div('kit-coins', view(spriteCanvas(ICONS.coin, 'kit-coin', true), 2));
+      coinRow = div('kit-coins', view(spriteCanvas(ICONS.coin, 'kit-coin', true), 2));
       coinNum = digits(signed(animate ? 0 : c.coins), TONE.coin, 2);
-      cs.appendChild(coinNum);
-      foot.appendChild(cs);
+      coinRow.appendChild(coinNum);
     }
-    foot.appendChild(div('sp'));
-    for (const b of c.buttons ?? []) foot.appendChild(button(b, () => finish(b.id)));
-    if (foot.childElementCount > 1) el.appendChild(foot);
-    if (!c.buttons?.length) tapper(el, () => finish(null));
+    const bs = div(`kit-btns ${col ? 'col' : 'row'}`);
+    for (const b of btns) bs.appendChild(button(b, () => finish(b.id)));
+    if (col) {
+      if (coinRow) el.appendChild(coinRow);
+      if (btns.length) el.appendChild(bs);
+    } else if (coinRow || btns.length) {
+      el.appendChild(div('kit-foot', coinRow, div('sp'), btns.length ? bs : null));
+    }
+    if (!btns.length) tapper(el, () => finish(null));
     else el.addEventListener('pointerup', (e) => e.stopPropagation());
     // 演：大星一颗颗亮，金币滚上去
     if (animate) {
@@ -560,8 +702,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
           260 + i * 240,
         );
       });
-      if (coinNum && c.coins)
-        countUp(coinNum, c.coins, 260 + n * 240, 520, (v) => textCanvas(signed(v), { color: TONE.coin }), 2);
+      if (coinNum && c.coins) countUp(coinNum, c.coins, 260 + n * 240, 520, (v) => dotCanvas(signed(v), TONE.coin), 2);
     }
     return el;
   };
@@ -597,17 +738,21 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
   /** 一行：小图标 + 一句 + 星 + 数 */
   const rowEl = (r: KitRow, wrap = false) => {
     const row = div(`kit-row${wrap ? ' wrap' : ''}`, miniEl(r.icon));
-    if (r.text) {
-      const t = say(r.text, true);
+    const sp2 = r.text ? splitStars(r.text) : { text: '' };
+    if (sp2.text) {
+      const t = say(sp2.text, true);
       t.classList.add('txt');
       row.appendChild(t);
     }
-    if (r.stars != null) row.appendChild(starsEl(r.stars));
+    const st = r.stars ?? sp2.stars;
+    if (st != null) row.appendChild(starsEl(st));
     if (r.value != null) row.appendChild(valueEl(r.value));
     return row;
   };
 
   // ── 转盘 ──
+  // 手势（第 1 轮评判）：按下 = 手指下面的盘沉下去、换色，名字牌贴在这个盘外侧；按住在盘之间滑，名字牌跟着走。
+  // 在盘上松手 = 选（多选 = 勾上 / 取消）；滑回中间松手 = 什么都不选，转盘还开着；在转盘外面点一下 = 关掉（null）。
   const buildWheel = (
     opts: WheelOpt[],
     w: { multi?: boolean; title?: string },
@@ -619,61 +764,87 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     // 半径：盘之间留 4 px；至少 66 px（让开中间的人）
     const R = Math.max(66, Math.ceil((n * 60) / (Math.PI * 2)));
     const on = new Set<string>(pre);
+    const angle = (i: number) => (n === 2 ? (i === 0 ? Math.PI : 0) : -Math.PI / 2 + (i / n) * Math.PI * 2);
     const lbl = div('lbl kit-sign');
     const lblTxt = say(w.title ?? '', true);
     lbl.appendChild(lblTxt);
-    lbl.style.transform = `translate(-50%, calc(-100% - ${R + 34}px))`;
-    lbl.hidden = !w.title;
-    const showLabel = (s: string | undefined) => {
-      lblTxt.textContent = s ?? w.title ?? '';
-      lbl.hidden = !lblTxt.textContent;
-    };
-    const disc = (sel: boolean) =>
-      view(sel ? discCanvas(26, GREEN, GREEN_DARK) : discCanvas(26, CREAM, ramp('signPaint', 1)));
-    let okB: HTMLButtonElement | null = null;
-    const refreshOk = () => {
-      if (!okB) return;
-      okB.replaceChildren(miniEl('check'), say(on.size ? `${TXT.pick} ${on.size}` : TXT.pick));
-      const s = okB.querySelector('span');
-      if (s) {
-        s.className = '';
-        s.style.color = cream;
+    /** 名字牌：i = 按着的盘（贴在它外侧，顺着半径）；-1 = 标题（12 点上方） */
+    const showLabel = (i: number) => {
+      const text = i >= 0 ? opts[i].label : (w.title ?? '');
+      lblTxt.textContent = text;
+      lbl.hidden = !text;
+      lbl.style.margin = '0';
+      if (i < 0) {
+        lbl.style.left = '0px';
+        lbl.style.top = `${-R - 30}px`;
+        lbl.style.transform = 'translate(-50%,-100%)';
+      } else {
+        const a = angle(i);
+        const d = R + 32;
+        const cx = Math.cos(a);
+        const cy = Math.sin(a);
+        lbl.style.left = `${Math.round(cx * d)}px`;
+        lbl.style.top = `${Math.round(cy * d)}px`;
+        lbl.style.transform =
+          Math.abs(cy) >= 0.5
+            ? cy < 0
+              ? 'translate(-50%,-100%)'
+              : 'translate(-50%,0)'
+            : cx < 0
+              ? 'translate(-100%,-50%)'
+              : 'translate(0,-50%)';
+      }
+      // 留在屏幕里
+      if (!lbl.hidden && lbl.isConnected) {
+        const r = lbl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const dx = r.left < 6 ? 6 - r.left : r.right > vw - 6 ? vw - 6 - r.right : 0;
+        if (dx) lbl.style.marginLeft = `${Math.round(dx)}px`;
       }
     };
-    opts.forEach((op, i) => {
-      // 从 12 点开始顺时针；两个的时候放左右
-      const a = n === 2 ? (i === 0 ? Math.PI : 0) : -Math.PI / 2 + (i / n) * Math.PI * 2;
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'opt in';
+    const DISC = {
+      idle: () => discCanvas(26, CREAM, ramp('signPaint', 1)),
+      press: () => discCanvas(26, ramp('signPaint', 1), ramp('signPaint', 2)),
+      sel: () => discCanvas(26, GREEN, GREEN_DARK),
+    };
+    const items = opts.map((op, i) => {
+      const a = angle(i);
+      const b = div('opt in');
       b.style.animationDelay = `${i * 40}ms`;
       b.setAttribute('aria-label', op.label);
       b.style.left = `${Math.round(Math.cos(a) * R)}px`;
       b.style.top = `${Math.round(Math.sin(a) * R)}px`;
-      const paint = () => {
-        const sel = on.has(op.id);
-        b.replaceChildren(disc(sel), iconEl(op.icon));
-        if (sel) {
-          const t = miniEl('check', 1, 'tick');
-          b.appendChild(t);
-        }
-      };
-      paint();
-      tapper(
-        b,
-        () => {
-          if (!w.multi) return finish([op.id]);
-          if (on.has(op.id)) on.delete(op.id);
-          else on.add(op.id);
-          paint();
-          refreshOk();
-          showLabel(op.label);
-        },
-        () => showLabel(op.label),
-        () => showLabel(undefined),
-      );
       el.appendChild(b);
+      return { op, b, x: Math.cos(a) * R, y: Math.sin(a) * R };
     });
+    let pressed = -1;
+    const paint = (i: number) => {
+      const it = items[i];
+      const sel = on.has(it.op.id);
+      const down = pressed === i;
+      it.b.classList.toggle('down', down);
+      it.b.replaceChildren(view(sel ? DISC.sel() : down ? DISC.press() : DISC.idle()), iconEl(it.op.icon));
+      if (sel) it.b.appendChild(miniEl('check', 1, 'tick'));
+    };
+    items.forEach((_, i) => {
+      paint(i);
+    });
+    const press = (i: number) => {
+      if (i === pressed) return;
+      const old = pressed;
+      pressed = i;
+      if (old >= 0) paint(old);
+      if (i >= 0) paint(i);
+      showLabel(i);
+    };
+    let okB: HTMLButtonElement | null = null;
+    const refreshOk = () => {
+      if (!okB) return;
+      const t = document.createElement('span');
+      t.textContent = on.size ? `${TXT.pick} ${on.size}` : TXT.pick;
+      t.style.color = cream;
+      okB.replaceChildren(miniEl('check'), t);
+    };
     if (w.multi) {
       okB = document.createElement('button');
       okB.type = 'button';
@@ -684,7 +855,71 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       el.appendChild(okB);
     }
     el.appendChild(lbl);
-    return { el, R };
+    showLabel(-1);
+    /** 手指落在哪：第几个盘 / 中间 / 转盘外面 / 盘之间 */
+    const hit = (ev: PointerEvent): number | 'center' | 'out' | 'gap' => {
+      const r = el.getBoundingClientRect();
+      const x = ev.clientX - r.left;
+      const y = ev.clientY - r.top;
+      let best = -1;
+      let bd = 34;
+      items.forEach((it, i) => {
+        const d = Math.hypot(x - it.x, y - it.y);
+        if (d < bd) {
+          bd = d;
+          best = i;
+        }
+      });
+      if (best >= 0) return best;
+      const d0 = Math.hypot(x, y);
+      if (d0 < R - 26) return 'center';
+      if (d0 > R + 40) return 'out';
+      return 'gap';
+    };
+    /** 把手势接到一块"垫子"上（场景里 = 整屏的透明遮罩；画廊里 = 那一格） */
+    const bind = (pad: HTMLElement) => {
+      let down: number | 'center' | 'out' | 'gap' | null = null;
+      let id = -1;
+      pad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        id = ev.pointerId;
+        try {
+          pad.setPointerCapture(id);
+        } catch {}
+        down = hit(ev);
+        press(typeof down === 'number' ? down : -1);
+      });
+      pad.addEventListener('pointermove', (ev) => {
+        if (down === null || ev.pointerId !== id) return;
+        const h = hit(ev);
+        press(typeof h === 'number' ? h : -1);
+      });
+      pad.addEventListener('pointerup', (ev) => {
+        ev.stopPropagation();
+        if (down === null || ev.pointerId !== id) return;
+        const started = down;
+        down = null;
+        const h = hit(ev);
+        press(-1);
+        if (typeof h === 'number') {
+          const op = items[h].op;
+          if (!w.multi) return finish([op.id]);
+          if (on.has(op.id)) on.delete(op.id);
+          else on.add(op.id);
+          paint(h);
+          refreshOk();
+          return;
+        }
+        // 点了转盘外面（从外面按下、在外面松开）= 关掉；从盘上滑出去松手 = 不选
+        if (h === 'out' && started === 'out') finish(null);
+      });
+      pad.addEventListener('pointercancel', () => {
+        down = null;
+        press(-1);
+      });
+    };
+    return { el, R, bind };
   };
 
   // ── 解锁 ──
@@ -706,17 +941,16 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     }
     stampBusy = true;
     const el = buildStamp(s.icon, s.text);
-    // 一班的条开着：落在条下面，不压住它
-    if (barEl) el.style.top = `${Math.round(barEl.getBoundingClientRect().bottom + 6)}px`;
+    // 右上角钱的下面（不进画面中间、不压左上的条，横屏也不挡总监）
     root.appendChild(el);
     el.animate(
       [
-        { transform: 'translate(-50%,-90px)', opacity: 0 },
-        { transform: 'translate(-50%,6px)', opacity: 1, offset: 0.12 },
-        { transform: 'translate(-50%,-4px)', offset: 0.17 },
-        { transform: 'translate(-50%,0)', offset: 0.21 },
-        { transform: 'translate(-50%,0)', opacity: 1, offset: 0.86 },
-        { transform: 'translate(-50%,-12px)', opacity: 0 },
+        { transform: 'translateY(-60px)', opacity: 0 },
+        { transform: 'translateY(6px)', opacity: 1, offset: 0.12 },
+        { transform: 'translateY(-4px)', offset: 0.17 },
+        { transform: 'translateY(0)', offset: 0.21 },
+        { transform: 'translateY(0)', opacity: 1, offset: 0.86 },
+        { transform: 'translateY(-12px)', opacity: 0 },
       ],
       { duration: 2400, easing: 'steps(24, end)' },
     ).onfinish = () => {
@@ -765,7 +999,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
   const sheetTotal = (total: number, animate: boolean) => {
     const coinNum = digits(signed(animate ? 0 : total), total < 0 ? TONE.loss : TONE.coin, 2);
     const row = div(
-      'kit-coins',
+      'kit-coins tot',
       say(TXT.today, true),
       div('sp'),
       view(spriteCanvas(ICONS.coin, 'kit-coin', true), 2),
@@ -776,6 +1010,8 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
   };
   const buildSettle = (sh: { title: string; rows: KitRow[]; total?: number }, close: () => void, animate = true) => {
     const rows = sh.rows.map((r) => rowEl(r));
+    // 空的一天：讲清楚为什么是 0（准则 5：没人在岗、没客人就不动）
+    if (!rows.length) rows.push(rowEl({ icon: 'note', text: TXT.idle }));
     const tot = sh.total != null ? sheetTotal(sh.total, animate) : null;
     const el = buildSheet([iconEl('moon'), say(sh.title, true)], rows, tot?.row ?? null, close, { stagger: animate });
     if (animate && tot && sh.total)
@@ -784,7 +1020,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
         sh.total,
         180 + Math.min(14, rows.length) * 90,
         600,
-        (v) => textCanvas(signed(v), { color: sh.total! < 0 ? TONE.loss : TONE.coin }),
+        (v) => dotCanvas(signed(v), sh.total! < 0 ? TONE.loss : TONE.coin),
         2,
       );
     return el;
@@ -803,15 +1039,19 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
         rows.push(hd);
       }
       const row = div(
-        'kit-row wrap',
-        div('tm', view(textCanvas(hhmm(l.minute), { color: ramp('signPaint', 2), outline: null }))),
+        'kit-row lg',
+        div('tm', view(dotCanvas(hhmm(l.minute), ramp('signPaint', 2), false))),
         miniEl(F_ICON[l.f ?? 'core'] ?? 'note'),
       );
-      const t = say(l.text, true);
+      const sp2 = splitStars(l.text);
+      const t = say(sp2.text, true);
       t.classList.add('txt');
       row.appendChild(t);
-      if (l.cash) row.appendChild(div('chip kit-chip', miniEl('coin'), valueEl(l.cash)));
-      if (l.favor) row.appendChild(div('chip kit-chip', miniEl('heart'), valueEl(l.favor)));
+      if (sp2.stars != null) row.appendChild(starsEl(sp2.stars));
+      const vals = div('vals');
+      if (l.cash) vals.appendChild(div('', miniEl('coin'), valueEl(l.cash)));
+      if (l.favor) vals.appendChild(div('', miniEl('heart'), valueEl(l.favor)));
+      if (vals.childElementCount) row.appendChild(vals);
       rows.push(row);
     }
     if (!pick.length) {
@@ -869,6 +1109,24 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       root.appendChild(el);
       rings.set(key, { el, at, v, icon, drawn: '' });
     },
+    mark(key, at, icon = 'note', tone = 'plain') {
+      const m = marks.get(key);
+      if (!at) {
+        m?.el.remove();
+        marks.delete(key);
+        return;
+      }
+      if (m) {
+        m.at = at;
+        m.icon = icon;
+        m.tone = tone;
+        return;
+      }
+      const el = document.createElement('canvas');
+      el.className = 'kit-ring kit-px kit-mark';
+      root.appendChild(el);
+      marks.set(key, { el, at, icon, tone, drawn: '' });
+    },
     bar(b) {
       if (!b) {
         barEl?.remove();
@@ -901,7 +1159,14 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
           };
           const el = buildCard(c, finish);
           el.classList.add('rise');
-          veil.addEventListener('pointerup', () => finish(null));
+          // 要你选的卡（≥ 2 个按钮）点外面不关，抖一下；纯通知卡点外面就关
+          const choose = (c.buttons?.length ?? 0) >= 2;
+          veil.addEventListener('pointerup', () => {
+            if (!choose) return finish(null);
+            el.classList.remove('rise', 'shake');
+            void el.offsetWidth;
+            el.classList.add('shake');
+          });
           root.append(veil, el);
           if (c.sec) setTimeout(() => finish(null), c.sec * 1000);
         });
@@ -918,14 +1183,14 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
           el.remove();
           res(v);
         };
-        const { el, R } = buildWheel(opts, w, finish);
+        const { el, R, bind } = buildWheel(opts, w, finish);
         // 钉在人身上；整个转盘留在屏幕里
         const p = anchorPos(at) ?? { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
         const m = R + 32;
         const x = Math.max(m, Math.min(canvas.clientWidth - m, p.x));
         const y = Math.max(m + 40, Math.min(canvas.clientHeight - m - (w.multi ? 70 : 0), p.y));
         el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-        veil.addEventListener('pointerup', () => finish(null));
+        bind(veil);
         root.append(veil, el);
       });
     },
@@ -978,12 +1243,37 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
         // 先快后慢往上飘（按纹素跳），最后 30% 淡掉；起点在头顶进度环上面
         const rise = 40 * (1 - (1 - k) ** 2);
         const x = snap(p.x);
-        // 头顶有进度环就从环上面冒
-        let ringed = false;
-        for (const r of rings.values()) if (r.at === f.at) ringed = true;
-        const y = snap(p.y - (ringed ? 40 : 6) - f.lane * 22 - rise);
+        // 头顶有进度环 / 小圆牌就从它们上面冒
+        const y = snap(p.y - 6 - headStack(f.at) - f.lane * 22 - rise);
         f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
         f.el.style.opacity = String(k < 0.7 ? 1 : Math.round((1 - (k - 0.7) / 0.3) * 4) / 4);
+      }
+      const vw = canvas.clientWidth;
+      const vh = canvas.clientHeight;
+      for (const m of marks.values()) {
+        const p = anchorPos(m.at);
+        if (!p) {
+          m.el.hidden = true;
+          continue;
+        }
+        m.el.hidden = false;
+        let ringH = 0;
+        for (const r of rings.values()) if (r.at === m.at) ringH = 36;
+        // 画面外：贴着画面边（留出角上的界面）
+        const x = Math.max(22, Math.min(vw - 22, p.x));
+        const y = Math.max(64, Math.min(vh - 70, p.y - 2 - ringH));
+        const edge = x !== p.x || y !== p.y - 2 - ringH;
+        m.el.classList.toggle('edge', edge);
+        m.el.style.transform = `translate(${snap(x)}px, ${snap(y)}px) translate(-50%, -100%)`;
+        const key = `${m.icon}|${m.tone}`;
+        if (key !== m.drawn) {
+          const [fill, shade] = MARK_FILL[m.tone];
+          blit(m.el, markCanvas(miniSpriteOf(m.icon), fill, shade), S);
+          m.drawn = key;
+          m.el.classList.remove('full');
+          void m.el.offsetWidth;
+          m.el.classList.add('full');
+        }
       }
       for (const r of rings.values()) {
         const p = anchorPos(r.at);
@@ -1072,7 +1362,7 @@ interface GalleryParts {
     w: { multi?: boolean; title?: string },
     finish: (v: string[] | null) => void,
     pre?: string[],
-  ): { el: HTMLElement; R: number };
+  ): { el: HTMLElement; R: number; bind(pad: HTMLElement): void };
   buildStamp(icon: string, text: string): HTMLElement;
   buildSettle(sh: { title: string; rows: KitRow[]; total?: number }, close: () => void, animate?: boolean): HTMLElement;
   buildLog(lines: KitLogLine[], close: () => void): HTMLElement;
@@ -1135,6 +1425,32 @@ function showGallery(p: GalleryParts) {
     ),
     p.div('sw dark', ringCell(0, 'clock'), ringCell(0.5, 'drag'), ringCell(1, null)),
   );
+  const markCell = (icon: string, tone: Tone) => {
+    const c = document.createElement('canvas');
+    c.className = 'kit-px';
+    const fills: Record<Tone, [number, number]> = {
+      plain: [CREAM, ramp('signPaint', 1)],
+      gain: [GREEN, GREEN_DARK],
+      favor: [GREEN, GREEN_DARK],
+      coin: [COIN_KEYS.Y, COIN_KEYS.y],
+      loss: [ramp('pot', 0), ramp('pot', 1)],
+    };
+    blit(c, markCanvas(miniSpriteOf(icon), ...fills[tone]), 2);
+    return cell(c, `${icon} ${tone}`);
+  };
+  sec(
+    'mark',
+    '头顶小圆牌 mark',
+    p.div(
+      'sw light',
+      markCell('ticket', 'loss'),
+      markCell('coin', 'coin'),
+      markCell('heart', 'gain'),
+      markCell('zzz', 'plain'),
+    ),
+    p.div('sw dark', markCell('ticket', 'loss'), markCell('stall', 'coin'), markCell('grr', 'plain')),
+  );
+
   // 一班的条
   sec(
     'bar',
@@ -1200,6 +1516,32 @@ function showGallery(p: GalleryParts) {
       st(
         p.buildCard(
           {
+            icon: 'clock',
+            title: '叫 Rosa 出来陪你？',
+            buttons: [
+              { id: 'no', label: '算了', icon: 'cross' },
+              {
+                id: 'yes',
+                label: '叫她',
+                icon: 'heart',
+                primary: true,
+                gives: [
+                  { icon: 'heart', value: 2 },
+                  { icon: 'stall', value: -15 },
+                ],
+              },
+            ],
+          },
+          noop,
+          false,
+        ),
+      ),
+    ),
+    p.div(
+      'stage',
+      st(
+        p.buildCard(
+          {
             icon: 'string',
             title: 'Harper 的拍子',
             rows: [
@@ -1221,10 +1563,20 @@ function showGallery(p: GalleryParts) {
           {
             icon: 'ticket',
             title: '开单还是放过？',
-            rows: [{ icon: 'ticket', text: '没订场占着 3 号场', value: 40 }],
+            rows: [{ icon: 'net', text: '没订场占着 3 号场' }],
             buttons: [
-              { id: 'let', label: '放过', icon: 'cross' },
-              { id: 'fine', label: '开单', icon: 'ticket', primary: true },
+              { id: 'let', label: '放过', icon: 'cross', gives: [{ icon: 'heart', value: -2 }] },
+              { id: 'warn', label: '口头提醒', icon: 'talk', gives: [{ icon: 'heart', value: -1 }] },
+              {
+                id: 'fine',
+                label: '开单',
+                icon: 'ticket',
+                primary: true,
+                gives: [
+                  { icon: 'coin', value: 40 },
+                  { icon: 'heart', value: -3 },
+                ],
+              },
             ],
           },
           noop,
@@ -1243,10 +1595,11 @@ function showGallery(p: GalleryParts) {
   const wheelStage = (multi: boolean, opts: WheelOpt[], pre: string[], title: string) => {
     const s = p.div('wst');
     s.appendChild(person());
-    const { el } = p.buildWheel(opts, { multi, title }, noop, pre);
+    const { el, bind } = p.buildWheel(opts, { multi, title }, noop, pre);
     el.style.left = '50%';
     el.style.top = multi ? '42%' : '50%';
     s.appendChild(el);
+    bind(s);
     return s;
   };
   sec(
@@ -1312,6 +1665,7 @@ function showGallery(p: GalleryParts) {
         ),
       ),
     ),
+    p.div('stage', st(p.buildSettle({ title: '第 1 天 · 收盘', rows: [], total: 0 }, noop, false))),
   );
   // 日志
   sec(
@@ -1327,6 +1681,14 @@ function showGallery(p: GalleryParts) {
             { day: 3, minute: 8 * 60, f: 's5', text: '给 Dan 开了单：没订场占着 3 号场', cash: 40, favor: -3 },
             { day: 3, minute: 9 * 60 + 30, f: 's2', text: '拖场熟练到第 1 档：宽拖垫' },
             { day: 3, minute: 15 * 60 + 12, f: 's9', text: '塔可车的钱柜满了' },
+            {
+              day: 3,
+              minute: 16 * 60 + 40,
+              f: 's6',
+              text: '穿线机坏了，Mia 的拍子没穿完，她很不高兴，说下周再来看看，要是还不行就换一家',
+              cash: -12,
+              favor: -2,
+            },
           ],
           noop,
         ),

@@ -101,6 +101,7 @@ export interface PixelHud {
 
 /** 活的名字 → 图标（场景的互动点只给中文名字；挑不出来就是球拍） */
 export function actionIcon(label: string): IconId {
+  if (/收钱/.test(label)) return 'coin';
   if (/说话|聊|签到/.test(label)) return 'talk';
   if (/电梯|货梯/.test(label)) return 'lift';
   if (/钥匙|代客|接车|停车|交车/.test(label)) return 'key';
