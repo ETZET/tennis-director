@@ -92,6 +92,8 @@ export interface CastMount {
   mute(fn: () => boolean): () => void;
   /** 他的记忆（人物卡"最近"那几行，最新的在后）：{ day, minute, text, favor } */
   memories(id: string): readonly { day: number; minute: number; text: string; favor: number }[];
+  /** 关掉开着的人物卡和名册（游戏层的按钮按完以后用） */
+  close(): void;
   /**
    * 人物卡第一层给游戏层留的一行（在 6 个固定槽上面）：fn(personId) 返回 { icon, text, buttons? } 或 null（这个人没有）。
    * S7 他想做的事 + 陪他去 / 叫他过来、S5 前科都放这儿，不另弹卡。返回移除函数。按钮按了以后卡会重画。
@@ -650,6 +652,10 @@ export function mountCast(o: MountCastOpts): CastMount {
     },
     clock: () => ({ day: state.day, minute: state.minute }),
     memories: (id) => memOf(state, id, CAST.get(id)).memory,
+    close() {
+      if (card.isOpen()) card.close();
+      if (roster.isOpen()) roster.close();
+    },
     mute(fn) {
       mutes.add(fn);
       return () => mutes.delete(fn);
