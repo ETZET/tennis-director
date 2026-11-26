@@ -104,6 +104,7 @@ export interface PixelHud {
 export function actionIcon(label: string): IconId {
   const reg = registeredActionIcon(label);
   if (reg) return reg as IconId;
+  if (/收钱/.test(label)) return 'coin';
   if (/说话|聊|签到/.test(label)) return 'talk';
   if (/电梯|货梯/.test(label)) return 'lift';
   if (/钥匙|代客|接车|停车|交车/.test(label)) return 'key';
@@ -820,6 +821,6 @@ function showSheet() {
 }
 
 export { registerActionIcon } from './acticons';
-export { hasIcon, iconRows, iconSpriteOf, registerIcons } from './icons';
-export type { HudKit, KitButton, KitCard, KitRow, Tone, WheelOpt } from './kit';
+export { hasIcon, iconRows, iconSpriteOf, miniSpriteOf, registerIcons } from './icons';
+export type { HudKit, KitButton, KitCard, KitLogLine, KitRow, RingTint, Tone, WheelOpt } from './kit';
 export { mountKit } from './kit';
