@@ -36,16 +36,35 @@ const mesh = (name: string, geos: THREE.BufferGeometry[], m: THREE.Material) => 
 const planks = (key: string, ctx: PropCtx, extra: ToonOpts = {}) =>
   ctx.mat(key, { ...SIDE, elem: { kind: 'planks', space: 'local', p: [1, 0, 0, 0.18], seam: 1, hi: 0.5 }, ...extra });
 
+/** 这个东西和它所有的上级都显示着（夜里的灯光圈只给看得见的） */
+function shown(o: THREE.Object3D): boolean {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
+  return true;
+}
+
+/** 一箱柠檬（温德尔要的）：木箱 0.52 × 0.24 × 0.36，上面一层柠檬；两手端着（grip 同托盘） */
+export function lemonCrate(ctx: PropCtx): THREE.Object3D {
+  const g = new THREE.Group();
+  g.name = 's9-lemons';
+  g.add(mesh('crate', [B(0.52, 0.24, 0.36, 0, 0, 0)], planks('timber', ctx)));
+  const lem: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 2; j++) lem.push(B(0.13, 0.11, 0.12, -0.15 + i * 0.15, 0.22, -0.08 + j * 0.16));
+  g.add(mesh('lemons', lem, ctx.mat('flowerYellow', { ...SIDE, lightUp: 0.9, convex: 0.4 })));
+  g.userData.grip = { at: [-0.27, 0.14, 0], at2: [0.27, 0.14, 0], axis: [1, 0, 0], up: [0, 1, 0] };
+  ctx.mats.prepare(g);
+  return g;
+}
+
 // ── 钱柜 ───────────────────────────────────────────────────────────
 /**
- * 钱柜：一只开着盖的木箱（铁箍、黄铜锁），里面一袋袋的钱（意面热线的"最多 10 袋"）。
- * 0.78 × 0.44 × 0.5；盖子往后掀、立在箱后（顶上看得见里面的袋子）。满了的时候袋子堆出箱沿。
+ * 钱柜：一只开着盖的木箱（铁箍、黄铜锁），里面一袋袋的钱（意面热线的"最多 10 袋"）。画大 1.7 倍：箱子 1.3 米宽。
+ * 前 6 袋在箱里（顶上看得见袋口）；第 7 袋起堆出箱沿；满了（10 袋）箱盖往后顶开、箱前地上再滚出两袋 → 10 米外看得出"满了"。
  * userData：setBags(n) 0..10；top（袋子堆顶的高度，浮动数字从这里冒）。
  */
 export function cashbox(ctx: PropCtx): THREE.Object3D {
   const outer = new THREE.Group();
   outer.name = 's9-cashbox';
-  // 画大 1.3 倍（默认镜头下 0.78 米的箱子只有十几个纹素，钱袋读不出来）
   const g = new THREE.Group();
   g.scale.setScalar(CASHBOX_K);
   outer.add(g);
@@ -61,24 +80,26 @@ export function cashbox(ctx: PropCtx): THREE.Object3D {
     B(wall, H, D - 2 * wall, W / 2 - wall / 2, 0.04, 0), // 右
   ];
   g.add(mesh('box', body, planks('timber', ctx)));
-  // 四只矮脚 + 盖子（掀到后面立着）
   const feet = [-1, 1].flatMap((sx) =>
     [-1, 1].map((sz) => B(0.08, 0.04, 0.08, (sx * (W - 0.1)) / 2, 0, (sz * (D - 0.1)) / 2)),
   );
   g.add(mesh('feet', feet, ctx.mat('ironwork', { ...SIDE, edge: 0.3 })));
-  const lid = B(W + 0.04, 0.36, 0.05, 0, H + 0.02, -D / 2 - 0.03);
-  g.add(mesh('lid', [lid], planks('wood', ctx)));
-  // 铁箍：前面两条竖的 + 上沿一圈
+  // 盖子：铰链在箱后上沿；平时往后掀 20° 立着，满了顶开到 60°
+  const lid = new THREE.Group();
+  lid.position.set(0, H + 0.04, -D / 2);
+  const lidMesh = mesh('lid', [B(W + 0.04, 0.4, 0.05, 0, 0, -0.025)], planks('wood', ctx));
+  lid.add(lidMesh);
+  lid.add(mesh('lid-band', [B(W + 0.05, 0.05, 0.06, 0, 0.3, -0.025)], ctx.mat('ironwork', { ...SIDE, edge: 0.3 })));
+  g.add(lid);
   const iron = [
     B(0.05, H + 0.01, 0.012, -W / 2 + 0.16, 0.04, D / 2 + 0.006),
     B(0.05, H + 0.01, 0.012, W / 2 - 0.16, 0.04, D / 2 + 0.006),
     B(W + 0.012, 0.04, 0.012, 0, H, D / 2 + 0.006),
   ];
   g.add(mesh('bands', iron, ctx.mat('ironwork', { ...SIDE, lightUp: 0.4, edge: 0.3, convex: 0 })));
-  // 黄铜锁扣（前面正中）
   g.add(mesh('lock', [B(0.1, 0.1, 0.03, 0, H - 0.12, D / 2 + 0.015)], ctx.mat('flowerYellow', { ...SIDE, edge: 0.3 })));
 
-  // 钱袋：10 只，按顺序放（先底层 6、再上层 3、顶上 1）；每只 = 袋身 + 扎口 + 一点金色（袋上的钱币记号）
+  // 钱袋：袋身 + 扎口 + 袋上一枚金币记号。0–5 箱里，6–9 堆出箱沿，10–11 = 满了以后滚到箱前地上的两袋
   const SLOTS: [number, number, number][] = [
     [-0.22, 0.1, 0.09],
     [0, 0.1, 0.1],
@@ -86,10 +107,12 @@ export function cashbox(ctx: PropCtx): THREE.Object3D {
     [-0.21, 0.1, -0.1],
     [0.01, 0.1, -0.09],
     [0.22, 0.1, -0.1],
-    [-0.12, 0.3, 0.0],
-    [0.12, 0.3, 0.02],
-    [0.01, 0.3, -0.12],
-    [0.0, 0.48, -0.02],
+    [-0.14, 0.33, 0.04],
+    [0.13, 0.33, 0.03],
+    [0.0, 0.33, -0.12],
+    [0.0, 0.55, -0.02],
+    [-0.3, -0.04, 0.42],
+    [0.16, -0.04, 0.5],
   ];
   const sack: THREE.BufferGeometry[] = [];
   const tie: THREE.BufferGeometry[] = [];
@@ -99,7 +122,7 @@ export function cashbox(ctx: PropCtx): THREE.Object3D {
   for (const [x, y, z] of SLOTS) {
     sack.push(B(0.2, 0.18, 0.18, x, y, z), B(0.15, 0.04, 0.13, x, y + 0.18, z));
     tie.push(B(0.07, 0.06, 0.07, x, y + 0.22, z));
-    mark.push(B(0.06, 0.06, 0.01, x, y + 0.06, z + 0.095));
+    mark.push(B(0.08, 0.08, 0.01, x, y + 0.05, z + 0.095));
     off[0].push(cnt(sack));
     off[1].push(cnt(tie));
     off[2].push(cnt(mark));
@@ -111,72 +134,181 @@ export function cashbox(ctx: PropCtx): THREE.Object3D {
       ctx.mat('dryGrass', { lightUp: 0.6, bands: [-0.5, 0.3], noShadowReceive: true, convex: 0.4, edge: 0.4 }),
     ),
     mesh('ties', tie, ctx.mat('straw', { ...SIDE, edge: 0.3 })),
-    mesh('marks', mark, ctx.mat('flowerYellow', { ...SIDE, lightUp: 0.8, edge: 0.1, convex: 0 })),
+    mesh('marks', mark, ctx.mat('flowerYellow', { ...SIDE, lightUp: 0.9, edge: 0.1, convex: 0 })),
   ];
   g.add(...bags);
   const setBags = (n: number) => {
-    const k = Math.max(0, Math.min(SLOTS.length, Math.round(n)));
+    const k0 = Math.max(0, Math.min(10, Math.round(n)));
+    const k = k0 >= 10 ? SLOTS.length : k0;
     bags.forEach((m, i) => {
       m.geometry.setDrawRange(0, off[i][k]);
       m.visible = k > 0;
     });
-    outer.userData.bags = k;
+    lid.rotation.x = k0 >= 10 ? -1.05 : k0 >= 7 ? -0.55 : -0.3;
+    outer.userData.bags = k0;
   };
   outer.userData.setBags = setBags;
-  outer.userData.top = 0.75 * CASHBOX_K;
+  outer.userData.top = 0.8 * CASHBOX_K;
   setBags(0);
   ctx.mats.prepare(outer);
   return outer;
 }
-const CASHBOX_K = 1.3;
+const CASHBOX_K = 1.7;
 
 // ── 招牌 ───────────────────────────────────────────────────────────
 /**
- * 立在摊位前的招牌：两根木腿撑一块奶油底的板（1.3 × 0.8，离地 1.2–2.0），主色的粗边框 + 正中一颗主色的星（不写字）；
- * 板顶一面主色的三角小旗。奶油板在暗的车身、柏油前面最跳（主色的板贴着同色的车身就看不出来）。板稍往后仰 8°，45° 俯视下落在亮档。
+ * 招牌：一根 3.2 米的立柱（水泥墩）顶着一块奶油底的大板（1.7 × 1.05，离地 2.0–3.05），主色的粗边框 + 正中一颗主色的星（不写字），
+ * 板顶一盏小灯（夜里亮）。奶油板在暗的车身、柏油前面最跳。板稍往后仰 8°，45° 俯视下落在亮档。
  */
 export function sign(ctx: PropCtx, accent: string): THREE.Object3D {
   const g = new THREE.Group();
   g.name = 's9-sign';
   const wood = planks('timber', ctx, { elem: undefined });
-  g.add(mesh('legs', [B(0.1, 2.05, 0.1, -0.52, 0, 0), B(0.1, 2.05, 0.1, 0.52, 0, 0)], wood));
-  g.add(
-    mesh(
-      'feet',
-      [B(0.3, 0.08, 0.36, -0.52, 0, 0), B(0.3, 0.08, 0.36, 0.52, 0, 0)],
-      ctx.mat('concrete', { ...SIDE, edge: 0.4 }),
-    ),
-  );
+  g.add(mesh('post', [B(0.18, 3.1, 0.18, 0, 0, 0)], wood));
+  g.add(mesh('foot', [B(0.5, 0.14, 0.5, 0, 0, 0)], ctx.mat('concrete', { ...SIDE, edge: 0.4 })));
   const board = new THREE.Group();
-  board.position.set(0, 1.2, 0.07);
+  board.position.set(0, 2.0, 0.12);
   board.rotation.x = -0.14;
-  board.add(mesh('board', [B(1.3, 0.8, 0.06, 0, 0, 0)], ctx.mat('signPaint', { ...TOP, lightUp: 0.8, edge: 0.3 })));
+  board.add(mesh('board', [B(1.7, 1.05, 0.08, 0, 0, 0)], ctx.mat('signPaint', { ...TOP, lightUp: 0.8, edge: 0.3 })));
   const fr = [
-    B(1.3, 0.1, 0.03, 0, 0, 0.04),
-    B(1.3, 0.1, 0.03, 0, 0.7, 0.04),
-    B(0.1, 0.8, 0.03, -0.6, 0, 0.04),
-    B(0.1, 0.8, 0.03, 0.6, 0, 0.04),
+    B(1.7, 0.13, 0.03, 0, 0, 0.05),
+    B(1.7, 0.13, 0.03, 0, 0.92, 0.05),
+    B(0.13, 1.05, 0.03, -0.785, 0, 0.05),
+    B(0.13, 1.05, 0.03, 0.785, 0, 0.05),
   ];
-  // 星：五个尖的平面
   const star: THREE.Vector2[] = [];
   for (let i = 0; i < 10; i++) {
     const ang = Math.PI / 2 + (i / 10) * Math.PI * 2;
-    const r = i % 2 ? 0.1 : 0.24;
+    const r = i % 2 ? 0.13 : 0.32;
     star.push(new THREE.Vector2(Math.cos(ang) * r, Math.sin(ang) * r));
   }
-  const starGeo = flat(new THREE.ShapeGeometry(new THREE.Shape(star)).translate(0, 0.4, 0.05));
+  const starGeo = flat(new THREE.ShapeGeometry(new THREE.Shape(star)).translate(0, 0.52, 0.06));
   board.add(mesh('frame', [...fr, starGeo], ctx.mat(accent, { ...SIDE, lightUp: 0.8, edge: 0.2, convex: 0 })));
   g.add(board);
-  // 左腿顶上一面三角小旗
-  const flag = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-0.52, 2.45, 0),
-    new THREE.Vector3(-0.52, 2.05, 0),
-    new THREE.Vector3(-0.02, 2.25, 0),
-  ]);
-  flag.computeVertexNormals();
-  g.add(mesh('flag-pole', [B(0.05, 0.45, 0.05, -0.52, 2.05, 0)], wood));
-  g.add(mesh('flag', [flag], ctx.mat(accent, { ...SIDE, side: THREE.DoubleSide, lightUp: 1, bands: [-1, 0.2] })));
+  // 板顶一盏灯：白天奶油，夜里亮
+  const lampGeo = [B(0.22, 0.16, 0.22, 0, 3.12, 0.12)];
+  const day = mesh('lamp', lampGeo, ctx.mat('signPaint', { ...SIDE, edge: 0.3 }));
+  const lit = mesh(
+    'lamp-lit',
+    lampGeo.map((q) => q.clone()),
+    ctx.mat('flowerYellow', {
+      lightUp: 1,
+      bands: [-2, -2],
+      noShadowReceive: true,
+      convex: 0,
+      edge: 0.2,
+      emissive: 0x1c1404,
+    }),
+  );
+  lit.visible = false;
+  g.add(day, lit);
+  const wp = new THREE.Vector3();
+  g.userData.night = {
+    setOn(on: boolean) {
+      lit.visible = on;
+      day.visible = !on;
+    },
+    pool(): [number, number, number, number] {
+      if (!shown(g)) return [0, 0, 0, 0];
+      g.localToWorld(wp.set(0, 0, 0.6));
+      return [wp.x, wp.z, 2.0, wp.y + 3.3];
+    },
+  };
   ctx.mats.prepare(g);
+  return g;
+}
+
+/**
+ * 车前的长篷（"篷布加长、换主色"）：从车身伸出来，x0…x1 宽，里沿 (zIn, yIn) 到外沿 (zOut, yOut)，外沿两根杆落地；
+ * 主色 / 奶油相间的条，外沿一圈主色的扇形垂边。朝天 = 亮档（45° 俯视下整块读成主色），双面（投影）。
+ */
+export function awning(
+  ctx: PropCtx,
+  accent: string,
+  x0: number,
+  x1: number,
+  zIn: number,
+  yIn: number,
+  zOut: number,
+  yOut: number,
+): THREE.Object3D {
+  const g = new THREE.Group();
+  g.name = 's9-awning';
+  const n = Math.max(4, Math.round((x1 - x0) / 0.42));
+  const w = (x1 - x0) / n;
+  const strips: THREE.BufferGeometry[][] = [[], []];
+  const len = Math.hypot(zOut - zIn, yOut - yIn);
+  const tilt = Math.atan2(yIn - yOut, zOut - zIn);
+  for (let i = 0; i < n; i++) {
+    const q = flat(new THREE.BoxGeometry(w, 0.04, len));
+    q.rotateX(tilt).translate(x0 + w * (i + 0.5), (yIn + yOut) / 2, (zIn + zOut) / 2);
+    strips[i % 2].push(q);
+    // 垂边：每条一个往下的小三角（扇形边）
+    const v = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(x0 + w * i, yOut, zOut + 0.01),
+      new THREE.Vector3(x0 + w * (i + 0.5), yOut - 0.2, zOut + 0.01),
+      new THREE.Vector3(x0 + w * (i + 1), yOut, zOut + 0.01),
+    ]);
+    v.computeVertexNormals();
+    strips[0].push(v);
+  }
+  const DS = { ...TOP, side: THREE.DoubleSide, convex: 0.2 };
+  g.add(mesh('awning-a', strips[0], ctx.mat(accent, DS)), mesh('awning-b', strips[1], ctx.mat('clothWhite', DS)));
+  g.add(
+    mesh(
+      'poles',
+      [B(0.07, yOut, 0.07, x0 + 0.1, 0, zOut - 0.05), B(0.07, yOut, 0.07, x1 - 0.1, 0, zOut - 0.05)],
+      ctx.mat('metal', { ...SIDE, edge: 0.3 }),
+    ),
+  );
+  ctx.mats.prepare(g);
+  return g;
+}
+
+/** 挂在车身上的菜单板：奶油底 0.95 × 0.75，主色的三行（图标式的色块，不写字）、木框 */
+export function menuBoard(ctx: PropCtx, accent: string): THREE.Object3D {
+  const g = new THREE.Group();
+  g.name = 's9-menu';
+  g.add(mesh('board', [B(0.95, 0.75, 0.04, 0, 0, 0)], ctx.mat('signPaint', { ...SIDE, lightUp: 0.85, edge: 0.3 })));
+  g.add(
+    mesh(
+      'frame',
+      [B(1.03, 0.06, 0.05, 0, -0.03, 0.01), B(1.03, 0.06, 0.05, 0, 0.72, 0.01)],
+      ctx.mat('timber', { ...SIDE, edge: 0.3 }),
+    ),
+  );
+  const rows: THREE.BufferGeometry[] = [];
+  for (let r = 0; r < 3; r++) {
+    rows.push(B(0.16, 0.12, 0.02, -0.3, 0.12 + r * 0.2, 0.025), B(0.42, 0.06, 0.02, 0.1, 0.15 + r * 0.2, 0.025));
+  }
+  g.add(mesh('rows', rows, ctx.mat(accent, { ...SIDE, lightUp: 0.8, edge: 0.1, convex: 0 })));
+  ctx.mats.prepare(g);
+  return g;
+}
+
+/** 弹出来时的一团尘土：几块沙色方块往外飞、缩小（只是画面）。userData.update(k 0..1) */
+export function dust(ctx: PropCtx, r: number): THREE.Object3D {
+  const g = new THREE.Group();
+  g.name = 's9-dust';
+  const m = ctx.mat('sandHigh', { ...SIDE, lightUp: 1, bands: [-2, -2], edge: 0.2, convex: 0 });
+  const rnd = ctx.rng('s9-dust');
+  const bits: { o: THREE.Mesh; dx: number; dz: number; s: number }[] = [];
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + rnd() * 0.5;
+    const s = 0.22 + rnd() * 0.2;
+    const o = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), m);
+    o.castShadow = false;
+    g.add(o);
+    bits.push({ o, dx: Math.cos(a), dz: Math.sin(a), s: 0.7 + rnd() * 0.6 });
+  }
+  g.userData.update = (k: number) => {
+    for (const b of bits) {
+      const d = r * (0.4 + 0.8 * k) * b.s;
+      b.o.position.set(b.dx * d, 0.15 + 0.5 * Math.sin(Math.PI * Math.min(1, k * 1.3)) * b.s, b.dz * d);
+      b.o.scale.setScalar(Math.max(0.01, 1 - k));
+    }
+  };
+  g.userData.update(0);
   return g;
 }
 
@@ -293,7 +425,7 @@ export function lights(ctx: PropCtx, a: THREE.Vector3, b: THREE.Vector3, sag = 0
       day.visible = !on;
     },
     pool(): [number, number, number, number] {
-      if (!g.visible || !g.parent) return [0, 0, 0, 0];
+      if (!shown(g)) return [0, 0, 0, 0];
       g.localToWorld(wp.copy(mid));
       return [wp.x, wp.z, Math.max(2.2, len * 0.5), wp.y + 0.2];
     },

@@ -1,29 +1,29 @@
 // S9 合伙摊位（意面热线 + 岛上营地）：给摊主入股，每次升级摊位看得出变化；每天的分成进摊位钱柜，钱柜几天就满要走过去收；
 // 摊主是有好感的人，被叫走（S7）摊位关门。子代理 STALLS 负责。说明：docs/lab/2026-11-26-stier/stalls.md。
-// 契约：查询 's9.open' (stallId) => boolean；事件 s9/invest { stall, tier }、s9/collect { stall, coins }、s9/full { stall }
+// 契约：查询 's9.open' (stallId) => boolean；事件 s9/invest { stall, tier }、s9/collect { stall, coins }、s9/full { stall }、s9/gift { stall }
 //
 // 怎么算（纯：演出只调下面的命令、只读状态）：
-//   - 三个摊：咖啡车（斯凯）、汉堡拖车（达斯蒂）、广场饮料车（温德尔）。摊主在岗的钟点 = 演员表里他的 week.hours（没给 = 7–22 点）。
-//   - 第一次入股有条件（意面老板要你穿得像投资人）：斯凯只在 10 点前人少时谈；达斯蒂要好感 ≥ 6；温德尔要你两天都来过他车前。
+//   - 两个摊：餐车院子西南的汉堡拖车（达斯蒂）、喷泉广场的饮料车（温德尔）。摊主在岗的钟点 = 演员表里他的 week.hours（没给 = 7–22 点）。
+//   - 第一次入股要先准备（意面老板要你穿得像投资人）：达斯蒂要好感 ≥ 6（请他吃、和他聊）；温德尔要你从餐车院子的补货堆搬一箱柠檬给他。
 //   - 档位 1（入股）… 6，每档每天的分成 SHARE[档]；钱柜装 BOX_DAYS 天的分成，满了就不再进（准则 5：不收就没有，不倒扣）。
 //   - 分成在摊位开着的分钟里一点点进钱柜（摊主被叫走 / 不在岗 = 关门 = 不进）。乘子：今天的客流（种子随机 0.9–1.1）、
 //     摊主好感（≥ 7 ×1.15，< 4 ×0.8）、分给你的成数（让过几成）、你今天来过（×1.25，营地鸭子"你当天去过才带客"）。
 //   - 钱只在你走到钱柜前收的时候进俱乐部的账（g.earn），收盘卡上那一行就是今天收的；没收的、满了漏掉的，收盘卡写一行说明（0 元）。
 //   - 升级一天最多一次，而且上次升级以后要先收过一次钱（先看看账再谈下一步）。
-//   - 好感：入股 +1、升级 +0.5；钱柜满了一整天以上才去收 −0.5；好感 < 4 时摊主嫌分成少（一天一次）：让一成 +1.5 / 不让 −0.5。
+//   - 好感：入股 +1、升级 +0.5；钱柜满了一整天以上才去收 −0.5。
+//   - 摊主来要成数（一天最多一次）：升到第 3 档以后的第二天（生意做大了）、钱柜满过 2 次以上而且好感 ≤ 5（隔 3 天）、好感 < 4。
+//     让一成：好感 +1.5、以后你拿的少 10%；不让：好感 −0.5。
 //     好感存在演员表里（clubwalk/cast），这里只返回要改多少，演出调 cast.nudge；读好感走查询 's9.favor'（演出 provide）。
 import { NAMED_BY_ID } from '../cast/named';
 import type { FeatureDef, Game } from './core';
-import type { Clock } from './types';
 
-export type StallId = 'coffee' | 'burger' | 'drinks';
-export const STALLS: readonly StallId[] = ['coffee', 'burger', 'drinks'];
+export type StallId = 'burger' | 'drinks';
+export const STALLS: readonly StallId[] = ['burger', 'drinks'];
 
 /** 第一次入股的条件 */
 export type Need =
-  | { kind: 'early'; before: number } // 只在 before 分钟以前谈
   | { kind: 'favor'; min: number } // 好感够
-  | { kind: 'days'; n: number }; // 来过他摊前 n 天
+  | { kind: 'gift'; item: 'lemons' }; // 先送一样东西来
 
 export interface StallDef {
   id: StallId;
@@ -34,19 +34,11 @@ export interface StallDef {
   /** 在哪个场景（clubwalk 的区域 id） */
   scene: 'clubfood' | 'clubplaza';
   need: Need;
-  /** 天生的客流（同档位下分成的倍数）：咖啡车只开半天但豆子贵，饮料车便宜量大 */
+  /** 天生的客流（同档位下分成的倍数）：汉堡贵，饮料便宜 */
   base: number;
 }
 
 export const STALL_DEFS: Record<StallId, StallDef> = {
-  coffee: {
-    id: 'coffee',
-    name: '咖啡车',
-    who: 'skye',
-    scene: 'clubfood',
-    need: { kind: 'early', before: 10 * 60 },
-    base: 1,
-  },
   burger: {
     id: 'burger',
     name: '汉堡拖车',
@@ -60,7 +52,7 @@ export const STALL_DEFS: Record<StallId, StallDef> = {
     name: '饮料车',
     who: 'wendell',
     scene: 'clubplaza',
-    need: { kind: 'days', n: 2 },
+    need: { kind: 'gift', item: 'lemons' },
     base: 0.85,
   },
 };
@@ -70,19 +62,18 @@ export const COST = [0, 500, 300, 450, 600, 800, 1000] as const;
 /** 第 i 档每天的分成（档位 1 = 入股以后） */
 export const SHARE = [0, 120, 160, 210, 260, 320, 390] as const;
 export const MAX_TIER = 6;
-/** 每一档加的东西（演出按它摆物件；卡上的图标） */
-export const THING = ['', 'box', 'sign', 'lights', 'cooler', 'table', 'window'] as const;
-export type Thing = (typeof THING)[number];
 /** 钱柜装几天的分成 */
 export const BOX_DAYS = 3;
 /** 钱柜画几袋（大脚怪的意面热线：最多 10 袋） */
 export const BAGS = 10;
 /** 你今天来过：分成 ×1.25 */
 export const VISIT_BONUS = 1.25;
-/** 好感低于这个摊主就嫌分成少 */
+/** 好感低于这个摊主就来要成数 */
 export const GRUMBLE_BELOW = 4;
 /** 让一成：分给你的成数最低到 */
 export const CUT_MIN = 0.6;
+/** 升到这一档以后（第二天）摊主来要成数 */
+export const ASK_TIER = 3;
 
 export interface StallSt {
   tier: number;
@@ -96,14 +87,20 @@ export interface StallSt {
   collectedSince: boolean;
   /** 来过摊前的日子（最近 7 个，去重） */
   visits: number[];
+  /** 入股前要送的东西送到了 */
+  gifted: boolean;
   /** 钱柜满的那天（null = 没满） */
   fullDay: number | null;
+  /** 一共满过几次 */
+  fulls: number;
   /** 今天满了以后漏掉的 */
   lost: number;
   /** 今天收了多少 */
   got: number;
-  /** 上次嫌分成少是哪天 */
+  /** 上次来要成数是哪天（0 = 没有） */
   grumbleDay: number;
+  /** 升到 ASK_TIER 以后那一次已经要过了 */
+  askedBig: boolean;
   /** 今天的客流 0.9..1.1 */
   mood: number;
   /** 一共收了几次、多少钱 */
@@ -112,7 +109,7 @@ export interface StallSt {
 }
 
 export interface S9State {
-  v: 1;
+  v: 2;
   stalls: Record<StallId, StallSt>;
 }
 
@@ -123,10 +120,13 @@ const freshStall = (): StallSt => ({
   stepDay: 0,
   collectedSince: false,
   visits: [],
+  gifted: false,
   fullDay: null,
+  fulls: 0,
   lost: 0,
   got: 0,
   grumbleDay: 0,
+  askedBig: false,
   mood: 1,
   collects: 0,
   total: 0,
@@ -174,6 +174,22 @@ export const dailyOf = (id: StallId, tier: number) => Math.round(SHARE[Math.max(
 /** 好感 → 分成乘子 */
 export const favorMul = (f: number) => (f >= 7 ? 1.15 : f < GRUMBLE_BELOW ? 0.8 : 1);
 
+/** 现在的乘子（卡上、收钱的浮字照它写；客流不算：那是每天随机的） */
+export function mults(g: Game, id: StallId): { visit: number; favor: number; cut: number } {
+  const s = st(g).stalls[id];
+  return {
+    visit: s.visits.includes(g.s.clock.day) ? VISIT_BONUS : 1,
+    favor: favorMul(favorOf(g, id)),
+    cut: s.cut,
+  };
+}
+
+/** 照现在的乘子，第 tier 档一天大约分多少（卡上的数就是这个） */
+export function estDaily(g: Game, id: StallId, tier: number): number {
+  const m = mults(g, id);
+  return Math.round(dailyOf(id, tier) * m.visit * m.favor * m.cut);
+}
+
 export interface StallView {
   id: StallId;
   tier: number;
@@ -187,6 +203,7 @@ export interface StallView {
   full: boolean;
   /** 今天来过 */
   visited: boolean;
+  gifted: boolean;
 }
 
 export function view(g: Game, id: StallId): StallView {
@@ -203,6 +220,7 @@ export function view(g: Game, id: StallId): StallView {
     bags: s.box >= cap && cap > 0 ? BAGS : Math.min(BAGS - 1, Math.round(fill * BAGS)),
     full: cap > 0 && s.box >= cap,
     visited: s.visits.includes(g.s.clock.day),
+    gifted: s.gifted,
   };
 }
 
@@ -211,28 +229,54 @@ export function view(g: Game, id: StallId): StallView {
 export type Offer =
   | { kind: 'closed' }
   | { kind: 'need'; need: Need; have: number; want: number }
-  | { kind: 'invest'; cost: number; daily: number; cap: number; afford: boolean }
-  | { kind: 'upgrade'; tier: number; thing: Thing; cost: number; from: number; to: number; afford: boolean }
+  | { kind: 'invest'; cost: number; daily: number; est: number; cap: number; afford: boolean }
+  | {
+      kind: 'upgrade';
+      tier: number;
+      cost: number;
+      from: number;
+      to: number;
+      /** 照现在的乘子：这一档、下一档大约每天多少 */
+      estFrom: number;
+      est: number;
+      afford: boolean;
+    }
   | { kind: 'wait'; why: 'today' | 'collect' }
   | { kind: 'max' }
-  | { kind: 'grumble'; cut: number; next: number };
+  | { kind: 'grumble'; cut: number; next: number; why: 'big' | 'full' | 'favor' };
 
-/** 走到摊位找摊主谈：这一步是什么（演出据此画卡；不改状态） */
+/** 摊主这会儿要不要来要成数（为什么） */
+function grumbleWhy(g: Game, id: StallId): 'big' | 'full' | 'favor' | null {
+  const s = st(g).stalls[id];
+  const day = g.s.clock.day;
+  if (s.tier < 1 || s.grumbleDay === day || s.cut <= CUT_MIN + 1e-9) return null;
+  const fav = favorOf(g, id);
+  if (s.tier >= ASK_TIER && !s.askedBig && s.stepDay < day) return 'big';
+  if (s.fulls >= 2 && fav <= 5 && day - s.grumbleDay >= 3) return 'full';
+  if (fav < GRUMBLE_BELOW) return 'favor';
+  return null;
+}
+
+/** 走到摊位找摊主谈：这一步是什么（演出据此画卡、冒泡；不改状态） */
 export function offer(g: Game, id: StallId): Offer {
   if (!isOpen(g, id)) return { kind: 'closed' };
   const s = st(g).stalls[id];
   const day = g.s.clock.day;
-  const fav = favorOf(g, id);
-  if (s.tier >= 1 && fav < GRUMBLE_BELOW && s.grumbleDay !== day && s.cut > CUT_MIN + 1e-9)
-    return { kind: 'grumble', cut: s.cut, next: Math.max(CUT_MIN, round2(s.cut - 0.1)) };
+  const why = grumbleWhy(g, id);
+  if (why) return { kind: 'grumble', cut: s.cut, next: Math.max(CUT_MIN, round2(s.cut - 0.1)), why };
   if (s.tier === 0) {
     const n = STALL_DEFS[id].need;
-    const have =
-      n.kind === 'early' ? g.s.clock.minute : n.kind === 'favor' ? fav : s.visits.filter((d) => d <= day).length;
-    const want = n.kind === 'early' ? n.before : n.kind === 'favor' ? n.min : n.n;
-    const ok = n.kind === 'early' ? have < want : have >= want;
-    if (!ok) return { kind: 'need', need: n, have, want };
-    return { kind: 'invest', cost: COST[1], daily: dailyOf(id, 1), cap: capOf(id, 1), afford: g.s.cash >= COST[1] };
+    const have = n.kind === 'favor' ? favorOf(g, id) : s.gifted ? 1 : 0;
+    const want = n.kind === 'favor' ? n.min : 1;
+    if (have < want) return { kind: 'need', need: n, have, want };
+    return {
+      kind: 'invest',
+      cost: COST[1],
+      daily: dailyOf(id, 1),
+      est: estDaily(g, id, 1),
+      cap: capOf(id, 1),
+      afford: g.s.cash >= COST[1],
+    };
   }
   if (s.tier >= MAX_TIER) return { kind: 'max' };
   if (s.stepDay >= day) return { kind: 'wait', why: 'today' };
@@ -241,10 +285,11 @@ export function offer(g: Game, id: StallId): Offer {
   return {
     kind: 'upgrade',
     tier: t,
-    thing: THING[t],
     cost: COST[t],
     from: dailyOf(id, s.tier),
     to: dailyOf(id, t),
+    estFrom: estDaily(g, id, s.tier),
+    est: estDaily(g, id, t),
     afford: g.s.cash >= COST[t],
   };
 }
@@ -260,6 +305,23 @@ export interface Res {
   memo?: string;
 }
 
+/** 入股前送东西（温德尔的一箱柠檬） */
+export function gift(g: Game, id: StallId): Res {
+  const s = st(g).stalls[id];
+  const n = STALL_DEFS[id].need;
+  if (n.kind !== 'gift' || s.gifted || s.tier > 0) return { ok: false, favor: 0 };
+  s.gifted = true;
+  g.log({
+    f: 's9',
+    key: 'gift',
+    text: `总监搬了一箱柠檬给${personName(id)}，他愿意谈入股了`,
+    who: STALL_DEFS[id].who,
+    favor: 0.5,
+  });
+  g.emit({ f: 's9', type: 'gift', data: { stall: id } });
+  return { ok: true, favor: 0.5, memo: '总监给我搬来一箱柠檬' };
+}
+
 /** 入股 / 升级一档（offer 是 invest / upgrade 且钱够） */
 export function step(g: Game, id: StallId): Res {
   const o = offer(g, id);
@@ -272,7 +334,7 @@ export function step(g: Game, id: StallId): Res {
   s.tier = t;
   s.stepDay = g.s.clock.day;
   s.collectedSince = false;
-  // 满了的钱柜换大了：重新算满没满
+  // 钱柜换大了：重新算满没满
   if (s.box < capOf(id, t)) s.fullDay = null;
   const favor = t === 1 ? 1 : 0.5;
   g.log({
@@ -291,10 +353,10 @@ export function step(g: Game, id: StallId): Res {
 }
 
 /** 收钱柜（要走到跟前）；返回收了多少 */
-export function collect(g: Game, id: StallId): Res & { coins: number } {
+export function collect(g: Game, id: StallId): Res & { coins: number; neglect: boolean } {
   const s = st(g).stalls[id];
   const coins = Math.floor(s.box);
-  if (s.tier < 1 || coins < 1) return { ok: false, favor: 0, coins: 0 };
+  if (s.tier < 1 || coins < 1) return { ok: false, favor: 0, coins: 0, neglect: false };
   const d = STALL_DEFS[id];
   const day = g.s.clock.day;
   // 满了一整天以上才来收：摊主觉得你不上心
@@ -318,15 +380,16 @@ export function collect(g: Game, id: StallId): Res & { coins: number } {
     favor: favor || undefined,
   });
   g.emit({ f: 's9', type: 'collect', data: { stall: id, coins } });
-  return { ok: true, favor, coins, memo: neglect ? '钱柜满了好几天才来收' : undefined };
+  return { ok: true, favor, coins, neglect, memo: neglect ? '钱柜满了好几天才来收' : undefined };
 }
 
-/** 摊主嫌分成少：give = 让一成 */
+/** 摊主来要成数：give = 让一成 */
 export function answerGrumble(g: Game, id: StallId, give: boolean): Res {
   const o = offer(g, id);
   if (o.kind !== 'grumble') return { ok: false, favor: 0 };
   const s = st(g).stalls[id];
   s.grumbleDay = g.s.clock.day;
+  if (o.why === 'big') s.askedBig = true;
   const d = STALL_DEFS[id];
   const who = personName(id);
   if (give) {
@@ -334,13 +397,13 @@ export function answerGrumble(g: Game, id: StallId, give: boolean): Res {
     g.log({
       f: 's9',
       key: 'grumble.give',
-      text: `${who}嫌分成少，总监让了一成（以后拿 ${Math.round(s.cut * 100)}%）`,
+      text: `${who}来要成数，总监让了一成（以后拿 ${Math.round(s.cut * 100)}%）`,
       who: d.who,
       favor: 1.5,
     });
     return { ok: true, favor: 1.5, memo: '总监让了一成分成' };
   }
-  g.log({ f: 's9', key: 'grumble.keep', text: `${who}嫌分成少，总监没让`, who: d.who, favor: -0.5 });
+  g.log({ f: 's9', key: 'grumble.keep', text: `${who}来要成数，总监没让`, who: d.who, favor: -0.5 });
   return { ok: true, favor: -0.5, memo: '要多分一点，总监没答应' };
 }
 
@@ -363,9 +426,8 @@ function accrue(g: Game, id: StallId, from: number, to: number) {
   const hi = Math.min(to, b);
   if (hi <= lo || away(g, id)) return;
   const cap = capOf(id, s.tier);
-  const visited = s.visits.includes(g.s.clock.day);
-  const perMin =
-    (dailyOf(id, s.tier) * s.mood * favorMul(favorOf(g, id)) * s.cut * (visited ? VISIT_BONUS : 1)) / (b - a);
+  const m = mults(g, id);
+  const perMin = (dailyOf(id, s.tier) * s.mood * m.favor * m.cut * m.visit) / (b - a);
   const add = perMin * (hi - lo);
   const room = cap - s.box;
   if (add <= room) {
@@ -376,6 +438,7 @@ function accrue(g: Game, id: StallId, from: number, to: number) {
   s.lost += add - Math.max(0, room);
   if (s.fullDay == null) {
     s.fullDay = g.s.clock.day;
+    s.fulls += 1;
     g.log({
       f: 's9',
       key: 'full',
@@ -390,15 +453,24 @@ export function provideS9(g: Game): void {
   g.provide('s9.open', (id: string) => (id in STALL_DEFS ? isOpen(g, id as StallId) : false));
 }
 
+/** 旧存档（第 1 版：三个摊）补成现在的形状 */
+function migrate(s: S9State): void {
+  const any = s as unknown as { v: number; stalls: Record<string, Partial<StallSt>> };
+  for (const id of STALLS) any.stalls[id] = { ...freshStall(), ...(any.stalls[id] ?? {}) };
+  delete any.stalls.coffee;
+  any.v = 2;
+}
+
 export const S9: FeatureDef<S9State> = {
   id: 's9',
   init(g) {
     provideS9(g);
-    return { v: 1, stalls: { coffee: freshStall(), burger: freshStall(), drinks: freshStall() } };
+    return { v: 2, stalls: { burger: freshStall(), drinks: freshStall() } };
   },
   tick(g, s, minutes) {
     if (!g.query('s9.open', undefined)) provideS9(g);
-    const now = (g.s.clock as Clock).minute;
+    if (s.v !== 2) migrate(s);
+    const now = g.s.clock.minute;
     for (const id of STALLS) if (s.stalls[id]) accrue(g, id, now - minutes, now);
   },
   close(g, s) {
@@ -406,11 +478,12 @@ export const S9: FeatureDef<S9State> = {
       const x = s.stalls[id];
       if (!x || x.tier < 1) continue;
       const name = STALL_DEFS[id].name;
-      if (x.lost >= 1) g.earn('s9', `lost.${id}`, `${name}钱柜满了，漏掉 ${Math.round(x.lost)}`, 0);
-      else if (x.box >= 1) g.earn('s9', `box.${id}`, `${name}钱柜里还有 ${Math.floor(x.box)} 没收`, 0);
+      if (x.lost >= 1) g.earn('s9', `lost.${id}`, `${name}钱柜满了：${Math.round(x.lost)} 没进账`, 0);
+      else if (x.box >= 1) g.earn('s9', `box.${id}`, `${name}钱柜里 ${Math.floor(x.box)} 还没收`, 0);
     }
   },
   dawn(g, s) {
+    if (s.v !== 2) migrate(s);
     const r = g.rng('s9.mood');
     for (const id of STALLS) {
       const x = s.stalls[id];

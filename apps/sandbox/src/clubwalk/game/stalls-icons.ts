@@ -135,6 +135,30 @@ export const STALL_ICONS = {
     '..xxXXXXXXxx..',
     '....xxxxxx....',
   ),
+  /** 一箱柠檬 */
+  's9-lemon': S(
+    '..YY..YY..YY..',
+    '.YYyoYYyoYYyo.',
+    '.YyyoYyyoYyyo.',
+    'TTTTTTTTTTTTTT',
+    'TttttttttttttT',
+    'TTTTTTTTTTTTTT',
+    'TttttttttttttT',
+    'TTTTTTTTTTTTTT',
+    'uuuuuuuuuuuuuu',
+  ),
+  /** 请吃一份：汉堡 */
+  's9-treat': S(
+    '....TTTTTT....',
+    '..TTTTTTTTTT..',
+    '.TTTWTTTTWTTt.',
+    'TTTTTTTTTTTTTt',
+    'PpPpPpPpPpPpPp',
+    'uuuuuuuuuuuuuu',
+    'YYYYYYYYYYYYYY',
+    'TTTTTTTTTTTTTt',
+    '.tttttttttttt.',
+  ),
   /** 太阳升起（早上来谈） */
   's9-early': S(
     '......Y.......',

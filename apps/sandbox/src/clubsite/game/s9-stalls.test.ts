@@ -7,6 +7,8 @@ import {
   capOf,
   collect,
   dailyOf,
+  estDaily,
+  gift,
   hoursOf,
   isOpen,
   offer,
@@ -23,7 +25,7 @@ function fresh(favor: Record<string, number> = {}): Game {
   return g;
 }
 const S = (g: Game) => g.st<S9State>('s9');
-/** 跳到第 d 天的 h 点（一分钟一分钟喂，像演出那样） */
+/** 跳到第 d 天的 h 点（五分钟五分钟喂，像演出那样） */
 function goto(g: Game, d: number, h: number) {
   while (g.s.clock.day < d || g.s.clock.minute < h * 60) {
     const c = g.s.clock;
@@ -31,153 +33,158 @@ function goto(g: Game, d: number, h: number) {
     else g.setClock(c.day, Math.min(c.minute + 5, c.day < d ? 24 * 60 - 1 : h * 60));
   }
 }
+/** 入股温德尔的饮料车（先送柠檬） */
+function investDrinks(g: Game) {
+  gift(g, 'drinks');
+  return step(g, 'drinks');
+}
 
 describe('S9 合伙摊位', () => {
-  it('第一次入股有条件：斯凯 10 点前、达斯蒂好感 ≥ 6、温德尔来过两天', () => {
+  it('第一次入股要先准备：达斯蒂好感 ≥ 6、温德尔要一箱柠檬', () => {
     const g = fresh({ dusty: 4 });
-    goto(g, 1, 7);
-    expect(offer(g, 'coffee').kind).toBe('invest');
-    goto(g, 1, 10.5);
-    expect(offer(g, 'coffee')).toMatchObject({ kind: 'need', want: 600 });
     goto(g, 1, 12);
     expect(offer(g, 'burger')).toMatchObject({ kind: 'need', have: 4, want: 6 });
     g.provide('s9.favor', () => 6.5);
     expect(offer(g, 'burger').kind).toBe('invest');
-    expect(offer(g, 'drinks')).toMatchObject({ kind: 'need', have: 0, want: 2 });
-    visit(g, 'drinks');
-    expect(offer(g, 'drinks')).toMatchObject({ kind: 'need', have: 1 });
-    goto(g, 2, 9);
-    visit(g, 'drinks');
+    expect(offer(g, 'drinks')).toMatchObject({ kind: 'need', need: { kind: 'gift' }, have: 0 });
+    expect(gift(g, 'drinks')).toMatchObject({ ok: true, favor: 0.5 });
+    expect(gift(g, 'drinks').ok).toBe(false);
     expect(offer(g, 'drinks').kind).toBe('invest');
   });
 
   it('入股扣钱、记账、发事件；摊位只在摊主在岗时开', () => {
     const g = fresh();
-    goto(g, 1, 7);
+    goto(g, 1, 12);
     const evs: unknown[] = [];
     g.on('s9/invest', (e) => evs.push(e.data));
     const cash = g.s.cash;
-    const r = step(g, 'coffee');
-    expect(r).toMatchObject({ ok: true, favor: 1 });
+    expect(investDrinks(g)).toMatchObject({ ok: true, favor: 1 });
     expect(g.s.cash).toBe(cash - COST[1]);
-    expect(evs).toEqual([{ stall: 'coffee', tier: 1 }]);
+    expect(evs).toEqual([{ stall: 'drinks', tier: 1 }]);
     expect(g.s.today.at(-1)?.amount).toBe(-COST[1]);
-    expect(hoursOf('coffee')).toEqual([360, 840]);
-    expect(isOpen(g, 'coffee')).toBe(true);
-    goto(g, 1, 15);
-    expect(isOpen(g, 'coffee')).toBe(false);
-    expect(offer(g, 'coffee').kind).toBe('closed');
+    expect(hoursOf('burger')).toEqual([660, 1260]);
+    goto(g, 2, 9);
+    expect(isOpen(g, 'burger')).toBe(false);
+    expect(offer(g, 'burger').kind).toBe('closed');
   });
 
   it('分成进钱柜、几天就满、满了不再进；收钱才进俱乐部的账', () => {
     const g = fresh();
-    goto(g, 1, 6.1);
-    step(g, 'coffee');
-    goto(g, 1, 14);
-    const day1 = S(g).stalls.coffee.box;
-    // 一天的分成 ≈ dailyOf（客流 0.9–1.1）
-    expect(day1).toBeGreaterThan(dailyOf('coffee', 1) * 0.85);
-    expect(day1).toBeLessThan(dailyOf('coffee', 1) * 1.15);
+    goto(g, 1, 7);
+    investDrinks(g);
+    goto(g, 1, 22);
+    const day1 = S(g).stalls.drinks.box;
+    // 一天的分成 ≈ dailyOf（7 点开门，从 7 点起算整天；客流 0.9–1.1）
+    expect(day1).toBeGreaterThan(dailyOf('drinks', 1) * 0.85);
+    expect(day1).toBeLessThan(dailyOf('drinks', 1) * 1.15);
     const cash = g.s.cash;
     let full = 0;
     g.on('s9/full', () => full++);
     goto(g, 4, 14);
     expect(g.s.cash).toBe(cash); // 没收就不进账
-    const v = view(g, 'coffee');
+    const v = view(g, 'drinks');
     expect(v.full).toBe(true);
-    expect(v.box).toBe(capOf('coffee', 1));
+    expect(v.box).toBe(capOf('drinks', 1));
     expect(v.bags).toBe(BAGS);
     expect(full).toBe(1);
-    expect(S(g).stalls.coffee.lost).toBeGreaterThan(0);
-    // 收盘卡上有一行说明漏掉了
+    expect(S(g).stalls.drinks.lost).toBeGreaterThan(0);
     goto(g, 4, 22.5);
-    expect(g.s.lastClose?.lines.some((l) => l.key === 'lost.coffee')).toBe(true);
+    expect(g.s.lastClose?.lines.some((l) => l.key === 'lost.drinks')).toBe(true);
     goto(g, 5, 8);
     let got = 0;
     g.on('s9/collect', (e) => {
       got = e.data?.coins as number;
     });
-    const r = collect(g, 'coffee');
-    expect(r.coins).toBe(capOf('coffee', 1));
+    const r = collect(g, 'drinks');
+    expect(r.coins).toBe(capOf('drinks', 1));
     expect(got).toBe(r.coins);
-    expect(r.favor).toBe(-0.5); // 满了一天多才来收
+    expect(r).toMatchObject({ favor: -0.5, neglect: true }); // 满了一天多才来收
     expect(g.s.cash).toBe(cash + r.coins);
-    expect(view(g, 'coffee').box).toBe(0);
+    expect(view(g, 'drinks').box).toBe(0);
   });
 
   it('被叫走（S7）的时候关门、不进钱', () => {
     const g = fresh();
-    goto(g, 1, 7);
-    step(g, 'coffee');
+    goto(g, 1, 8);
+    investDrinks(g);
     let awayNow = true;
-    g.provide('s7.away', (who: string) => awayNow && who === 'skye');
-    expect(isOpen(g, 'coffee')).toBe(false);
-    expect(g.query<(id: string) => boolean>('s9.open')('coffee')).toBe(false);
-    const before = S(g).stalls.coffee.box;
-    goto(g, 1, 9);
-    expect(S(g).stalls.coffee.box).toBe(before);
+    g.provide('s7.away', (who: string) => awayNow && who === 'wendell');
+    expect(isOpen(g, 'drinks')).toBe(false);
+    expect(g.query<(id: string) => boolean>('s9.open')('drinks')).toBe(false);
+    const before = S(g).stalls.drinks.box;
+    goto(g, 1, 10);
+    expect(S(g).stalls.drinks.box).toBe(before);
     awayNow = false;
-    goto(g, 1, 11);
-    expect(S(g).stalls.coffee.box).toBeGreaterThan(before);
+    goto(g, 1, 12);
+    expect(S(g).stalls.drinks.box).toBeGreaterThan(before);
   });
 
   it('升级一天一次、要先收过一次钱；分成和钱柜跟着档位涨', () => {
     const g = fresh();
-    goto(g, 1, 7);
-    step(g, 'coffee');
-    expect(offer(g, 'coffee')).toEqual({ kind: 'wait', why: 'today' });
+    goto(g, 1, 8);
+    investDrinks(g);
+    expect(offer(g, 'drinks')).toEqual({ kind: 'wait', why: 'today' });
     goto(g, 2, 8);
-    expect(offer(g, 'coffee')).toEqual({ kind: 'wait', why: 'collect' });
-    collect(g, 'coffee');
-    const o = offer(g, 'coffee');
-    expect(o).toMatchObject({ kind: 'upgrade', tier: 2, thing: 'sign', cost: COST[2] });
-    expect(step(g, 'coffee').ok).toBe(true);
-    expect(view(g, 'coffee').cap).toBe(capOf('coffee', 2));
-    expect(capOf('coffee', 2)).toBeGreaterThan(capOf('coffee', 1));
-    // 钱不够就不让
+    expect(offer(g, 'drinks')).toEqual({ kind: 'wait', why: 'collect' });
+    collect(g, 'drinks');
+    expect(offer(g, 'drinks')).toMatchObject({ kind: 'upgrade', tier: 2, cost: COST[2] });
+    expect(step(g, 'drinks').ok).toBe(true);
+    expect(view(g, 'drinks').cap).toBe(capOf('drinks', 2));
     g.s.cash = 10;
     goto(g, 3, 8);
-    collect(g, 'coffee');
-    expect(offer(g, 'coffee')).toMatchObject({ kind: 'upgrade', afford: false });
-    expect(step(g, 'coffee').ok).toBe(false);
+    collect(g, 'drinks');
+    expect(offer(g, 'drinks')).toMatchObject({ kind: 'upgrade', afford: false });
+    expect(step(g, 'drinks').ok).toBe(false);
   });
 
-  it('今天来过分成多；好感低时摊主嫌分成少，让一成或不让', () => {
-    const a = fresh();
-    const b = fresh();
+  it('卡上的数 = 照现在的乘子算的；今天来过分成多', () => {
+    const a = fresh({ wendell: 7.5 });
+    const b = fresh({ wendell: 7.5 });
     for (const g of [a, b]) {
-      goto(g, 1, 6.1);
-      step(g, 'coffee');
+      goto(g, 1, 8);
+      investDrinks(g);
     }
-    visit(a, 'coffee');
+    expect(estDaily(a, 'drinks', 1)).toBe(Math.round(dailyOf('drinks', 1) * 1.15));
+    visit(a, 'drinks');
+    expect(estDaily(a, 'drinks', 1)).toBe(Math.round(dailyOf('drinks', 1) * 1.15 * 1.25));
     goto(a, 1, 13);
     goto(b, 1, 13);
-    expect(S(a).stalls.coffee.box).toBeGreaterThan(S(b).stalls.coffee.box * 1.2);
+    expect(S(a).stalls.drinks.box).toBeGreaterThan(S(b).stalls.drinks.box * 1.2);
+  });
 
-    const g = fresh({ skye: 3 });
-    goto(g, 1, 7);
-    // 入股前不嫌
-    expect(offer(g, 'coffee').kind).toBe('invest');
-    step(g, 'coffee');
-    expect(offer(g, 'coffee')).toMatchObject({ kind: 'grumble', cut: 1, next: 0.9 });
-    expect(answerGrumble(g, 'coffee', true).favor).toBe(1.5);
-    expect(S(g).stalls.coffee.cut).toBe(0.9);
-    // 一天只嫌一次
-    expect(offer(g, 'coffee').kind).toBe('wait');
-    goto(g, 2, 7);
-    expect(offer(g, 'coffee').kind).toBe('grumble');
-    expect(answerGrumble(g, 'coffee', false).favor).toBe(-0.5);
-    expect(S(g).stalls.coffee.cut).toBe(0.9);
+  it('摊主来要成数：升到第 3 档的第二天来一次；好感低每天来；让一成或不让', () => {
+    const g = fresh();
+    goto(g, 1, 8);
+    investDrinks(g);
+    for (const d of [2, 3]) {
+      goto(g, d, 8);
+      collect(g, 'drinks');
+      expect(step(g, 'drinks').ok).toBe(true);
+    }
+    // 升到第 3 档当天不来
+    expect(offer(g, 'drinks').kind).toBe('wait');
+    goto(g, 4, 8);
+    expect(offer(g, 'drinks')).toMatchObject({ kind: 'grumble', why: 'big', cut: 1, next: 0.9 });
+    expect(answerGrumble(g, 'drinks', true).favor).toBe(1.5);
+    expect(S(g).stalls.drinks.cut).toBe(0.9);
+    expect(offer(g, 'drinks').kind).not.toBe('grumble');
+    goto(g, 5, 8);
+    expect(offer(g, 'drinks').kind).not.toBe('grumble');
+    // 好感掉到 4 以下：每天来
+    g.provide('s9.favor', () => 3);
+    expect(offer(g, 'drinks')).toMatchObject({ kind: 'grumble', why: 'favor' });
+    expect(answerGrumble(g, 'drinks', false).favor).toBe(-0.5);
+    expect(S(g).stalls.drinks.cut).toBe(0.9);
   });
 
   it('存档能往返，读档后查询照样有', () => {
     const g = fresh();
-    goto(g, 1, 7);
-    step(g, 'coffee');
+    goto(g, 1, 8);
+    investDrinks(g);
     goto(g, 1, 9);
     const g2 = createGame(9, FEATURES, JSON.parse(g.save()));
-    expect(S(g2).stalls.coffee.tier).toBe(1);
+    expect(S(g2).stalls.drinks.tier).toBe(1);
     g2.setClock(1, 9 * 60 + 1);
-    expect(g2.query<(id: string) => boolean>('s9.open')('coffee')).toBe(true);
+    expect(g2.query<(id: string) => boolean>('s9.open')('drinks')).toBe(true);
   });
 });
