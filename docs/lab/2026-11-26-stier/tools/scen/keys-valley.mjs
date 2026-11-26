@@ -1,8 +1,12 @@
-// S3 钥匙 · 山谷（valley）：市政厅办一张证（转盘 → 代价卡 → 圆形转场、钟往前拨 → 盖章）→ 报社见总编两天各一回
-// → 黄昏去公园看对墙的孩子 → 回俱乐部看日落吧、对墙、广告牌开了。
-//   PORT=5307 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/keys-valley.mjs \
-//     ~/workspace/tennis-director-refs/stier/keys/round-1/valley "http://localhost:5307/valley.html?gamereset=1&settle=0"
-export default async ({ page, shot, game, step, log, sleep }) => {
+// S3 钥匙 · 山谷（valley，第 2 版）：
+//   市政厅：一进门箭头指着 1 号窗口 → 挑证 → 代价卡（等几小时、哪些高峰空着、少挣多少）→ 等着办（转场、钟拨过去）→ 再挑一张 → 17 点前办不完，只能"明天取"
+//   报社：总编托你拍张俱乐部照片 → 回俱乐部（"你不在的时候"卡）→ 喷泉边拍照 → 再去报社交照片 = 认识总编
+//   第二天：市政厅取证；学校教练托你买球 → 体育用品店买 → 交给教练；黄昏公园的孩子真的在打球（进度环在他头上）
+//   回俱乐部：日落吧开了有人、对墙的孩子、广告牌登广告。
+//   学校、公园在山谷里默认是锁着的区域（valley 的 REGIONS），脚本用 unlock=all。
+//   PORT=5307 WAIT=9000 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/keys-valley.mjs \
+//     ~/workspace/tennis-director-refs/stier/keys/round-2/valley "http://localhost:5307/valley.html?gamereset=1&unlock=all"
+export default async ({ page, shot, tap, game, step, log, sleep }) => {
   const tp = (x, z) =>
     game(
       (G, a) => {
@@ -18,6 +22,7 @@ export default async ({ page, shot, game, step, log, sleep }) => {
       return 'ok';
     }, id);
   const anchor = (n) => game((G, a) => G.host.anchor(a), n);
+  const ui = () => game((G) => G.host.play.ui().use);
   const tapDom = async (sel) => {
     const el = await page.$(sel);
     if (!el) {
@@ -25,93 +30,173 @@ export default async ({ page, shot, game, step, log, sleep }) => {
       return false;
     }
     const b = await el.boundingBox();
-    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+    await tap(b.x + b.width / 2, b.y + b.height / 2);
     return true;
   };
-  const clock = () => game((G) => G.s().clock);
+  const tapBtn = async (text) => {
+    const r = await page.evaluate((t) => {
+      const b = [...document.querySelectorAll('.kit-card .kit-btn')].find((e) => e.textContent?.includes(t));
+      if (!b) return null;
+      const q = b.getBoundingClientRect();
+      return { x: q.x + q.width / 2, y: q.y + q.height / 2 };
+    }, text);
+    if (!r) return log('没有按钮', text);
+    await tap(r.x, r.y);
+  };
+  const closeSheet = async () => {
+    if (await page.$('.kit-sheet')) await tapDom('.kit-sheet');
+  };
+  const clock = () =>
+    game((G) => {
+      const c = G.s().clock;
+      return `${c.day}天 ${Math.floor(c.minute / 60)}:${String(Math.floor(c.minute % 60)).padStart(2, '0')}`;
+    });
   const keys = () => game((G) => G.game.query('s3.keys')());
+  const enter = async (shop) => {
+    const d = await anchor(`town.${shop}`);
+    await tp(d[0], d[1] + 1.5);
+    await step(2.5);
+    log(`进${shop}`, await use(`valley:enter:${shop}`));
+    await step(2.5);
+  };
 
   log('山谷', await game((G) => G.host.hasTown));
-  await game((G) => G.hour(10));
-  // 1. 市政厅：进门，走到 1 号窗口
-  const door = await anchor('town.cityhall');
-  await tp(door[0], door[1] + 1.5);
-  await step(3);
-  log('进市政厅', await use('valley:enter:cityhall'));
-  await step(2.5);
+  await game((G) => G.hour(9.6));
+  await step(1);
+  // 1. 市政厅：一进门箭头指着 1 号窗口
+  await enter('cityhall');
+  await shot('hall-enter-arrow');
   const win = await anchor('town.cityhall.talk1');
-  await tp(win[0], win[1] + 1.2);
+  await tp(win[0], win[1] + 1);
   await step(1.5);
-  await shot('hall-window');
-  log('办证前', await clock(), await game((G) => G.s().cash));
-  log('办证', await use('s3:hall'));
+  log('窗口', await ui(), await clock(), await game((G) => G.s().cash));
+  await use('s3:hall');
   await sleep(600);
   await shot('hall-wheel');
   await tapDom('.kit-wheel .opt');
   await sleep(500);
-  await shot('hall-card');
-  await tapDom('.kit-card .kit-btn.pri');
+  await shot('hall-card-wait');
+  await tapBtn('等着办');
   await sleep(900);
   await shot('hall-iris');
-  await sleep(1500);
+  await sleep(1600);
   await shot('hall-stamp');
-  log('办证后', await clock(), await game((G) => G.s().cash), await keys());
-  log('出市政厅', await use('valley:exit:cityhall'));
-  await step(2);
-  // 2. 报社：见总编（第一天）
-  const paper = await anchor('town.paper');
-  await tp(paper[0], paper[1] + 1.5);
-  await step(3);
-  log('进报社', await use('valley:enter:paper'));
-  await step(2.5);
-  const ed = (await anchor('town.paper.talk0')) ?? (await anchor('town.paper.in'));
-  await tp(ed[0], ed[1] + 1.2);
-  await step(1.5);
-  log('见总编 1', await use('s3:meet:editor'));
-  await sleep(500);
-  await shot('editor-1');
-  // 第二天上午再来
-  await game((G) => {
-    G.host.day.total += 24 - 2;
-  });
-  await step(2);
-  log('第二天', await clock());
-  log('见总编 2', await use('s3:meet:editor'));
-  await sleep(400);
-  await shot('editor-2-stamp');
-  log('钥匙', await keys());
+  log('办完', await clock(), await game((G) => G.s().cash), await keys());
+  // 再办一张：等 4 小时 → 过 17 点，只能明天取
   await sleep(1500);
+  await use('s3:hall');
+  await sleep(600);
+  await shot('hall-card-late');
+  await tapBtn('明天取');
+  await sleep(600);
+  log('递交', await game((G) => G.s().f.s3.pending));
+  log('出市政厅', await use('valley:exit:cityhall'));
+  await step(1.5);
+  // 2. 报社：总编托你拍照
+  await enter('paper');
+  const ed = (await anchor('town.paper.talk0')) ?? [3015.8, 6.4];
+  await tp(ed[0], ed[1] + 0.6);
+  await step(1.5);
+  log('总编跟前', await ui());
+  await use('s3:meet:editor');
+  await sleep(500);
+  await shot('editor-ask');
   log('出报社', await use('valley:exit:paper'));
-  await step(2);
-  // 3. 黄昏：公园对墙的孩子
-  await game((G) => G.hour(17.4));
+  await step(1.5);
+  // 3. 回俱乐部：你不在的时候
+  const ph = await game(() => window.__keys.photo);
+  await tp(ph[0], ph[1] + 1);
+  await sleep(1200);
+  await shot('away-card');
+  await sleep(1500);
+  log('喷泉边', await ui());
+  await use('s3:photo');
+  await sleep(600);
+  await shot('photo');
+  await sleep(6000);
+  // 4. 回报社交照片
+  await enter('paper');
+  await tp(ed[0], ed[1] + 0.6);
+  await step(1.5);
+  log('交照片', await ui());
+  await use('s3:meet:editor');
+  await sleep(400);
+  await shot('editor-stamp');
+  await sleep(1500);
+  await use('valley:exit:paper');
+  await step(1.5);
+  // 5. 第二天：取证；教练托买球 → 体育用品店 → 交球
+  await game((G) => {
+    G.host.day.total = Math.floor(G.host.day.total / 24) * 24 + 24 + 9.5;
+  });
+  await sleep(1500);
+  await closeSheet();
+  log('第二天', await clock());
+  await enter('cityhall');
+  await tp(win[0], win[1] + 1);
+  await step(1.5);
+  log('取证', await ui());
+  await use('s3:hall');
+  await sleep(400);
+  await shot('hall-pickup-stamp');
+  await sleep(1500);
+  await use('valley:exit:cityhall');
+  await step(1.5);
+  const co = await anchor('town.school_coach');
+  await tp(co[0], co[1] + 1.2);
+  await step(3);
+  log('教练跟前', await ui());
+  await use('s3:meet:coach');
+  await sleep(500);
+  await shot('coach-ask');
+  await enter('sports');
+  const shop = (await anchor('town.sports.talk0')) ?? (await anchor('town.sports.in'));
+  await tp(shop[0], shop[1] + 0.8);
+  await step(1.5);
+  log('店里', await ui());
+  await use('s3:balls');
+  await sleep(400);
+  await use('valley:exit:sports');
+  await step(1.5);
+  await tp(co[0], co[1] + 1.2);
+  await step(2.5);
+  log('交球', await ui());
+  await use('s3:meet:coach');
+  await sleep(400);
+  await shot('coach-stamp');
+  // 6. 黄昏：公园的孩子
+  await game((G) => G.hour(17.3));
   const kid = await anchor('town.kid');
-  await tp(kid[0], kid[1] + 1);
-  await step(2.2);
+  await tp(kid[0] + 2.2, kid[1] + 9);
+  await step(1.5);
+  await game((G, a) => G.host.play.tapWorld(a[0], a[1]), [kid[0] + 0.6, kid[1] + 4.2]);
+  await step(3);
   await shot('kid-watch');
   await step(3.2);
   await shot('kid-stamp');
   log('钥匙', await keys());
-  // 4. 回俱乐部：日落吧（酒牌）、对墙（孩子来了）、广告牌（认识总编 → 登广告）
+  // 7. 回俱乐部：日落吧、对墙、广告牌
   await game((G) => G.hour(18.6));
-  await tp(47, 34.5);
-  await step(3);
+  const sp = await game(() => window.__keys.spot);
+  await tp(sp.liquor[0], sp.liquor[1] + 5.5);
+  await sleep(2500);
+  await closeSheet();
   await shot('club-bar-open');
-  await tp(-44, 47);
-  await step(3);
+  await tp(sp.kid[0], sp.kid[1] + 6);
+  await step(2.5);
   await shot('club-wall-kid');
-  await tp(93, -4.5);
-  await step(3);
-  log('登广告', await use('s3:f:editor'));
+  await tp(sp.editor[0], sp.editor[1] + 3.5);
+  await step(2.5);
+  await use('s3:f:editor');
   await sleep(500);
   await shot('ad-card');
   await tapDom('.kit-card .kit-btn.pri');
   await sleep(900);
   await shot('ad-up');
-  await game(() => window.__keys.open('referee'));
+  await game(() => window.__keys.open('liquor'));
   await sleep(400);
   await shot('ring-valley');
-  log('收尾', await clock(), await game((G) => G.s().cash), await keys());
+  log('收尾', await clock(), await game((G) => [G.s().cash, G.s().rep]), await keys());
   log(
     '日志',
     await game((G) =>

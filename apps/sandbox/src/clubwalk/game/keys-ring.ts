@@ -1,8 +1,21 @@
-// S3 钥匙串：右下角一个常驻按钮（钥匙串图标），点开 = 拇指区一张卡：四行（证书 / 认识谁 / 去过哪 / 做过什么），每行几把钥匙的图块。
-// 拿到的亮、带勾；没拿到的暗，右下角一个小进度（1/2、7/8、2/3）。点一个图块 = 下面一条讲它：锁着什么、怎么拿（图标 + 数），
-// 和一个"去哪拿"的按钮（关掉卡，屏幕边上一个箭头指过去 6 秒）。不是菜单：只看，不在这里办任何事（事都在场景里办）。
+// S3 钥匙串：右下角一个常驻按钮（钥匙串图标），点开 = 拇指区一张卡：两行图块（证书 + 去过哪 / 认识谁 + 做过什么）。
+// 拿到的亮、带勾；没拿到的暗，右下角一个小进度（1/3、7/9、2/3）。点一个图块 = 下面一条讲它：锁着什么、开了换来什么、怎么拿（图标 + 数），
+// 和一个"去哪拿"的按钮（关掉卡，屏幕上一个箭头 + 距离一直指着，走到跟前才消失）。只看，不在这里办任何事（事都在场景里办）。
+// 没有镇子的页面（clubwalk.html）：要去镇上的图块灰掉、角上一个小镇子，没有"去哪拿"。
 import * as THREE from 'three';
-import { has, KEY_OF, KEYS, type KeyDef, type KeyId, type KIND_ORDER, progress } from '../../clubsite/game/s3-keys';
+import {
+  has,
+  holding,
+  KEY_OF,
+  KEYS,
+  type KeyDef,
+  type KeyId,
+  type KeyKind,
+  pendingOf,
+  progress,
+  readyToPick,
+  wanted,
+} from '../../clubsite/game/s3-keys';
 import { CREAM, hex, INK } from '../../clubsite/hud/colors';
 import { iconSpriteOf } from '../../clubsite/hud/icons';
 import { blit, spriteCanvas } from '../../clubsite/hud/sprite';
@@ -20,6 +33,9 @@ const TXT = {
   paper: '报社',
   school: '学校',
   dusk: '17–20 点',
+  dawn: '6–8 点',
+  pick: '明天来取',
+  ready: '能取了',
   kind: { cert: '证书', who: '认识谁', been: '去过哪', did: '做过什么' } as Record<string, string>,
 };
 
@@ -36,25 +52,29 @@ const CSS = `
 .s3-tile{position:relative;width:48px;height:48px;box-sizing:border-box;border:2px solid ${hex(INK)};border-radius:6px;background:#fff8e0;display:flex;align-items:center;justify-content:center;padding:0}
 .s3-tile.off{background:#4a4468}
 .s3-tile.off canvas{filter:grayscale(1) brightness(.6) contrast(.9)}
+.s3-tile.away{background:#8a8498;opacity:.7}
 .s3-tile.sel{box-shadow:0 0 0 3px #f6dc84}
 .s3-tile .pg{position:absolute;right:2px;bottom:1px;font-size:11px;color:${hex(CREAM)};text-shadow:1px 0 ${hex(INK)},-1px 0 ${hex(INK)},0 1px ${hex(INK)},0 -1px ${hex(INK)}}
 .s3-tile .ok{position:absolute;right:-7px;top:-7px;width:18px;height:18px;border-radius:50%;background:#9ccc6a;border:2px solid ${hex(INK)};font-size:11px;line-height:14px;text-align:center;color:${hex(INK)}}
-.s3-tile .pin{position:absolute;left:1px;top:1px}
+.s3-tile .pin{position:absolute;left:1px;top:1px;filter:none!important}
 .s3-det{border-top:2px dashed rgba(44,40,72,.45);padding-top:7px;display:flex;gap:8px;align-items:center}
 .s3-det .col{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
 .s3-det .nm{font-size:15px}
 .s3-chips{display:flex;flex-wrap:wrap;gap:4px}
 .s3-chip{display:inline-flex;align-items:center;gap:3px;padding:1px 5px 1px 3px;border:1px solid ${hex(INK)};border-radius:4px;font-size:12px;background:#fff8e0}
 .s3-chip.ok{background:#cfe8a0}
+.s3-chip.no{background:#d8d2e4;color:#4a4468}
 .s3-go{min-width:64px;min-height:44px;border:2px solid ${hex(INK)};border-radius:6px;background:${hex(INK)};color:${hex(CREAM)};font:inherit;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 8px}
 .s3-arrow{position:absolute;width:0;height:0;pointer-events:none}
 .s3-arrow canvas{position:absolute;transform:translate(-50%,-50%)}
+.s3-arrow .d{position:absolute;transform:translate(-50%,0);top:22px;white-space:nowrap;display:flex;align-items:center;gap:2px;font:600 12px system-ui,"PingFang SC",sans-serif;color:${hex(CREAM)};
+  text-shadow:1px 0 ${hex(INK)},-1px 0 ${hex(INK)},0 1px ${hex(INK)},0 -1px ${hex(INK)}}
 `;
 
 export interface RingOpts {
   /** 俱乐部的人的好感（戴尔） */
   favor(who: string): number;
-  /** 去哪拿：世界坐标（x, z）；null = 不知道 */
+  /** 去哪拿：世界坐标（x, z）；null = 这个页面里去不了（没有镇子） */
   whereToGet(def: KeyDef): [number, number] | null;
 }
 
@@ -62,10 +82,19 @@ export interface Ring {
   open(focus?: string): void;
   close(): void;
   isOpen(): boolean;
-  /** 屏幕边的箭头指向一个世界点 sec 秒 */
-  point(x: number, z: number, sec?: number): void;
+  /** 箭头指向一个世界点，走到 near 米以内才消失（最多 sec 秒）；icon = 箭头旁边的小图标 */
+  point(x: number, z: number, icon?: string, near?: number, sec?: number): void;
   frame(): void;
 }
+
+const POST_ICON: Record<string, string> = {
+  clay: 'broom',
+  courts: 'ball',
+  pickle: 'wrench',
+  desk: 'talk',
+  valet: 'key',
+};
+const POST_NAME: Record<string, string> = { clay: '红土', courts: '硬地', pickle: '匹克', desk: '前台', valet: '代客' };
 
 export function mountRing(host: GameHost, o: RingOpts): Ring {
   if (!document.getElementById('s3-css')) {
@@ -91,9 +120,9 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
     e.textContent = t;
     return e;
   };
-  const chip = (icon: string | null, t: string, ok = false) => {
+  const chip = (icon: string | null, t: string, state: '' | 'ok' | 'no' = '') => {
     const e = document.createElement('span');
-    e.className = `s3-chip${ok ? ' ok' : ''}`;
+    e.className = `s3-chip${state ? ` ${state}` : ''}`;
     if (icon) e.appendChild(iconEl(icon, 0.5));
     e.appendChild(span(t));
     return e;
@@ -103,47 +132,43 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
   let board: HTMLElement | null = null;
   let sel: KeyId | null = null;
   const g = host.game;
-
-  const POST_ICON: Record<string, string> = {
-    clay: 'broom',
-    courts: 'ball',
-    pickle: 'wrench',
-    desk: 'talk',
-    valet: 'key',
-  };
-  const POST_NAME: Record<string, string> = {
-    clay: '红土',
-    courts: '硬地',
-    pickle: '匹克',
-    desk: '前台',
-    valet: '代客',
-  };
+  const unreachable = (def: KeyDef) => def.town && !host.hasTown;
 
   function chipsOf(def: KeyDef): HTMLElement[] {
     const got = has(g, def.id);
     const out: HTMLElement[] = [];
     if (def.kind === 'cert') {
+      const p = pendingOf(g)[def.id];
       out.push(chip('s3-cert', TXT.hall));
       out.push(chip(null, `🪙 ${def.fee}`));
       out.push(chip('s3-hours', `${def.hours} 小时`));
-    } else if (def.visits) {
-      const p = progress(g, def.id);
-      out.push(chip('s3-who', `${p.done}/${p.of} 天`, got));
+      if (p && !got) out.push(chip('s3-cert', readyToPick(g).includes(def.id) ? TXT.ready : TXT.pick, 'ok'));
+    } else if (def.task) {
+      const asked = progress(g, def.id).done >= 1;
+      out.push(chip('s3-who', def.task.who, asked || got ? 'ok' : ''));
+      out.push(
+        chip(
+          def.task.item === 'photo' ? 's3-camera' : 'ball',
+          def.task.item === 'photo' ? '照片' : '新球',
+          holding(g, def.task.item) || got ? 'ok' : wanted(g, def.task.item) ? '' : 'no',
+        ),
+      );
       out.push(chip('s3-been', def.id === 'editor' ? TXT.paper : TXT.school));
     } else if (def.favor) {
       const f = o.favor(def.favor.who);
-      out.push(chip('s3-heart', `${Math.floor(f)}/${def.favor.at}`, got || f >= def.favor.at));
+      out.push(chip('s3-heart', `${Math.floor(f)}/${def.favor.at}`, got || f >= def.favor.at ? 'ok' : ''));
+      out.push(chip('s3-hours', TXT.dawn));
     } else if (def.window) {
       out.push(chip('s3-hours', TXT.dusk));
-      out.push(chip('s3-been', TXT.park, got));
+      out.push(chip('s3-been', TXT.park, got ? 'ok' : ''));
     } else if (def.did) {
       const tier = g.query<(k: string) => number>('s2.tier', () => 0);
       for (const grp of def.did) {
         const ok = grp.chores.some((k) => tier(k) >= 1);
-        out.push(chip(POST_ICON[grp.post] ?? 'racket', `${POST_NAME[grp.post]}${ok ? ' ✓' : ''}`, ok));
+        out.push(chip(POST_ICON[grp.post] ?? 'racket', `${POST_NAME[grp.post]}${ok ? ' ✓' : ''}`, ok ? 'ok' : ''));
       }
     }
-    if (def.town && !host.hasTown && !got) out.push(chip('map', TXT.town));
+    if (unreachable(def) && !got) out.push(chip('s3-town', TXT.town, 'no'));
     return out;
   }
 
@@ -161,8 +186,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
     const grid = document.createElement('div');
     grid.className = 's3-grid';
     board.appendChild(grid);
-    // 两行：证书 + 去过哪（短）在上，认识谁 + 做过什么在下
-    for (const kind of ['cert', 'been', 'who', 'did'] as (typeof KIND_ORDER)[number][]) {
+    for (const kind of ['cert', 'been', 'who', 'did'] as KeyKind[]) {
       const row = document.createElement('div');
       row.className = 's3-row';
       const k = document.createElement('div');
@@ -174,7 +198,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
         const got = has(g, def.id);
         const t = document.createElement('button');
         t.type = 'button';
-        t.className = `s3-tile${got ? '' : ' off'}${sel === def.id ? ' sel' : ''}`;
+        t.className = `s3-tile${got ? '' : unreachable(def) ? ' off away' : ' off'}${sel === def.id ? ' sel' : ''}`;
         t.dataset.key = def.id;
         t.appendChild(iconEl(def.icon, 1));
         if (got) t.appendChild(span('✓', 'ok'));
@@ -182,7 +206,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
           const p = progress(g, def.id, def.favor ? o.favor(def.favor.who) : undefined);
           if (p.of > 1) t.appendChild(span(`${p.done}/${p.of}`, 'pg'));
           if (def.town) {
-            const pin = iconEl('s3-been', 0.5);
+            const pin = iconEl(unreachable(def) ? 's3-town' : 's3-been', 0.5);
             pin.className = 'pin';
             t.appendChild(pin);
           }
@@ -198,6 +222,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
     }
     const def = sel ? KEY_OF[sel] : null;
     if (def) {
+      const got = has(g, def.id);
       const det = document.createElement('div');
       det.className = 's3-det';
       det.appendChild(iconEl(def.icon, 1.25));
@@ -207,11 +232,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
       const lock = document.createElement('span');
       lock.className = 's3-chips';
       lock.append(
-        chip(
-          has(g, def.id) ? 's3-ring' : 's3-lock',
-          `${has(g, def.id) ? TXT.got : TXT.locks} · ${def.lock}`,
-          has(g, def.id),
-        ),
+        chip(got ? 's3-ring' : 's3-lock', `${got ? TXT.got : TXT.locks} · ${def.lock}`, got ? 'ok' : ''),
         chip('s3-gain', def.gain),
       );
       col.appendChild(lock);
@@ -221,7 +242,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
       col.appendChild(chips);
       det.appendChild(col);
       const where = o.whereToGet(def);
-      if (where && !has(g, def.id)) {
+      if (where && !got) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 's3-go';
@@ -230,7 +251,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
         b.addEventListener('pointerup', (e) => {
           e.stopPropagation();
           close();
-          ring.point(where[0], where[1], 6);
+          ring.point(where[0], where[1], def.icon);
         });
         det.appendChild(b);
       }
@@ -245,8 +266,15 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
     board = null;
   }
 
-  // ── 屏幕边的箭头 ──
-  let arrow: { el: HTMLElement; c: HTMLCanvasElement; v: THREE.Vector3; until: number } | null = null;
+  // ── 箭头：画面里 = 跳在它头上；画面外 = 贴着屏幕边转向它；下面一个小图标 + 距离。走到跟前才消失 ──
+  let arrow: {
+    el: HTMLElement;
+    c: HTMLCanvasElement;
+    d: HTMLElement;
+    v: THREE.Vector3;
+    near: number;
+    until: number;
+  } | null = null;
   const ARROW = {
     rows: [
       '....YY....',
@@ -276,7 +304,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
     },
     close,
     isOpen: () => !!board,
-    point(x, z, sec = 6) {
+    point(x, z, icon, near = 4.5, sec = 240) {
       arrow?.el.remove();
       const el = document.createElement('div');
       el.className = 's3-arrow';
@@ -285,17 +313,25 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
       blit(c, src, 3);
       c.style.width = `${src.width * 3}px`;
       c.style.height = `${src.height * 3}px`;
-      el.appendChild(c);
+      const d = document.createElement('div');
+      d.className = 'd';
+      if (icon) d.appendChild(iconEl(icon, 0.5));
+      const t = document.createElement('span');
+      d.appendChild(t);
+      el.append(c, d);
       root.appendChild(el);
-      arrow = { el, c, v: new THREE.Vector3(x, 1, z), until: performance.now() + sec * 1000 };
+      arrow = { el, c, d: t, v: new THREE.Vector3(x, 1.4, z), near, until: performance.now() + sec * 1000 };
     },
     frame() {
       if (!arrow) return;
-      if (performance.now() > arrow.until) {
+      const dp = host.director.position;
+      const dist = Math.hypot(dp.x - arrow.v.x, dp.z - arrow.v.z);
+      if (performance.now() > arrow.until || dist < arrow.near) {
         arrow.el.remove();
         arrow = null;
         return;
       }
+      arrow.d.textContent = `${Math.round(dist)}m`;
       const W = window.innerWidth;
       const H = window.innerHeight;
       const p = host.play.project(arrow.v, W, H);
@@ -303,7 +339,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
       const inside = p.x > M && p.x < W - M && p.y > M + 60 && p.y < H - M - 90;
       let x = p.x;
       let y = p.y;
-      let rot = Math.PI; // 箭头默认朝上（尖朝上）；在画面里时朝下指着它
+      let rot = Math.PI;
       const bob = Math.sin(performance.now() / 160) * 5;
       if (inside) {
         y = p.y - 40 + bob;

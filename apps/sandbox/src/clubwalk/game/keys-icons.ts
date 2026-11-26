@@ -1,5 +1,6 @@
 // S3 钥匙的像素图标（同 clubsite/hud/icons.ts 的画法和颜色键：K 墨、W/w/v 奶油、Y/y/o 金、B/b/n 俱乐部蓝、R/r/m 红橙、
 // T/t/u 木、G/g/h 网球绿、S/s/d 冷灰金属、P/p/q 棕榈绿、A/a/c 水、F/f 皮肤、Z/z 白）。描边、投影由 sprite.ts 自动加。
+import { registerActionIcon } from '../../clubsite/hud';
 import { registerIcons, iconRows as S } from '../../clubsite/hud/icons';
 
 export const KEY_ICONS = {
@@ -203,9 +204,51 @@ export const KEY_ICONS = {
     'TTTuTTTTuTTT..',
     'uuuuuuuuuuuu..',
   ),
+  /** 相机（给总编拍照） */
+  's3-camera': S(
+    '...KKK.......',
+    '.SSSSSSSSSSS.',
+    'SSSSSSSSSSSSd',
+    'SSSKKKKKSSWSd',
+    'SSKAAAAAKSSSd',
+    'SSKAWaacKSSSd',
+    'SSKAaaccKSSSd',
+    'SSSKKKKKSSSSd',
+    '.ddddddddddd.',
+  ),
+  /** 镇子：两栋小楼 */
+  's3-town': S(
+    '...RRR......',
+    '..RRRRR.....',
+    '.RRRRRRRBBB.',
+    '..WWWWW.BBB.',
+    '..WsWsW.WWWw',
+    '..WWWWW.WsWw',
+    '..WsWsW.WWWw',
+    '..WWuWW.WsWw',
+    '..WWuWW.WWWw',
+  ),
 } as const;
 
 registerIcons(KEY_ICONS);
+
+// 动作键：名字 → 图标（HUD 按名字猜不准的）
+for (const [label, icon] of [
+  ['要钥匙', 's3-lock'],
+  ['办证', 's3-cert'],
+  ['取证', 's3-cert'],
+  ['登广告', 's3-news'],
+  ['办会员日', 's3-tent'],
+  ['拍照', 's3-camera'],
+  ['买一桶新球', 'ball'],
+  ['交照片', 's3-camera'],
+  ['交新球', 'ball'],
+  ['陪戴尔坐坐', 's3-heart'],
+  ['看他打球', 's3-been'],
+  ['和总编聊聊', 'talk'],
+  ['和教练聊聊', 'talk'],
+] as const)
+  registerActionIcon(label, icon);
 
 /** 四种钥匙的图标 */
 export const KIND_ICON = { cert: 's3-cert', who: 's3-who', been: 's3-been', did: 's3-did' } as const;

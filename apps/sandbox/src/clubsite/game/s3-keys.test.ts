@@ -3,9 +3,14 @@ import { createGame, FEATURES, type GameEvent } from './index';
 import {
   AD_FEE,
   apply,
+  awayCost,
+  BALLS_FEE,
+  barOpenToday,
   been,
+  buyBalls,
   checkDid,
-  favorSeen,
+  dawnWithDale,
+  fetch,
   grant,
   has,
   holdMemberDay,
@@ -13,18 +18,25 @@ import {
   KEYS,
   MEMBER_DAY_FEE,
   meet,
+  pickup,
   placeAd,
   progress,
+  readyToPick,
+  settleAway,
+  wanted,
 } from './s3-keys';
 
 const chore = (kind: string, n = 1): GameEvent => ({ f: 'core', type: 'chore', data: { kind, n } });
 
 describe('S3 钥匙', () => {
-  it('四种钥匙每种至少一把，6–10 把', () => {
+  it('四种钥匙每种至少一把，6–10 把；字短', () => {
     expect(KEYS.length).toBeGreaterThanOrEqual(6);
     expect(KEYS.length).toBeLessThanOrEqual(10);
     for (const k of ['cert', 'who', 'been', 'did']) expect(KEYS.some((d) => d.kind === k)).toBe(true);
-    for (const d of KEYS) expect(d.how.length).toBeLessThanOrEqual(14);
+    for (const d of KEYS) {
+      expect(d.how.length).toBeLessThanOrEqual(14);
+      expect(d.gain.length).toBeLessThanOrEqual(14);
+    }
   });
 
   it('grant：查询、事件、日志；第二次给 = false', () => {
@@ -56,41 +68,96 @@ describe('S3 钥匙', () => {
     g.emit(chore('pickle.net'));
     expect(has(g, 'grounds')).toBe(true);
     expect(checkDid(g)).toEqual([]);
-    // 会员日：前台 + 代客
     g.emit(chore('desk.checkin', 5));
     expect(has(g, 'memberday')).toBe(false);
     g.emit(chore('valet.key', 5));
     expect(has(g, 'memberday')).toBe(true);
   });
 
-  it('证书：开门时间、钱、花掉的小时', () => {
+  it('证书当场等：开门时间、钱、17 点前办得完', () => {
     const g = createGame(1, FEATURES);
     g.setClock(1, 8 * 60);
-    expect(apply(g, 'liquor')).toEqual({ ok: false, reason: 'closed' });
+    expect(apply(g, 'liquor', 'wait')).toEqual({ ok: false, reason: 'closed' });
+    g.setClock(1, 14 * 60 + 30);
+    expect(apply(g, 'liquor', 'wait')).toEqual({ ok: false, reason: 'late' }); // 等 3 小时 → 17:30
     g.setClock(1, 10 * 60);
     expect(apply(g, 'kid')).toEqual({ ok: false, reason: 'kind' });
     g.s.cash = 100;
-    expect(apply(g, 'liquor')).toEqual({ ok: false, reason: 'cash' });
-    g.s.cash = 1000;
-    const r = apply(g, 'liquor');
-    expect(r).toEqual({ ok: true, hours: 2, fee: 400 });
-    expect(g.s.cash).toBe(600);
+    expect(apply(g, 'liquor', 'wait')).toEqual({ ok: false, reason: 'cash' });
+    g.s.cash = 2000;
+    expect(apply(g, 'liquor', 'wait')).toEqual({ ok: true, mode: 'wait', hours: 3, fee: 1200 });
+    expect(g.s.cash).toBe(800);
     expect(has(g, 'liquor')).toBe(true);
     expect(apply(g, 'liquor')).toEqual({ ok: false, reason: 'have' });
-    expect(g.s.today.some((l) => l.key === 'fee.liquor' && l.amount === -400)).toBe(true);
   });
 
-  it('认识谁：镇上的人要不同的两天各见一回；俱乐部的人看好感', () => {
+  it('证书递交：今天交钱，明天再跑一趟取', () => {
+    const g = createGame(1, FEATURES);
+    g.setClock(1, 16 * 60);
+    const r = apply(g, 'referee', 'later');
+    expect(r).toMatchObject({ ok: true, mode: 'later', ready: 2 });
+    expect(has(g, 'referee')).toBe(false);
+    expect(apply(g, 'referee', 'later')).toEqual({ ok: false, reason: 'pending' });
+    expect(readyToPick(g)).toEqual([]);
+    expect(progress(g, 'referee')).toEqual({ done: 1, of: 2 });
+    g.setClock(2, 8 * 60);
+    expect(readyToPick(g)).toEqual(['referee']);
+    expect(pickup(g)).toEqual([]); // 还没开门
+    g.setClock(2, 9 * 60 + 5);
+    expect(pickup(g)).toEqual(['referee']);
+    expect(has(g, 'referee')).toBe(true);
+  });
+
+  it('不在俱乐部：错过的高峰（没员工的岗位）扣声望、记日志', () => {
+    const g = createGame(1, FEATURES);
+    g.setClock(1, 7 * 60);
+    const est = awayCost(g, 7 * 60 + 30, 10 * 60);
+    expect(est.length).toBeGreaterThan(0);
+    expect(est.every((l) => l.loss > 0 && l.minutes >= 20)).toBe(true);
+    expect(est.some((l) => l.post === 'valet')).toBe(true);
+    expect(awayCost(g, 23 * 60, 24 * 60)).toEqual([]);
+    const evs: GameEvent[] = [];
+    g.on('s3/away', (e) => evs.push(e));
+    const rep = g.s.rep;
+    const r = settleAway(g, 7 * 60 + 30, 10 * 60);
+    expect(r.rep).toBe(-Math.min(3, est.length));
+    expect(g.s.rep).toBe(rep + r.rep);
+    expect(evs).toHaveLength(1);
+    expect(g.s.log.some((l) => l.key.startsWith('away.'))).toBe(true);
+  });
+
+  it('认识谁（镇上）：见面托事 → 办好 → 再见 = 认识', () => {
     const g = createGame(1, FEATURES);
     g.setClock(1, 10 * 60);
-    expect(meet(g, 'editor')).toMatchObject({ n: 1, need: 2, got: false });
-    expect(meet(g, 'editor')).toMatchObject({ n: 1, again: true, got: false });
-    g.setClock(2, 10 * 60);
-    expect(meet(g, 'editor')).toMatchObject({ n: 2, got: true });
+    expect(wanted(g, 'photo')).toBe(false);
+    expect(fetch(g, 'photo')).toBe(false); // 还没人托
+    expect(meet(g, 'editor')).toMatchObject({ stage: 'asked', item: 'photo' });
+    expect(wanted(g, 'photo')).toBe(true);
+    expect(meet(g, 'editor')).toMatchObject({ stage: 'waiting' });
+    expect(progress(g, 'editor')).toEqual({ done: 1, of: 3 });
+    expect(fetch(g, 'photo')).toBe(true);
+    expect(progress(g, 'editor')).toEqual({ done: 2, of: 3 });
+    expect(meet(g, 'editor')).toEqual({ stage: 'got' });
     expect(has(g, 'editor')).toBe(true);
-    expect(favorSeen(g, 'dale', 7.9)).toBe(false);
-    expect(progress(g, 'dale', 7.9)).toEqual({ done: 7, of: 8 });
-    expect(favorSeen(g, 'dale', 8)).toBe(true);
+    // 教练：买球要钱
+    expect(buyBalls(g)).toEqual({ ok: false, reason: 'not-wanted' });
+    meet(g, 'coach');
+    const c0 = g.s.cash;
+    expect(buyBalls(g)).toEqual({ ok: true });
+    expect(g.s.cash).toBe(c0 - BALLS_FEE);
+    expect(meet(g, 'coach')).toEqual({ stage: 'got' });
+  });
+
+  it('戴尔：好感够了，还要清晨陪他坐坐', () => {
+    const g = createGame(1, FEATURES);
+    g.setClock(1, 6 * 60 + 30);
+    expect(dawnWithDale(g, 7)).toEqual({ ok: false, reason: 'favor' });
+    expect(progress(g, 'dale', 7.5)).toEqual({ done: 7, of: 9 });
+    g.setClock(1, 9 * 60);
+    expect(dawnWithDale(g, 8)).toEqual({ ok: false, reason: 'time' });
+    g.setClock(2, 6 * 60 + 10);
+    expect(dawnWithDale(g, 8.2)).toEqual({ ok: true });
+    expect(has(g, 'dale')).toBe(true);
   });
 
   it('去过哪：只在黄昏算', () => {
@@ -99,10 +166,9 @@ describe('S3 钥匙', () => {
     expect(been(g, 'kid')).toBe(false);
     g.setClock(1, 18 * 60);
     expect(been(g, 'kid')).toBe(true);
-    expect(has(g, 'kid')).toBe(true);
   });
 
-  it('开出来的东西：广告、会员日、每天收盘的进账', () => {
+  it('开出来的东西：广告、会员日（那晚吧台不开）、每天收盘的进账', () => {
     const g = createGame(1, FEATURES);
     g.setClock(1, 9 * 60);
     expect(placeAd(g)).toEqual({ ok: false, reason: 'key' });
@@ -112,39 +178,40 @@ describe('S3 钥匙', () => {
     expect(g.s.cash).toBe(c0 - AD_FEE);
     expect(placeAd(g)).toEqual({ ok: false, reason: 'running' });
     grant(g, 'memberday', 't');
-    expect(holdMemberDay(g).ok).toBe(true);
-    expect(holdMemberDay(g)).toEqual({ ok: false, reason: 'soon' });
     grant(g, 'grounds', 't');
     grant(g, 'liquor', 't');
     grant(g, 'coach', 't');
+    expect(barOpenToday(g)).toBe(true);
+    expect(holdMemberDay(g).ok).toBe(true);
+    expect(barOpenToday(g)).toBe(false);
+    expect(holdMemberDay(g)).toEqual({ ok: false, reason: 'soon' });
     g.setClock(1, 23 * 60);
     const lines = g.s.lastClose?.lines ?? [];
     const amt = (k: string) => lines.find((l) => l.key === k)?.amount;
     expect(amt('grounds')).toBe(INCOME.grounds);
-    expect(amt('liquor')).toBe(INCOME.liquor);
+    expect(amt('liquor')).toBeUndefined(); // 会员日那晚吧台不开
     expect(amt('coach')).toBe(INCOME.coach);
     expect(amt('ad')).toBe(INCOME.ad);
     expect(amt('memberday')).toBe(INCOME.memberDay);
     expect(amt('memberday.cost')).toBe(-MEMBER_DAY_FEE);
-    // 第 6 天是周六：青训不开；会员日要隔 7 天
-    g.setClock(6, 11 * 60);
-    expect(holdMemberDay(g)).toEqual({ ok: false, reason: 'soon' });
+    g.setClock(2, 23 * 60);
+    expect(g.s.lastClose?.lines.find((l) => l.key === 'liquor')?.amount).toBe(INCOME.liquor);
     g.setClock(6, 23 * 60);
-    expect(g.s.lastClose?.lines.some((l) => l.key === 'coach')).toBe(false);
+    expect(g.s.lastClose?.lines.some((l) => l.key === 'coach')).toBe(false); // 周六
     g.setClock(8, 13 * 60);
     expect(holdMemberDay(g)).toEqual({ ok: false, reason: 'late' });
-    // 广告第 8 天停了
     g.setClock(8, 23 * 60);
     expect(g.s.lastClose?.lines.some((l) => l.key === 'ad')).toBe(false);
   });
 
-  it('存档能往返', () => {
+  it('存档能往返（读档后查询还在）', () => {
     const g = createGame(1, FEATURES);
     grant(g, 'kid', 't');
     g.setClock(1, 10 * 60);
     meet(g, 'coach');
     const g2 = createGame(1, FEATURES, JSON.parse(g.save()));
     expect(has(g2, 'kid')).toBe(true);
-    expect(progress(g2, 'coach')).toEqual({ done: 1, of: 2 });
+    expect(g2.query<(k: string) => boolean>('s3.has')('kid')).toBe(true);
+    expect(progress(g2, 'coach')).toEqual({ done: 1, of: 3 });
   });
 });
