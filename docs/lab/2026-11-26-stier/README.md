@@ -66,7 +66,7 @@ clubsite/hud/icons.ts 图标；各玩法自己的图标用 registerIcons 在自�
 
 `game`、`play`、`hud`（像素 HUD：`pop`、`peek`、`place`、`iris`、`addButton`/`removeButton`）、`kit`、`cast`、`day`、`scene`、`director`、`params`、
 `region(id)`（区域走近才建，别缓存）、`anchor(name)`（`anchors.ts` + 山谷给的 `town.*`）、`hasTown`、`chore(kind, n)`、`onStep`、`onFrame`、`onRegion`。
-互动点 id 加自己的前缀（`s5:tablet`）。**priority 设成 ≥ 1**（演员表里的人是 −1、场景的活是 0）：在人多的地方（排队的窗口、场边）你的动作才不会被"和 X 说话"抢走；站位点放在导航走得到、又在半径以内的地方，脚本里要测"从 3 米外按住走过去拿得到动作键"（S9 第 1 轮评判的教训）。
+互动点 id 加自己的前缀（`s5:tablet`）。**priority 设成 ≥ 1**（演员表里的人是 −1、场景的活是 0）：在人多的地方（排队的窗口、场边）你的动作才不会被"和 X 说话"抢走；站位点放在导航走得到、又在半径以内的地方，脚本里要测"从 3 米外按住走过去拿得到动作键"（S9 第 1 轮评判的教训）。**人多的地方用 `host.cast.mute(() => 条件)`**（一班正在跑且总监在岗位范围里、站在摊位窗口前……）：条件为真时场景里的人不出"和 X 说话"、点屏幕不选人，连按动作键不会误开人物卡（S9、JOBS-B 第 1 轮评判的教训；脚本里加"岗位上连按 30 下，开人物卡 = 0 次"）。手里的东西（`play.addItem`）的 id 是全局的，也加前缀（`s5:tablet`、`pk-crank`），不然不同场景同名会互相顶掉。
 
 人物（`host.cast`，`clubwalk/cast` 的 `CastMount`）给游戏层开的口子：`idOf(obj)`、`person(id)`（名字、身份、属性、特质）、`objOf(id)`、`bound()`（现在场景里对上的人）、
 `favor(id)`、`nudge(id, delta, 一句记忆)`（改好感并在人物卡"最近"留一行）、`clock()`、`whoOf(obj)`（界面上方那行字的小人头）、`open(id)`（人物卡）。

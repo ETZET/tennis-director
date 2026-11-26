@@ -27,17 +27,18 @@ import { DICT, type TKey, t, weekday } from './i18n';
 import { ICONS, type IconId, iconSpriteOf, MOODS, type MoodId, moodSprite, WEATHER_ICONS } from './icons';
 import { createIris, type Iris } from './iris';
 import { moodOf } from './mood';
+import { hudScale } from './scale';
 import { blit, spriteCanvas } from './sprite';
 import { HUD_CSS } from './style';
 
-export { lang, t } from './i18n';
+export type { ActIcon, GlyphId } from './glyphs';
+export { lang, type TKey, t } from './i18n';
 export type { IconId, MoodId } from './icons';
 export type { Iris } from './iris';
 export { createIris } from './iris';
 export { moodOf } from './mood';
-
-/** 界面纹素 → CSS 像素：2（第 4 轮评判：横屏 3 倍比参考重 1.7 倍，统一 2 倍；留成函数，以后按屏幕分档） */
-export const hudScale = () => 2;
+export { hudScale } from './scale';
+export * from './sheet';
 
 export interface HudButton {
   id: string;
@@ -90,13 +91,15 @@ export interface PixelHud {
   /** 点人：头上一个奶油色小框，名字 + 一句话 */
   peek(p: Peek | null): void;
   /** 反馈：弹出来的东西（可选）+ 一行字 */
-  pop(text: string, icon?: IconId | null, sec?: number, who?: Who | null): void;
+  pop(text: string, icon?: IconId | string | null, sec?: number, who?: Who | null): void;
   /** 地点名（进一个区域时上方淡出） */
   place(name: string): void;
   setDebug(on: boolean): void;
   /** 右下常驻按钮：加一个（同 id 先去掉旧的）/ 去掉（游戏层用：日志、平板……） */
   addButton(b: HudButton): void;
   removeButton(id: string): void;
+  /** 人物卡开着：这个人头顶一个草帽色的小箭头（卡讲的是画面里的谁）；null = 收起 */
+  focus(anchor: Anchor | null, dy?: number): void;
   readonly root: HTMLElement;
 }
 
@@ -104,6 +107,7 @@ export interface PixelHud {
 export function actionIcon(label: string): IconId {
   const reg = registeredActionIcon(label);
   if (reg) return reg as IconId;
+  if (/收钱/.test(label)) return 'coin';
   if (/说话|聊|签到/.test(label)) return 'talk';
   if (/电梯|货梯/.test(label)) return 'lift';
   if (/钥匙|代客|接车|停车|交车/.test(label)) return 'key';
@@ -509,6 +513,13 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   markEl.hidden = true;
   markEl.appendChild(view(spriteCanvas(ICONS.arrow, 'arrow')));
   root.appendChild(markEl);
+  // 人物卡开着时那个人头顶的箭头：草帽色（这一屏唯一的暖色），比互动点的奶油小箭头大一号
+  const focusEl = document.createElement('div');
+  focusEl.className = 'pxh-mark pxh-focus';
+  focusEl.hidden = true;
+  focusEl.appendChild(view(spriteCanvas(ICONS.focus, 'focus', true, CREAM), 2));
+  root.appendChild(focusEl);
+  let focusV: { a: Anchor; dy: number } | null = null;
   const moodsEl = document.createElement('div');
   moodsEl.className = 'pxh-moods';
   root.appendChild(moodsEl);
@@ -532,7 +543,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   toastEl.className = 'pxh-toast gone';
   root.appendChild(toastEl);
   let toastTimer = 0;
-  function pop(text: string, ic: IconId | null = null, sec = 1.8, who: Who | null = null) {
+  function pop(text: string, ic: IconId | string | null = null, sec = 1.8, who: Who | null = null) {
     toastEl.replaceChildren();
     if (ic) toastEl.appendChild(view(icon(ic), 2, 'pxh-item'));
     const row = document.createElement('div');
@@ -632,6 +643,10 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     setDebug,
     addButton,
     removeButton,
+    focus(a, dy = 2.2) {
+      focusV = a ? { a, dy } : null;
+      if (!a) focusEl.hidden = true;
+    },
     peek(p) {
       const now = performance.now();
       // 同一个人、那行字还在：第二次点他 = 开卡片
@@ -641,8 +656,15 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         p.onTap();
         return;
       }
-      peekV = p ? { ...p, until: now + (p.sec ?? 2.6) * 1000 } : null;
-      if (p) pop(p.line, null, p.sec ?? 2.6, p.who ?? { name: p.title, hair: INK, skin: CREAM, shirt: INK });
+      // 收起（开了人物卡：卡上已经有这句话了）
+      if (!p) {
+        peekV = null;
+        toastEl.classList.add('gone');
+        toastEl.classList.remove('tap');
+        return;
+      }
+      peekV = { ...p, until: now + (p.sec ?? 2.6) * 1000 };
+      pop(p.line, null, p.sec ?? 2.6, p.who ?? { name: p.title, hair: INK, skin: CREAM, shirt: INK });
     },
     frame() {
       // 转屏 / 改窗口：纹素倍数变了就重设所有像素图的大小、重画字
@@ -760,6 +782,13 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         const aw = markEl.offsetWidth;
         markEl.style.transform = `translate(${Math.round(p.x - aw / 2)}px, ${Math.round(p.y - markEl.offsetHeight)}px)`;
       }
+      // 人物卡的那个人
+      const fp = focusV ? anchorAt(focusV.a, focusV.dy) : null;
+      focusEl.hidden = !fp;
+      if (fp) {
+        const p = play.project(fp, w, h);
+        focusEl.style.transform = `translate(${Math.round(p.x - focusEl.offsetWidth / 2)}px, ${Math.round(p.y - focusEl.offsetHeight)}px)`;
+      }
       // 提示 → 上方一行字（挑得出东西就弹一个图标）
       if (ui.toast && ui.toast.id !== lastToast) {
         lastToast = ui.toast.id;
@@ -820,6 +849,7 @@ function showSheet() {
 }
 
 export { registerActionIcon } from './acticons';
-export { hasIcon, iconRows, iconSpriteOf, registerIcons } from './icons';
-export type { HudKit, KitButton, KitCard, KitRow, Tone, WheelOpt } from './kit';
-export { mountKit } from './kit';
+export { hasIcon, iconRows, iconSpriteOf, miniSpriteOf, registerIcons } from './icons';
+export type { HudKit, KitButton, KitCard, KitLogLine, KitRow, MountKitOpts, RingTint, Tone, WheelOpt } from './kit';
+export { giveChip, mountKit } from './kit';
+export { spriteCanvas } from './sprite';

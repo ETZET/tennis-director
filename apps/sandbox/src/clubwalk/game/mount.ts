@@ -8,6 +8,7 @@ import { type HudKit, mountKit, type PixelHud } from '../../clubsite/hud';
 import type { Hud, Play } from '../../clubsite/play';
 import type { AssetCtx } from '../../clubsite/render/ctx';
 import type { CastMount } from '../cast';
+import { portraitOf } from '../cast/pxcard';
 import { CLUB_ANCHORS } from './anchors';
 import type { GameHost, Presenter, RegionView } from './host';
 import { PRESENTERS } from './presenters';
@@ -22,6 +23,7 @@ export interface MountGameOpts {
   director: THREE.Object3D;
   params: URLSearchParams;
   assetCtx(variant?: number): AssetCtx;
+  makePerson(personId?: string | null, kind?: 'adult' | 'kid' | 'teen'): THREE.Object3D;
   region(id: string): RegionView | null;
   /** 现在接着的区域（mount 时补回调） */
   regionIds(): string[];
@@ -63,7 +65,17 @@ export function mountGame(o: MountGameOpts): GameMount {
     day.total = 6.5;
   }
 
-  const kit = mountKit({ play: o.play, canvas: o.canvas });
+  // 卡讲的是谁（KitCard.who）：演员表给肖像和场景里的人，像素 HUD 给头顶的草帽色箭头
+  const kit = mountKit({
+    play: o.play,
+    canvas: o.canvas,
+    focus: (a) => o.hud.focus(a),
+    who: (w) => {
+      const id = typeof w === 'string' ? w : (o.cast?.idOf(w) ?? null);
+      const p = id ? o.cast?.person(id) : undefined;
+      return { anchor: typeof w === 'string' ? (o.cast?.objOf(w) ?? null) : w, portrait: p ? portraitOf(p) : null };
+    },
+  });
   const steps = new Set<(dt: number) => void>();
   const frames = new Set<(dt: number) => void>();
   const regionFns = new Set<(id: string, v: RegionView) => void>();
@@ -80,6 +92,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     director: o.director,
     params,
     assetCtx: o.assetCtx,
+    makePerson: o.makePerson,
     region: o.region,
     anchor(name) {
       return CLUB_ANCHORS[name] ?? o.anchors?.()[name] ?? null;
@@ -115,13 +128,23 @@ export function mountGame(o: MountGameOpts): GameMount {
       rows: c.lines.map((l) => ({
         icon: ICON_OF[l.f] ?? 'note',
         text: l.text,
-        value: l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
+        value: l.amount === 0 ? undefined : l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
       })),
       total: c.total,
     });
   });
   // 日志按钮（因果日志，准则 3）
-  o.hud.addButton({ id: 'log', icon: 'cal', label: '日志', onTap: () => kit.log(game.s.log) });
+  o.hud.addButton({ id: 'log', icon: 'log', label: '日志', onTap: () => kit.log(game.s.log) });
+
+  // 游戏层建好之前就接上的区域（开局就在画面里的前台、代客）：现在补挂 onChore（之后接上的走 attached）
+  const hookChore = (id: string) => {
+    const v = o.region(id);
+    if (v?.jobs?.onChore && !choreHooked.has(id)) {
+      choreHooked.add(id);
+      v.jobs.onChore((kind, n) => host.chore(kind as ChoreKind, n ?? 1));
+    }
+  };
+  for (const id of o.regionIds()) hookChore(id);
 
   for (const P of PRESENTERS as Presenter[]) {
     try {
@@ -173,10 +196,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     attached(id) {
       const v = o.region(id);
       if (!v) return;
-      if (v.jobs?.onChore && !choreHooked.has(id)) {
-        choreHooked.add(id);
-        v.jobs.onChore((kind, n) => host.chore(kind as ChoreKind, n ?? 1));
-      }
+      hookChore(id);
       for (const fn of regionFns) fn(id, v);
     },
   };

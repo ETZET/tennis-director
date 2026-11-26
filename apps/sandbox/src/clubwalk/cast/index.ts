@@ -19,6 +19,8 @@ import { createCard } from './card';
 import { Commute } from './commute';
 import type { CastCtx, NowInfo } from './ctx';
 import { accentMid } from './portrait';
+import { createPxBoard } from './pxboard';
+import { addCardRow, type CardRowFn, createPxCard, shortName } from './pxcard';
 import { createRoster } from './roster';
 import { loadState, saveState } from './save';
 import { injectCastCss } from './style';
@@ -46,6 +48,8 @@ export interface MountCastOpts {
    */
   quiet?: boolean;
   peek?: (p: Peek | null) => void;
+  /** 人物卡开着：标出画面里的这个人（null = 收起） */
+  focus?: (anchor: THREE.Object3D | null, dy: number) => void;
 }
 
 export interface CastMount {
@@ -81,6 +85,18 @@ export interface CastMount {
   nudge(id: string, delta: number, line: string): number;
   /** 今天几点（演员表的钟：分钟）、第几天 */
   clock(): { day: number; minute: number };
+  /**
+   * 安静区（游戏层用）：fn() 为真时，场景里的人不出"和 X 说话"的动作键、点屏幕也不选人（岗位上干活、摊位窗口前，别被排队的人抢走）。
+   * 返回移除函数。fn 每帧调，要便宜；常见写法：() => 一班正在跑 && 总监在岗位的范围里
+   */
+  mute(fn: () => boolean): () => void;
+  /** 他的记忆（人物卡"最近"那几行，最新的在后）：{ day, minute, text, favor } */
+  memories(id: string): readonly { day: number; minute: number; text: string; favor: number }[];
+  /**
+   * 人物卡第一层给游戏层留的一行（在 6 个固定槽上面）：fn(personId) 返回 { icon, text, buttons? } 或 null（这个人没有）。
+   * S7 他想做的事 + 陪他去 / 叫他过来、S5 前科都放这儿，不另弹卡。返回移除函数。按钮按了以后卡会重画。
+   */
+  cardRow(fn: CardRowFn): () => void;
 }
 
 /** 互动点：总监多近才给人注册（米） */
@@ -180,8 +196,16 @@ export function mountCast(o: MountCastOpts): CastMount {
     clock: () => clockText(state),
   };
 
-  const roster = createRoster(ctx, ui);
-  const card = createCard(ctx, ui);
+  // 像素界面：半屏的像素人物卡、"今天的人"看板（pxcard / pxboard）；旧界面还是全屏的文字卡、名册表
+  const roster = o.quiet ? createPxBoard(ctx) : createRoster(ctx, ui);
+  const card = o.quiet
+    ? createPxCard(ctx, (id) => {
+        // 开着卡：上方那行字收起（卡上有这句话），这个人头顶一个箭头
+        if (id) o.peek?.(null);
+        const b = id ? binder.objOf(id) : undefined;
+        o.focus?.(b ? b.obj : null, b ? headHeight(b.kind) + 0.6 : 0);
+      })
+    : createCard(ctx, ui);
   const panelOpen = () => roster.isOpen() || card.isOpen();
 
   openBtn.addEventListener('click', () => roster.open());
@@ -390,7 +414,7 @@ export function mountCast(o: MountCastOpts): CastMount {
   }
   function whoOfPerson(p: CastPerson): Who {
     const lk = p.look;
-    return { name: p.name.split(' ')[0], hair: HAIR[lk.hair][1], skin: SKIN[lk.skin][0], shirt: CLOTH[lk.shirt][0] };
+    return { name: shortName(p), hair: HAIR[lk.hair][1], skin: SKIN[lk.skin][0], shirt: CLOTH[lk.shirt][0] };
   }
   /** 点人：画面上方一行字（名字 + 他自己的一句话）；那行字还在的时候再点他一次（或点那行字）= 开卡片 */
   function peekAt(id: string, b: Bound) {
@@ -402,7 +426,7 @@ export function mountCast(o: MountCastOpts): CastMount {
       who: whoOfPerson(p),
       anchor: b.obj,
       dy: headHeight(b.kind) + 0.3,
-      title: p.name.split(' ')[0],
+      title: shortName(p),
       line: now.thought || '……',
       sec: 6,
       onTap: () => card.open(id, nearList()),
@@ -419,6 +443,12 @@ export function mountCast(o: MountCastOpts): CastMount {
 
   // ── 场景里点人：附近的人注册互动点 ──
   const inters = new Map<string, { obj: THREE.Object3D; at: THREE.Vector3; h: number; remove: () => void }>();
+  /** 安静区（mute）：任何一个为真，人就不抢动作键、不被点屏幕选中 */
+  const mutes = new Set<() => boolean>();
+  const muted = () => {
+    for (const f of mutes) if (f()) return true;
+    return false;
+  };
   function refreshInters() {
     const keep = new Set<string>();
     for (const b of binder.bound) {
@@ -445,7 +475,7 @@ export function mountCast(o: MountCastOpts): CastMount {
         priority: -1,
         label: TXT.talkTo(name.split(' ')[0]),
         autoUse: true,
-        canUse: () => !panelOpen(),
+        canUse: () => !panelOpen() && !muted(),
         onUse: () => {
           const bb = binder.objOf(id);
           if (bb) openNear(id, bb);
@@ -470,7 +500,7 @@ export function mountCast(o: MountCastOpts): CastMount {
   // 点到的地方离某个人的互动点 ≤ 30 像素就是点他；不然照常（地面、场景里的活）
   const origTap = play.tapScreen.bind(play);
   play.tapScreen = (x, y, W, H) => {
-    if (!play.isBusy() && !panelOpen()) {
+    if (!play.isBusy() && !panelOpen() && !muted()) {
       let best = '';
       let bd = 30;
       for (const [iid, v] of inters) {
@@ -619,6 +649,14 @@ export function mountCast(o: MountCastOpts): CastMount {
       return after - before;
     },
     clock: () => ({ day: state.day, minute: state.minute }),
+    memories: (id) => memOf(state, id, CAST.get(id)).memory,
+    mute(fn) {
+      mutes.add(fn);
+      return () => mutes.delete(fn);
+    },
+    cardRow(fn) {
+      return addCardRow(fn);
+    },
     whoOf(anchor) {
       const b = binder.bound.find((x) => x.obj === anchor);
       const p = b ? CAST.get(b.id) : null;
