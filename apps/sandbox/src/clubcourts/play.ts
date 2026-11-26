@@ -103,6 +103,25 @@ export function registerCourtsJobs(
   const wp = (o: THREE.Object3D, dy = 0) => o.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, dy, 0));
   const heldId = () => play.held()?.id ?? '';
 
+  // ── 游戏层（大脚怪 S1 顶岗 / S2 熟练；docs/lab/2026-11-26-stier/jobs-grounds.md）──
+  const choreFns: ((kind: string, n?: number) => void)[] = [];
+  const chore = (kind: string, n = 1) => {
+    if (n > 0) for (const f of choreFns) f(kind, n);
+  };
+  /** 换了工具：吹得更猛（blowK）、捡球器装得多（pickMax）；自动续球；有员工 */
+  let blowK = 1;
+  let autoFeed = false;
+  let blowT = 0;
+  let sqDone = 0;
+  let ballsAcc = 0;
+  const BALL_UNIT = 10;
+  const addBalls = (n: number) => {
+    ballsAcc += n;
+    const k = Math.floor(ballsAcc / BALL_UNIT);
+    ballsAcc -= k * BALL_UNIT;
+    chore('courts.balls', k);
+  };
+
   // NPC 挡路；教练的球车也挡
   play.addBlocker(() => life.people());
   play.addBlocker(() => ({ x: life.cart.obj.position.x, z: life.cart.obj.position.z, r: 0.5 }));
@@ -129,7 +148,13 @@ export function registerCourtsJobs(
         D.updateMatrixWorld(true);
         const n = ud.nozzle?.() as THREE.Vector3 | undefined;
         const d = ud.nozzleDir?.() as THREE.Vector3 | undefined;
-        if (n && d) life.blowAt(n, d, dt);
+        if (n && d) life.blowAt(n, d, dt * blowK);
+        // 吹满 3 秒算一个单位
+        blowT += dt;
+        if (blowT >= 3) {
+          blowT -= 3;
+          chore('courts.sand');
+        }
         return true;
       },
     },
@@ -188,6 +213,11 @@ export function registerCourtsJobs(
             const s = play.state();
             const moved = life.member.squeegee(tip.x, tip.z, Math.sin(s.yaw), Math.cos(s.yaw), 0.9);
             if (moved > 0.02) splash(tip, s.yaw);
+            // 推满两下算一个单位
+            if (moved > 0.02 && Math.floor(sqT / 1.6) !== sqDone) {
+              sqDone = Math.floor(sqT / 1.6);
+              if (sqDone % 2 === 0) chore('courts.squeegee');
+            }
           }
         }
         return true;
@@ -239,7 +269,7 @@ export function registerCourtsJobs(
   const pickerObj = objs.get('picker') as THREE.Object3D;
   const groundPicker = pickerObj.userData.picker as THREE.Object3D | undefined;
   const handPicker = ud.picker as THREE.Object3D | undefined;
-  const PICK_MAX = 60;
+  let PICK_MAX = 60;
   let inPicker = 0;
   const setPicker = (n: number) => {
     inPicker = Math.max(0, Math.min(PICK_MAX, n));
@@ -282,6 +312,7 @@ export function registerCourtsJobs(
           const cage = handPicker ? wp(handPicker, 0.3) : wp(D, 1.2);
           pour(cage, wp(cart, 0.95), n);
           life.cart.add(n);
+          addBalls(n);
           setPicker(inPicker - n);
           p.toast(`倒进球车 ${n} 个 · 车里 ${life.cart.count()}`);
         },
@@ -331,6 +362,7 @@ export function registerCourtsJobs(
           const tip = (ud.toolTip?.() as THREE.Vector3 | null) ?? wp(hopper, 0.8);
           pour(tip, wp(machine, 1.0), n);
           life.machine.add(n);
+          chore('courts.machine');
           life.hopper.set(life.hopper.count() - n);
           p.toast(`加了 ${n} 个 · 机器里 ${life.machine.count()}`);
         },
@@ -356,6 +388,7 @@ export function registerCourtsJobs(
           const cage = handPicker ? wp(handPicker, 0.3) : wp(D, 1.2);
           pour(cage, wp(hopper, 0.8), n);
           life.hopper.set(life.hopper.count() + n);
+          addBalls(n);
           setPicker(inPicker - n);
           p.toast(`倒进球篮 ${n} 个 · 篮里 ${life.hopper.count()}`);
         },
@@ -426,11 +459,88 @@ export function registerCourtsJobs(
   showStats();
   let lastPhase = '';
 
+  // 员工（教出来的）：站在教练的球车边，隔一阵往球车、发球机里补球（比总监慢）
+  const staffObj = env.make('coach', 1);
+  staffObj.name = 'courts:staff';
+  staffObj.userData.setProp?.('picker');
+  staffObj.visible = false;
+  scene.add(staffObj);
+  let staffT = 0;
+  let feedT = 0;
+  /** 会员场（outer_1）+ 两片青训场 */
+  const inZone = () => {
+    const { x, z } = D.position;
+    return (x > -34 && x < 0 && z > 15 && z < 35) || (x > -34 && x < 34 && z > -3 && z < 15);
+  };
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
   return {
+    /** 游戏层：sand / dry 相对开局（0.15 = 开局那么脏、1 = 干净）、balls 球车和发球机够不够；_work = 手里拿着这里的工具 */
+    probe(): Record<string, number> {
+      const r = life.courtReport();
+      return {
+        sand: clamp01(1.15 - r.sand),
+        dry: clamp01(1.15 - r.water),
+        balls: 0.5 * Math.min(1, life.cart.count() / 40) + 0.5 * Math.min(1, life.machine.count() / 50),
+        _work: inZone() && ['blower', 'squeegee', 'picker', 'hopper'].includes(heldId()) ? 1 : 0,
+      };
+    },
+    tune(key: string, v: number) {
+      switch (key) {
+        case 'courts.pickerCap':
+          PICK_MAX = v;
+          break;
+        case 'courts.pickerSpeed':
+          if (v > 0) (picker.spec as { carrySpeed?: number }).carrySpeed = v;
+          break;
+        case 'courts.blowK':
+          blowK = v;
+          break;
+        case 'courts.autoFeed':
+          autoFeed = v > 0;
+          break;
+        case 'courts.mess':
+          // 一节课打下来：球车、发球机见底
+          if (v) {
+            life.cart.add(-Math.round(life.cart.count() * 0.8));
+            life.machine.add(-Math.round(life.machine.count() * 0.8));
+          }
+          break;
+        case 'courts.staff':
+          staffObj.visible = v > 0;
+          if (v > 0) {
+            staffObj.position.set(cart.position.x - 1.4, 0, cart.position.z + 0.8);
+            staffObj.rotation.y = Math.PI / 2;
+          }
+          break;
+      }
+    },
+    onChore(cb: (kind: string, n?: number) => void) {
+      choreFns.push(cb);
+    },
     /** 每步（play.update、life.update 之后） */
     update(dt: number) {
       const s = play.state();
       life.setDirector(D.position);
+      if (staffObj.visible) {
+        staffT += dt;
+        staffObj.userData.pose?.(
+          staffT % 14 < 1.6 ? 'dump' : 'idle',
+          staffT % 14 < 1.6 ? (staffT % 14) / 1.6 : undefined,
+        );
+        staffObj.userData.update?.(dt);
+        if (staffT % 14 < dt) {
+          if (life.cart.count() < 45) life.cart.add(6);
+          else if (life.machine.count() < 60) life.machine.add(6);
+        }
+      }
+      if (autoFeed) {
+        feedT += dt;
+        if (feedT > 20) {
+          feedT = 0;
+          if (life.machine.count() < 30) life.machine.add(10);
+        }
+      }
 
       // 捡球器：推着走时笼子经过的散球收进来
       if (heldId() === 'picker' && handPicker) {

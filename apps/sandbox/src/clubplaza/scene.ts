@@ -260,8 +260,10 @@ export function createPlazaRegion(host: RegionHost, kit = createPlazaKit(host)):
       // 大世界：日常在第一次 attach 的时候建（play 早就有了）
       if (!life) region.startLife(play);
       if (!life) return null;
-      jobs = registerPlazaJobs(play, life);
-      return { step: () => {} };
+      const j = registerPlazaJobs(play, life, (a, v) => makeAsset(a, v).obj);
+      jobs = j;
+      // 游戏层（大脚怪 S1 / S2）：探针、参数、活的计数
+      return { step: () => {}, probe: j.probe, tune: j.tune, onChore: j.onChore };
     },
     counts,
     debug: { own: Object.keys(OWN), reused: Object.keys(REUSED), palOpts: kit.palOpts },
