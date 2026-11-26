@@ -202,6 +202,8 @@ export function presentPatrol(host: GameHost): void {
     intro();
   }
   hud.addButton({ id: 's5:tablet', icon: 's5-tablet', label: TXT.btn, onTap: toggle, pressed: out });
+  // 拿着平板时：场景里的人不抢动作键、点屏幕不选人（点人 = 巡查）
+  cast.mute(() => out());
 
   /** 每天第一次掏平板（或者刚升了阶段）：这个阶段盯哪两种、罚多少、错单 */
   function intro() {
@@ -392,6 +394,7 @@ export function presentPatrol(host: GameHost): void {
     const me = g?.members.find((x) => x.id === who);
     if (!g || !me) return;
     modal = true;
+    hud.focus(me.obj);
     try {
       me.obj.getWorldPosition(tv);
       play.busy({ name: 's5-tablet', dur: 0.5, pose: 'idle', face: [tv.x, tv.z] });
@@ -419,6 +422,7 @@ export function presentPatrol(host: GameHost): void {
       }
     } finally {
       modal = false;
+      hud.focus(null);
     }
   }
   /** 转盘钉在总监下方（拇指区；不盖住被开单的人） */
@@ -468,7 +472,7 @@ export function presentPatrol(host: GameHost): void {
         if (p.shoes !== undefined) facts.push(p.shoes ? '黑底' : '白底');
         if (p.dog) facts.push('狗');
       }
-      if (p.expiry !== undefined) facts.push(p.expiry === null ? '无卡' : `卡${p.expiry}天`);
+      if (p.expiry !== undefined) facts.push(p.expiry === null ? '无卡' : `卡到${p.expiry}`);
       rows.push({
         icon: faceIcon(cp),
         text: `${p.id === focus ? '▸' : ''}${cp.name.split(' ')[0]}·${tagOf(p.id)}${recTxt}`,
@@ -625,7 +629,16 @@ export function presentPatrol(host: GameHost): void {
     for (const spec of GROUP_SPECS) {
       const gd = groupDay(game, spec.id);
       const g = groupOf(spec.id);
-      const lead = g?.members[0];
+      // 标记挂在这组里离总监最近的那个人头上（带头的人可能在场地另一头、画面外）
+      let lead: { id: string; obj: THREE.Object3D } | undefined;
+      let ld = Number.POSITIVE_INFINITY;
+      for (const m of g?.members ?? []) {
+        const d = flat(m.obj);
+        if (d < ld) {
+          ld = d;
+          lead = m;
+        }
+      }
       let c = centers.get(spec.id);
       if (!c) {
         const [x, z] = courtCenter(spec);
@@ -647,7 +660,18 @@ export function presentPatrol(host: GameHost): void {
       const tone = vd ? (vd.kind === 'pass' ? 'plain' : vd.fair ? 'gain' : 'loss') : busy ? 'coin' : 'plain';
       const key = `s5:g:${spec.id}`;
       // 指针：没查完的组才指
-      if (!vd) ptrs.set(key, () => cc, icon, spec.color);
+      const lo = lead?.obj;
+      const at = lo
+        ? () => {
+            lo.getWorldPosition(cc);
+            cc.y += 2.3;
+            return cc;
+          }
+        : () => {
+            const [x, z] = courtCenter(spec);
+            return cc.set(x, 2.5, z);
+          };
+      if (!vd) ptrs.set(key, at, icon, spec.color);
       else ptrs.clear(key);
       if (ptrs.off(key) || !lead) kit.mark(key, null);
       else kit.mark(key, lead.obj, icon, tone);

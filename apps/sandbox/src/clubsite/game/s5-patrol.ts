@@ -687,9 +687,9 @@ export function ticket(
   g.log({
     f: 's5',
     key: 'ticket',
-    text: `因为${nameOf(who)}${list.map((v) => V_NAME[v]).join('、')}，总监开了提醒单（+${fee}），他好感 ${d0}${
+    text: `因为${nameOf(who)}${list.map((v) => V_NAME[v]).join('、')}，总监开了提醒单（+${fee}），${nameOf(who)}好感 ${d0}${
       ties.length ? `，${ties.map((e) => `${nameOf(e.who)}（${e.rel}）`).join('、')}也不高兴` : ''
-    }${cancel ? `；他放话明天不来了（−${cancel}）` : ''}`,
+    }${cancel ? `；${nameOf(who)}放话明天不来了（−${cancel}）` : ''}`,
     who,
     cash: fee,
     favor: d0,
