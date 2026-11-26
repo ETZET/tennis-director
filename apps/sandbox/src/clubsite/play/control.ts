@@ -375,8 +375,19 @@ export function createPlay(opts: PlayOpts): Play {
     }
     return best;
   };
+  /**
+   * 动作键的目标：范围里的互动点。手里拿着能用的工具时，priority < 0 的互动点（演员表里"和 X 说话"）让给工具的"用"，
+   * 免得在人多的地方干活按出别的东西（大脚怪 S 档第 1 轮评判）
+   */
   const useTarget = () =>
-    nearby((it, s) => !!(it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true) && lab(it.label, s)));
+    nearby((it, s) => {
+      if (!(it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true) && lab(it.label, s))) return false;
+      if ((it.priority ?? 0) < 0) {
+        const u = held?.spec.use;
+        if (u && (u.canUse?.(s) ?? true) && lab(u.label, s)) return false;
+      }
+      return true;
+    });
   const putTarget = (item: Item) => nearby((it, s) => !!(it.onPutDown && (it.accepts?.(item, s) ?? false)));
   const pickTarget = () => nearby((it, s) => !!(it.onPickUp && (it.canPickUp?.(s) ?? true) && lab(it.pickLabel, s)));
   const groundItem = (): Item | null => {
