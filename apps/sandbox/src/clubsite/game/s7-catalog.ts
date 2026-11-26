@@ -316,8 +316,19 @@ export function taOf(p: CastPerson): '他' | '她' {
 }
 
 /** 一天里的哪段（说话用） */
-function partOfDay(minute: number): string {
-  return minute < 10 * 60 ? '一早上' : minute < 13 * 60 ? '一上午' : minute < 17 * 60 ? '一下午' : '一天';
+/** 干了多久（说话用）：10 点前"刚开张"，下午"一上午"，傍晚以后"一天" */
+function workedFor(minute: number, verb: '卖' | '忙' | '教'): string {
+  if (minute < 10 * 60) return verb === '卖' ? '刚开张' : verb === '忙' ? '刚上班' : '刚上完一节';
+  return `${verb}了${minute < 12 * 60 ? '一早上' : minute < 17 * 60 ? '一上午' : '一天'}`;
+}
+
+/** 岗位前等着的人怎么叫：摊主 = 摊前，场地 / 球场的人 = 场上，前台、会所 = 柜台 */
+export function waitingWord(p: CastPerson): string {
+  if (p.role === 'vendor') return '摊前在等';
+  const scene = p.homes[0]?.scene;
+  if (scene === 'clubdesk' || scene === 'clubhouse' || scene === 'clubpark') return '柜台在等';
+  if (p.role === 'coach' || /场|球|裁判|维护/.test(p.title)) return '场上在等';
+  return '这边在等';
 }
 
 /**
@@ -328,9 +339,9 @@ export function reasonOf(p: CastPerson, w: WishDef, minute: number): string {
   const verb = w.text.replace(/^想/, '');
   const has = (t: string) => p.traits.includes(t);
   const liked = w.likes ? p.likes.find((l) => w.likes?.test(l)) : undefined;
-  if (p.role === 'vendor') return `卖了${partOfDay(minute)}，想${verb}`;
-  if (p.role === 'staff') return `忙了${partOfDay(minute)}，想${verb}`;
-  if (p.role === 'coach') return `教了${partOfDay(minute)}，想${verb}`;
+  if (p.role === 'vendor') return `${workedFor(minute, '卖')}，想${verb}`;
+  if (p.role === 'staff') return `${workedFor(minute, '忙')}，想${verb}`;
+  if (p.role === 'coach') return `${workedFor(minute, '教')}，想${verb}`;
   if (w.kind === 'eat' && has('foodie')) return `饿了，想${verb}`;
   if (liked && liked.length <= 5) return `说起${liked}……想${verb}`;
   if (has('tired') || has('oldinjury')) return `有点累，想${verb}`;
@@ -338,5 +349,9 @@ export function reasonOf(p: CastPerson, w: WishDef, minute: number): string {
   if (has('sporty') && w.kind === 'eat') return `练完渴了，想${verb}`;
   if (has('shy')) return `不麻烦的话……想${verb}`;
   if (has('curious')) return `第一次来，想${verb}`;
-  return w.text;
+  // 没有对得上的：按题的种类给一句（每道题都有"为什么"）
+  if (w.kind === 'eat') return minute < 11 * 60 ? `还没吃早饭，想${verb}` : `到点了，想${verb}`;
+  if (w.kind === 'meet') return `老听人说起，想${verb}`;
+  if (w.kind === 'see') return `听说今天热闹，想${verb}`;
+  return minute < 12 * 60 ? `趁早上凉快，想${verb}` : `天这么好，想${verb}`;
 }

@@ -1,15 +1,15 @@
 // S7 陪他做他想做的事 + 叫人离岗（演出）。纯逻辑在 clubsite/game/s7-wishes.ts；说明在 docs/lab/2026-11-26-stier/wishes.md。
 //
 // 玩家看到的：
-//   - 点一个人：上方那行字换成他为什么想做什么（"卖了一上午，想看红土场打球"，带图标和一只小手 = 能点）；再点他 / 点那行字 →
-//     拇指区一张卡：做到几成、几件到好朋友、要付什么（吃的每份的钱；在岗的人：他的岗位关门、每 10 分钟掉多少声望、摊前在等几个人）
-//     →「陪他去」（当面 / 先走过去）或「叫他过来」（见过面、5.5 米外：总监不动，举手一叫，他放下手里的事走过来）。
-//   - 他排在总监身后（最多 3 个，wishes-follow.ts），头上一块圆牌：他那件事的图标 + 黄的进度；每个目的地一块引路牌。
-//   - 到了地方他就近坐上长椅（池边、树下就躺下），看球的鼓掌冒"好球！"；吃喝的摊主递过来、他接过去，每份俱乐部付钱。
-//     总监按住动作键"一起看 / 陪她歇会 / 一起吃"= 陪着，圈涨得快一倍。圈只涨不退；满了好感一截、心形炸开、他说下一件，或者累了回去。
-//   - 叫走在岗的人：他的位置空着，岗位前横一个红白条的拦路架（头上一个"？"泡），旁边等着的人冒"算了…"真的放弃（好感掉）；
-//     收盘结算卡上那一行画成声望（"饮料车关了 41 分钟 · 声望 −1.6"）；第二天他念叨"昨天的客人都跑了…"。
-//   - 点跟着的人：一张小卡 +「让他回去」。好感满的人以后见到总监会走过来挥手打招呼（一天一次）。
+//   - 点一个人 → 人物卡（clubwalk/cast 的像素半屏卡）第一层多一行（cast.cardRow）：他为什么想做什么（"刚开张，想看红土场打球"）+ 一个按钮
+//    「陪他去」（当面 / 先走过去）或「叫他过来」（见过面、5.5 米外：点他直接开卡，总监不跑；按下去总监举手，他喊"收摊！"、盖上布、走过来），
+//     按钮上画代价：几件到好朋友、多久、吃的一共多少钱、岗位关门（声望 / 10 分钟）、岗位前在等几个人。
+//   - 他排在总监身后（最多 3 个，wishes-follow.ts），头上一个暖黄的进度环（中间是他那件事的图标）；每个目的地一块引路牌。
+//   - 到了地方他就近坐上长椅（挑头上没挡着的；池边、树下就躺下）。隔一会儿他回头看你（头上一颗心）：2 秒内点他 / 按动作键 = 一起鼓掌、
+//     回应他，圈涨一截、冒心；错过不扣。总监站在他 2.5 米内就算陪着（圈涨得快一半）。吃喝的摊主递过来、他接过去，每份俱乐部付钱。
+//   - 叫走在岗的人：位置空着，红白拦路架 +"暂停营业？"泡，摊上盖布；等着的人"人呢？"，等久了"算了…"真的转身走开一段（好感掉）；
+//     收盘结算卡那一行画成声望，下面一行扑空的客人和少做的生意；第二天他念叨"昨天的客人都跑了…"。
+//   - 点跟着的人 → 他的人物卡，那一行是"让他回去"。好感满的人以后见到总监会走过来挥手打招呼（一天一次）。
 // 规矩：状态只在 clubsite/game；这里只读状态、调命令、画。随机只用本文件的种子流（只决定谁抱怨、说哪句），不用 Math.random。
 import * as THREE from 'three';
 import { CAST } from '../../clubsite/cast';
@@ -41,10 +41,9 @@ import {
   taOf,
   type WishDef,
   type WishDone,
+  waitingWord,
 } from '../../clubsite/game/s7-wishes';
-import { type KitRow, type Peek, registerActionIcon } from '../../clubsite/hud';
-import { iconSpriteOf } from '../../clubsite/hud/icons';
-import { blit, spriteCanvas } from '../../clubsite/hud/sprite';
+import { type KitRow, registerActionIcon } from '../../clubsite/hud';
 import type { BaseCtx } from '../../clubsite/render/ctx';
 import { box } from '../../clubsite/render/geo';
 import { headHeight } from '../cast/bind';
@@ -89,6 +88,11 @@ const TXT = {
   memo: (ta: string, w: WishDef) => `总监陪${ta}${w.text.replace(/^想/, '')}`,
   pct: (p: number) => `${Math.round(p * 100)}%`,
   hearts: (d: number, g: number) => `${d}/${g}`,
+  reopen: '回去开门',
+  closeUp: '收摊！',
+  lostBiz: (n: number) => (n ? `${n} 个客人扑空 · 少做的生意` : '少做的生意'),
+  /** 回头看你时动作键上的字 */
+  momentLabel: (w: WishDef, ta: string) => (w.kind === 'see' && w.pose === 'clap' ? '一起鼓掌' : `回应${ta}`),
   /** 陪着的动作键 */
   withLabel: (w: WishDef, ta: string) =>
     w.kind === 'eat' ? '一起吃' : w.kind === 'meet' ? '一起聊' : w.kind === 'see' ? '一起看' : `陪${ta}歇会`,
@@ -108,7 +112,15 @@ const TXT = {
 
 /** 当面：卡上"陪他去"的距离（米）；见过面：走到多近算 */
 const NEAR_CARD = 5.5;
-const MET_R = 4.6;
+const MET_R = 6;
+/** 远远叫来的人走过来多快（米/秒）：走的，离岗这一拍看得清 */
+const CALL_V = 1.5;
+/** 回头看你：窗口几秒、点了涨几成、隔多久一次 */
+const MOMENT_SEC = 2.2;
+const MOMENT_GAIN = 0.12;
+/** 总监站在他多近算陪着、圈涨得快多少 */
+const COMPANY_R = 2.5;
+const COMPANY_K = 1.5;
 /** 吃喝：在摊前站多久算一份（秒）；摊前多大一片算"在摊前" */
 const PORTION_SEC = 7;
 const STALL_R = 6;
@@ -116,8 +128,6 @@ const STALL_R = 6;
 const GREET_R = 8;
 /** 点远处的人：多远以内的人点得到（米） */
 const PICK_R = 32;
-/** 那行字亮多久（秒）：这段时间里再点他 / 点那行字 = 开卡 */
-const PEEK_SEC = 8;
 
 interface Target {
   zone: Zone | null;
@@ -230,7 +240,9 @@ export function presentWishes(host: GameHost): void {
     onHome(id) {
       arrived(g, id);
       removeSign(id);
-      ui.plate(`s7:${id}`, null);
+      cloths.get(id)?.removeFromParent();
+      cloths.delete(id);
+      kit.ring(`s7:${id}`, null);
     },
     onGreet(id, obj) {
       play.say(obj, pick(TXT.greet), 2.6);
@@ -301,9 +313,10 @@ export function presentWishes(host: GameHost): void {
   }
 
   // ── 长椅（陪他坐）：区域里名字是 slot:bench* 的，第一次要的时候找一遍记下来 ──
-  const benchCache = new Map<string, { x: number; z: number; yaw: number }[]>();
-  function benches(): { x: number; z: number; yaw: number }[] {
-    const out: { x: number; z: number; yaw: number }[] = [];
+  type Bench = { x: number; z: number; yaw: number; root: THREE.Object3D };
+  const benchCache = new Map<string, Bench[]>();
+  function benches(): Bench[] {
+    const out: Bench[] = [];
     for (const id of SCENES) {
       const v = host.region(id);
       if (!v?.visible) continue;
@@ -318,7 +331,7 @@ export function presentWishes(host: GameHost): void {
           const p = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
           o.getWorldQuaternion(q);
           e.setFromQuaternion(q, 'YXZ');
-          (list as { x: number; z: number; yaw: number }[]).push({ x: p.x, z: p.z, yaw: e.y });
+          (list as Bench[]).push({ x: p.x, z: p.z, yaw: e.y, root: v.root });
         });
         benchCache.set(id, list);
       }
@@ -326,7 +339,24 @@ export function presentWishes(host: GameHost): void {
     }
     return out;
   }
-  /** 离 (x, z) 最近、r 以内、范围里、没人坐的长椅座位 */
+  const inPerson = (o: THREE.Object3D) => {
+    for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q.userData.isPerson) return true;
+    return false;
+  };
+  /** 座位头上有没有东西挡着（伞、棚）：从坐着的人头那么高往上照 4 米（俯视下挡着的人看不见） */
+  const upRay = new THREE.Raycaster();
+  const coverCache = new Map<string, boolean>();
+  function covered(root: THREE.Object3D, x: number, z: number): boolean {
+    const k = `${x.toFixed(2)},${z.toFixed(2)}`;
+    const c = coverCache.get(k);
+    if (c !== undefined) return c;
+    upRay.set(new THREE.Vector3(x, 1.25, z), new THREE.Vector3(0, 1, 0));
+    upRay.far = 4;
+    const hit = upRay.intersectObject(root, true).some((h) => h.object.visible && !inPerson(h.object));
+    coverCache.set(k, hit);
+    return hit;
+  }
+  /** 离 (x, z) 最近、r 以内、范围里、没人坐、头上没挡着的长椅座位 */
   function freeSeat(x: number, z: number, r: number, zone: Zone | null, self: string): Spot | null {
     const taken: [number, number][] = [];
     for (const b of cast?.bound() ?? []) {
@@ -344,6 +374,7 @@ export function presentWishes(host: GameHost): void {
         if (d > bd) continue;
         if (zone && !inZone(zone, sx, sz)) continue;
         if (taken.some(([tx, tz]) => Math.hypot(tx - sx, tz - sz) < 0.5)) continue;
+        if (covered(b.root, sx, sz)) continue;
         bd = d;
         best = { x: sx, z: sz, yaw: b.yaw, seat: 0.5, pose: 'sit', prop: null };
       }
@@ -382,112 +413,10 @@ export function presentWishes(host: GameHost): void {
     };
   }
 
-  // ── 点人：上方那行字换成他想做的事（名字一律中文） ──
-  const origPeek = hud.peek.bind(hud);
-  let lastPeek: { title: string; until: number } | null = null;
-  let peekPlate: { id: string; obj: THREE.Object3D; until: number } | null = null;
-  hud.peek = (p: Peek | null) => {
-    if (!p) return origPeek(p);
-    const now = performance.now();
-    const obj = p.anchor as THREE.Object3D;
-    const id = (obj as { isObject3D?: boolean }).isObject3D ? cast.idOf(obj) : null;
-    const person = id ? cast.person(id) : undefined;
-    if (!id || !person) return origPeek(p);
-    const title = person.nameZh;
-    const who = p.who ? { ...p.who, name: title } : null;
-    const second = !!lastPeek && lastPeek.title === title && lastPeek.until > now;
-    if (!eligible(person) || follow.has(id)) {
-      lastPeek = null;
-      return origPeek({ ...p, title, who });
-    }
-    const v = hear(g, person);
-    let line = p.line;
-    let icon: string | null = null;
-    if (v.full) icon = 's7.heart';
-    else if (v.tired) {
-      line = TXT.tired;
-      icon = 's7.zzz';
-    } else if (v.wish) {
-      line = reasonOf(person, v.wish, minute());
-      icon = v.wish.icon;
-    }
-    const sec = PEEK_SEC;
-    const p2: Peek = { ...p, title, who, line, sec, onTap: () => void openWish(id, obj) };
-    origPeek(p2);
-    if (second) {
-      lastPeek = null;
-      return;
-    }
-    lastPeek = { title, until: now + sec * 1000 };
-    hud.pop(line, icon, sec, who);
-    // 那行字后面一只小手：点这行字就开卡
-    const lineEl = hud.root.querySelector('.pxh-toast .pxh-line');
-    if (lineEl) {
-      const hand = document.createElement('canvas');
-      hand.className = 's7-tap';
-      lineEl.appendChild(hand);
-      blit(hand, spriteCanvas(iconSpriteOf('hand'), 'hand', true), 1);
-      hand.style.imageRendering = 'pixelated';
-      hand.style.marginLeft = '6px';
-      hand.style.verticalAlign = 'middle';
-    }
-    peekPlate = v.wish && !v.full ? { id, obj, until: now + sec * 1000 } : null;
-  };
-
-  // ── 点屏幕：跟着的人 → 他的小卡；见过面、5.5 米外的人 → 只出那行字（总监不跑过去：等你决定叫不叫他） ──
-  const origTap = play.tapScreen.bind(play);
-  play.tapScreen = (x, y, W, H) => {
-    if (!play.isBusy() && !cardOpen) {
-      for (const f of follow.list()) {
-        if (f.mode !== 'join' && f.mode !== 'trail') continue;
-        const at = objPos(f.obj);
-        at.y += 1.2;
-        const s = play.project(at, W, H);
-        if (Math.hypot(s.x - x, s.y - y) <= 34) {
-          void openFollower(f.id);
-          return;
-        }
-      }
-      let best: { id: string; obj: THREE.Object3D } | null = null;
-      let bd = 30;
-      for (const b of cast?.bound() ?? []) {
-        const d = distTo(b.obj);
-        if (d > PICK_R) continue;
-        const at = objPos(b.obj);
-        at.y += Math.max(0.9, headHeight(b.kind as Parameters<typeof headHeight>[0]) - 0.55);
-        const s = play.project(at, W, H);
-        const dd = Math.hypot(s.x - x, s.y - y);
-        if (dd < bd) {
-          bd = dd;
-          best = { id: b.id, obj: b.obj };
-        }
-      }
-      if (best && distTo(best.obj) > NEAR_CARD) {
-        const person = cast?.person(best.id);
-        if (eligible(person) && s7().people[best.id]?.met) {
-          if (play.pathLeft()) play.walkTo(director.position.x, director.position.z);
-          const who = cast?.whoOf(best.obj) ?? null;
-          hud.peek({
-            anchor: best.obj,
-            dy: 2.15,
-            title: person.nameZh,
-            line: '……',
-            sec: PEEK_SEC,
-            who,
-            onTap: () => {},
-          });
-          return;
-        }
-      }
-    }
-    origTap(x, y, W, H);
-  };
-
-  // ── 卡：陪他去 / 叫他过来 ──
-  let cardOpen = false;
-  // 卡开着：场景里的人不抢动作键、点屏幕不选人（点空白收起卡）
-  cast.mute(() => cardOpen);
-  /** 摊前在等的人（不算跟着的） */
+  // ── 人物卡的一行（cast.cardRow）：他为什么想做什么 + 陪他去 / 叫他过来（跟着的人：让他回去） ──
+  /** 关人物卡（卡上没有关的接口：发一个 Esc，演员表那边按 Esc 关最上面的卡） */
+  const closeCard = () => dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+  /** 岗位前在等的人（不算跟着的） */
   function waitingAt(x: number, z: number, self: string): { id: string; obj: THREE.Object3D; kind: string }[] {
     return (cast?.bound() ?? []).filter((b) => {
       if (b.id === self || follow.has(b.id) || b.kind === 'kid') return false;
@@ -495,66 +424,124 @@ export function presentWishes(host: GameHost): void {
       return Math.hypot(p.x - x, p.z - z) < 7;
     });
   }
-  async function openWish(id: string, obj: THREE.Object3D) {
-    if (cardOpen) return;
+  const repPer10 = Math.round(REP_PER_MIN * 10 * 10) / 10;
+  cast.cardRow((id) => {
     const person = cast?.person(id);
-    if (!eligible(person)) return;
-    cardOpen = true;
-    try {
-      const v = hear(g, person);
-      const t = taOf(person);
-      // 当面 → 陪他去；远远的、见过面 → 叫他过来（他离岗）；远远的、没见过 → 陪他去 = 先走过去，到了再带上
-      const near = distTo(obj) <= NEAR_CARD;
-      const call = !near && v.met;
-      if (call && play.pathLeft()) play.walkTo(director.position.x, director.position.z);
-      if (near) meetPerson(g, person);
-      const can = canInvite(g, person, !call);
-      const rows: KitRow[] = [];
-      if (v.wish) rows.push({ icon: v.wish.icon, text: reasonOf(person, v.wish, minute()), value: TXT.pct(v.prog) });
-      rows.push({ icon: 's7.heart', text: v.full ? TXT.full : TXT.toFriend, value: TXT.hearts(v.done, v.goal) });
-      if (!v.full && !v.tired && v.wish) {
-        if (v.wish.kind === 'eat' && v.wish.cost)
-          rows.push({ icon: 'coin', text: TXT.perPortion, value: -v.wish.cost });
-        rows.push({ icon: 's7.time', text: TXT.time });
-        if (isWorker(person) && open()) {
-          rows.push({
-            icon: 's7.closed',
-            text: TXT.closedPost(postName(person)),
-            value: TXT.repPer10(Math.round(REP_PER_MIN * 10 * 10) / 10),
-          });
-          const p = objPos(obj);
-          const n = waitingAt(p.x, p.z, id).length;
-          if (n) rows.push({ icon: 's7.party', text: TXT.waiting, value: TXT.people(n) });
+    if (!eligible(person)) return null;
+    const t = taOf(person);
+    // 跟着的人：做到哪了 + 让他回去
+    if (party(g).includes(id)) {
+      const v = peekWish(g, id);
+      const w = v?.wish;
+      return {
+        icon: w?.icon ?? 's7.heart',
+        text: w ? `${reasonOf(person, w, minute())} · ${TXT.pct(v?.prog ?? 0)}` : TXT.full,
+        buttons: [
+          {
+            id: 'back',
+            icon: 'hand',
+            label: TXT.back(t),
+            gives: isAway(g, id) ? [{ icon: 's7.closed', value: TXT.reopen }] : undefined,
+            onTap: () => {
+              dismiss(g, id, 'sent');
+              closeCard();
+            },
+          },
+        ],
+      };
+    }
+    const v = hear(g, person);
+    if (v.full) return { icon: 's7.heart', text: `${TXT.full} · ${TXT.hearts(v.done, v.goal)}` };
+    if (v.tired) return { icon: 's7.zzz', text: TXT.tired };
+    const w = v.wish;
+    if (!w) return null;
+    const obj = cast?.objOf(id) ?? null;
+    const near = !!obj && distTo(obj) <= NEAR_CARD;
+    if (near) meetPerson(g, person);
+    const met = near || !!s7().people[id]?.met;
+    // 当面 → 陪他去；远远的、见过面 → 叫他过来（他离岗）；远远的、没见过 → 陪他去 = 先走过去，到了再带上
+    const call = !near && met;
+    const can = canInvite(g, person, !call);
+    let text = reasonOf(person, w, minute());
+    if (v.prog > 0) text += ` · ${TXT.pct(v.prog)}`;
+    if (can.why === 'party') text += ` · ${TXT.partyFull}`;
+    if (can.why === 'night') text += ` · ${TXT.night}`;
+    if (!can.ok) return { icon: w.icon, text };
+    // 按钮上的代价：几件到好朋友、吃的一共多少钱、在岗的人：岗位关门（声望 / 10 分钟）、岗位前在等几个人
+    // （按钮上地方小：不写"1–3 分钟"，时间写在说明里）
+    const gives: { icon: string; value: number | string }[] = [{ icon: 's7.heart', value: TXT.hearts(v.done, v.goal) }];
+    if (w.kind === 'eat' && w.cost) gives.push({ icon: 'coin', value: -w.cost * w.need });
+    if (isWorker(person) && open()) {
+      gives.push({ icon: 's7.closed', value: `−${repPer10}/10分` });
+      const p = obj ? objPos(obj) : null;
+      const n = p ? waitingAt(p.x, p.z, id).length : 0;
+      if (n) gives.push({ icon: 's7.party', value: `${waitingWord(person).slice(0, 2)}${n}人` });
+    }
+    return {
+      icon: w.icon,
+      text,
+      buttons: [
+        {
+          id: 'go',
+          icon: call ? 'hand' : 's7.heart',
+          label: call ? TXT.call(t) : TXT.go(t),
+          gives,
+          onTap: () => {
+            const o = cast?.objOf(id) ?? obj;
+            closeCard();
+            if (!o) return;
+            if (call || distTo(o) <= NEAR_CARD) take(person, o, !call);
+            else walkOver(id, o);
+          },
+        },
+      ],
+    };
+  });
+
+  // ── 点屏幕 ──
+  //   跟着的人：开他的人物卡（卡上一行"让他回去"）；正在"回头看你"的人：一起鼓掌 / 回应他；
+  //   见过面、5.5 米外的人：直接开人物卡（总监不跑过去：等你决定叫不叫他）。点人优先挑有名字的、离总监近的
+  const origTap = play.tapScreen.bind(play);
+  play.tapScreen = (x, y, W, H) => {
+    if (!play.isBusy()) {
+      for (const f of follow.list()) {
+        if (f.mode !== 'join' && f.mode !== 'trail') continue;
+        const at = objPos(f.obj);
+        at.y += 1.2;
+        const s = play.project(at, W, H);
+        if (Math.hypot(s.x - x, s.y - y) <= 36) {
+          if (moment?.id === f.id) answerMoment();
+          else cast?.open(f.id);
+          return;
         }
       }
-      if (can.why === 'party') rows.push({ icon: 's7.party', text: TXT.partyFull, value: '3/3' });
-      if (can.why === 'tired') rows.push({ icon: 's7.zzz', text: TXT.tiredRow });
-      if (can.why === 'night') rows.push({ icon: 's7.zzz', text: TXT.night });
-      const buttons = [
-        ...(can.ok
-          ? [{ id: 'go', label: call ? TXT.call(t) : TXT.go(t), icon: call ? 'hand' : 's7.heart', primary: true }]
-          : []),
-        { id: 'card', label: TXT.card, icon: 'roster' },
-      ];
-      peekPlate = v.wish && !v.full ? { id, obj, until: performance.now() + 60000 } : null;
-      hud.focus(obj, 2.9);
-      const r = await kit.card({ icon: v.wish?.icon ?? 's7.heart', title: person.nameZh, rows, buttons });
-      peekPlate = null;
-      hud.focus(null);
-      if (r === 'go') {
-        if (call || distTo(obj) <= NEAR_CARD) take(person, obj, !call);
-        else walkOver(id, obj);
-      } else if (r === 'card') cast?.open(id);
-    } finally {
-      cardOpen = false;
+      const hits: { id: string; obj: THREE.Object3D; px: number; d: number; named: boolean }[] = [];
+      for (const b of cast?.bound() ?? []) {
+        const d = distTo(b.obj);
+        if (d > PICK_R) continue;
+        const at = objPos(b.obj);
+        at.y += Math.max(0.9, headHeight(b.kind as Parameters<typeof headHeight>[0]) - 0.55);
+        const s = play.project(at, W, H);
+        const px = Math.hypot(s.x - x, s.y - y);
+        if (px < 30) hits.push({ id: b.id, obj: b.obj, px, d, named: eligible(cast?.person(b.id)) });
+      }
+      // 30 px 以内有几个人：有名字的先，再按离总监近的
+      hits.sort((a, b) => Number(b.named) - Number(a.named) || a.d - b.d);
+      const best = hits[0];
+      if (best && best.d > NEAR_CARD && best.named && s7().people[best.id]?.met) {
+        if (play.pathLeft()) play.walkTo(director.position.x, director.position.z);
+        cast?.open(best.id);
+        return;
+      }
     }
-  }
+    origTap(x, y, W, H);
+  };
 
   /** 还没见过面、离得远：先走过去，走到跟前再带上他 */
   let pending: { id: string; obj: THREE.Object3D; t: number } | null = null;
   function walkOver(id: string, obj: THREE.Object3D) {
     pending = { id, obj, t: 0 };
-    if (!play.pathLeft()) walkNear(obj);
+    walkNear(obj);
   }
   function walkNear(obj: THREE.Object3D) {
     const p = objPos(obj);
@@ -586,57 +573,57 @@ export function presentWishes(host: GameHost): void {
     }
   }
 
+  // ── 盖在摊上的布（收摊）：从他站的地方往前找柜台面，找得到就盖一块条纹布 ──
+  const cloths = new Map<string, THREE.Object3D>();
+  const ray = new THREE.Raycaster();
+  function coverStall(id: string, f: Follower, scene: string | null) {
+    const ctx = director.userData.peopleCtx as BaseCtx | undefined;
+    const root = scene ? host.region(scene)?.root : null;
+    if (!ctx || !root || cloths.has(id)) return;
+    for (const r of [0.55, 0.8, 0.35]) {
+      const x = f.home.x + Math.sin(f.home.yaw) * r;
+      const z = f.home.z + Math.cos(f.home.yaw) * r;
+      ray.set(new THREE.Vector3(x, 2.6, z), new THREE.Vector3(0, -1, 0));
+      ray.far = 2.3;
+      const hit = ray.intersectObject(root, true).find((h) => h.point.y > 0.6 && h.point.y < 1.7 && h.object.visible);
+      if (!hit) continue;
+      const cloth = new THREE.Mesh(box(1.1, 0.05, 0.62, 0, 0, 0), ctx.mat('fabricStripe'));
+      cloth.name = 's7:cloth';
+      cloth.position.set(x, hit.point.y + 0.01, z);
+      cloth.rotation.y = f.home.yaw;
+      ctx.mats.prepare(cloth);
+      host.scene.add(cloth);
+      cloths.set(id, cloth);
+      return;
+    }
+  }
+
   function take(person: CastPerson, obj: THREE.Object3D, near: boolean) {
     const scene = cast?.bound().find((b) => b.id === person.id)?.scene ?? null;
     if (!invite(g, person, near, scene)) return;
     if (play.pathLeft()) play.walkTo(director.position.x, director.position.z);
     const p = objPos(obj);
+    const worker = isAway(g, person.id);
     if (!near) {
-      // 总监举手叫他；他头上冒一个"！"
+      // 总监举手叫他；他头上冒"！"，在岗的喊一声"收摊！"，盖上布，走过来（走的，不是跑）
       play.busy({ name: 's7-call', dur: 1.4, pose: 'call', face: [p.x, p.z] });
       kit.float(obj, '!', 'plain');
     }
     const w = peekWish(g, person.id)?.wish;
-    play.say(obj, w ? reasonOf(person, w, minute()) : near ? TXT.letsGo : TXT.coming, 3);
-    const f = follow.take(person.id, obj, 'join');
-    if (f && isAway(g, person.id)) placeSign(person.id, f);
-  }
-
-  // ── 跟着的人的小卡：做到哪了 + 让他回去 ──
-  async function openFollower(id: string) {
-    const v = peekWish(g, id);
-    const f = follow.get(id);
-    if (!v || !f) return;
-    cardOpen = true;
-    try {
-      const rows: KitRow[] = [];
-      const person = cast?.person(id);
-      if (v.wish && person)
-        rows.push({ icon: v.wish.icon, text: reasonOf(person, v.wish, minute()), value: TXT.pct(v.prog) });
-      rows.push({ icon: 's7.heart', text: TXT.toFriend, value: TXT.hearts(v.done, v.goal) });
-      if (person && isAway(g, id))
-        rows.push({
-          icon: 's7.closed',
-          text: TXT.closedPost(postName(person)),
-          value: TXT.repPer10(Math.round(REP_PER_MIN * 10 * 10) / 10),
-        });
-      const r = await kit.card({
-        icon: v.wish?.icon ?? 's7.heart',
-        title: name(id),
-        rows,
-        buttons: [{ id: 'back', label: TXT.back(ta(id)), icon: 'hand' }],
-      });
-      if (r === 'back') dismiss(g, id, 'sent');
-    } finally {
-      cardOpen = false;
+    play.say(obj, worker ? TXT.closeUp : w ? reasonOf(person, w, minute()) : near ? TXT.letsGo : TXT.coming, 3);
+    const f = follow.take(person.id, obj, 'join', { speed: near ? undefined : CALL_V });
+    if (f && worker) {
+      placeSign(person.id, f);
+      coverStall(person.id, f, scene);
     }
   }
 
   // ── 做成一件 ──
   function onDone(r: WishDone, obj: THREE.Object3D) {
     const got = cast?.nudge(r.who, r.favor, TXT.memo(ta(r.who), r.wish)) ?? r.favor;
-    const top = ui.plateTop(`s7:${r.who}`);
-    kit.float(top ?? obj, `+${got.toFixed(1)}`, 'favor', 's7.heart');
+    const top = obj.getWorldPosition(new THREE.Vector3());
+    top.y += 3.1;
+    kit.float(top, `+${got.toFixed(1)}`, 'favor', 's7.heart');
     follow.setSpot(r.who, null);
     if (r.full) {
       kit.stamp('s7.heart', `${name(r.who)} · ${TXT.full}`);
@@ -653,50 +640,69 @@ export function presentWishes(host: GameHost): void {
     }
   }
 
-  // ── 陪着：总监按住动作键，圈涨得快一倍 ──
-  let withT = 0;
-  let withKey = '';
-  let removeWith: (() => void) | null = null;
-  function setWith(f: Follower | null, w: WishDef | null) {
-    const key = f && w ? `${f.id}:${w.id}` : '';
-    if (key === withKey) return;
-    withKey = key;
-    removeWith?.();
-    removeWith = null;
-    if (!f || !w) return;
-    const label = TXT.withLabel(w, ta(f.id));
+  // ── 陪着的小时刻：待着时隔一会儿他回头看你（头上一颗心），2 秒内点他 / 按动作键 = 一起鼓掌 / 回应他，圈涨一截 ──
+  //   错过不扣，只是慢；总监站在他 2.5 米内就算陪着（圈涨得快一半）
+  let moment: { id: string; t: number; w: WishDef } | null = null;
+  let removeAct: (() => void) | null = null;
+  const momentT = new Map<string, number>();
+  function openMoment(f: Follower, w: WishDef) {
+    moment = { id: f.id, t: MOMENT_SEC, w };
+    const head = new THREE.Vector3();
+    director.getWorldPosition(head);
+    head.y += 1.5;
+    f.obj.userData.lookAt?.(head);
+    kit.mark(`s7:moment`, f.obj, 's7.heart', 'favor');
+    const line = pick(TXT.ambient[w.kind === 'meet' ? 'meet' : (w.place ?? '')] ?? TXT.ambient.golf);
+    play.say(f.obj, line, MOMENT_SEC);
+    const label = TXT.momentLabel(w, ta(f.id));
     registerActionIcon(label, 's7.heart');
-    const pose = w.kind === 'see' && w.pose === 'clap' ? 'clap' : 'idle';
     const at = new THREE.Vector3();
-    removeWith = play.add({
-      id: 's7:with',
+    removeAct?.();
+    removeAct = play.add({
+      id: 's7:moment',
       at: () => {
         f.obj.getWorldPosition(at);
         at.y += 1.0;
         return at;
       },
-      radius: 3.2,
+      radius: 4,
       priority: 2,
       label,
-      pose,
-      holdSpeed: 0,
-      onHold: () => {
-        withT = 0.25;
-        return true;
-      },
+      onUse: () => answerMoment(),
     });
+  }
+  function closeMoment() {
+    if (!moment) return;
+    const f = follow.get(moment.id);
+    f?.obj.userData.lookAt?.(null);
+    kit.mark('s7:moment', null);
+    removeAct?.();
+    removeAct = null;
+    moment = null;
+  }
+  function answerMoment() {
+    if (!moment) return;
+    const { id, w } = moment;
+    const f = follow.get(id);
+    closeMoment();
+    if (!f) return;
+    const p = objPos(f.obj);
+    const watch = w.kind === 'see' && w.pose === 'clap';
+    play.busy({ name: 's7-with', dur: 1.3, pose: watch ? 'clap' : 'call', face: [p.x, p.z] });
+    follow.flash(id, watch ? 'clap' : 'call', 1.3);
+    hearts(f.obj, 2);
+    const r = advance(g, id, w.need * MOMENT_GAIN, cast?.favor(id) ?? 5);
+    if (r) onDone(r, f.obj);
   }
 
   // ── 每步 ──
   const acc = new Map<string, number>();
   const eatT = new Map<string, number>();
   const said = new Map<string, string>();
-  const ambT = new Map<string, number>();
   const vendorFlash = new Map<string, { obj: THREE.Object3D; t: number }>();
   let scanT = 0;
   let greetT = 0;
   let complainT = 0;
-  let heartT = 0;
   let castDay = cast.clock().day;
   g.on('core/dawn', () => {
     follow.releaseAll();
@@ -722,12 +728,14 @@ export function presentWishes(host: GameHost): void {
       if (vf.t <= 0) vendorFlash.delete(id);
       else vf.obj.userData.pose?.('handout', 0.5);
     }
-    withT -= dt;
     const dirSpeed = play.state().speed;
+    if (moment) {
+      moment.t -= dt;
+      const mf = follow.get(moment.id);
+      if (moment.t <= 0 || !mf?.settled) closeMoment();
+    }
 
-    // 圈：跟着的人（或总监）在地方里就涨；陪着（按住动作键）涨得快一倍
-    let withF: Follower | null = null;
-    let withW: WishDef | null = null;
+    // 圈：跟着的人（或总监）在地方里就涨；总监站在旁边涨得快一半；回头看你时点他涨一截
     for (const id of order) {
       const f = follow.get(id);
       if (f?.mode !== 'trail') continue;
@@ -765,22 +773,18 @@ export function presentWishes(host: GameHost): void {
         const sp = spotFor(id, w, t);
         if (sp) follow.setSpot(id, sp);
       }
-      if (f.settled && !withF) {
-        withF = f;
-        withW = w;
+      const fp = pos ?? [director.position.x, director.position.z];
+      const company = Math.hypot(fp[0] - director.position.x, fp[1] - director.position.z) <= COMPANY_R;
+      const rate = company ? COMPANY_K : 1;
+      // 待着时隔一会儿回头看你（吃喝的不用：吃喝有自己的递和接）
+      if (f.settled && w.kind !== 'eat') {
+        const a = (momentT.get(id) ?? 5 + fx() * 4) - dt;
+        if (a <= 0 && !moment) {
+          momentT.set(id, 8 + fx() * 5);
+          openMoment(f, w);
+          if (w.kind === 'meet' && t.obj) t.obj.userData.lookAt?.(objPos(f.obj).clone().setY(1.5));
+        } else momentT.set(id, Math.max(a, 0));
       }
-      const rate = withT > 0 ? 2 : 1;
-      // 待着时冒的话、鼓掌
-      const a = (ambT.get(id) ?? 4 + fx() * 4) - dt;
-      if (a <= 0 && f.settled) {
-        ambT.set(id, 7 + fx() * 5);
-        const lines =
-          TXT.ambient[w.kind === 'eat' ? 'eat' : w.kind === 'meet' ? 'meet' : (w.place ?? '')] ?? TXT.ambient.golf;
-        const line = pick(lines);
-        play.say(f.obj, line, 2.2);
-        if (line === '好球！') follow.flash(id, 'clap', 1.6);
-        if (w.kind === 'meet' && t.obj) t.obj.userData.lookAt?.(objPos(f.obj).clone().setY(1.5));
-      } else ambT.set(id, a);
       if (w.kind === 'eat') {
         const e = (eatT.get(id) ?? 0) + dt * rate;
         if (e >= PORTION_SEC) {
@@ -801,13 +805,6 @@ export function presentWishes(host: GameHost): void {
           if (r) onDone(r, f.obj);
         } else acc.set(id, c);
       }
-    }
-    setWith(withF, withW);
-    // 陪着的时候时不时冒一颗小心
-    heartT -= dt;
-    if (withT > 0 && withF && heartT <= 0) {
-      heartT = 1.4;
-      kit.float(withF.obj, '♥', 'favor');
     }
 
     // 见过面：走到跟前的人记下（以后能远远叫他）
@@ -857,6 +854,7 @@ export function presentWishes(host: GameHost): void {
           if (d) {
             play.say(b.obj, pick(TXT.giveUp), 2.6);
             if (eligible(p)) cast?.nudge(b.id, d, `${postName(P(id))}关门，白等了一趟`);
+            walkAway(b.id, b.obj, f.home.x, f.home.z);
             continue;
           }
         }
@@ -864,6 +862,26 @@ export function presentWishes(host: GameHost): void {
       }
     }
   });
+
+  /** 等不到人的客人转身走开一段（借跟着走那一套：挪他本人，走开、站一会儿、再走回去） */
+  function walkAway(id: string, obj: THREE.Object3D, px: number, pz: number) {
+    if (follow.has(id) || follow.list().filter((f) => f.mode === 'leave').length >= 2) return;
+    const p = objPos(obj);
+    const dx = p.x - px;
+    const dz = p.z - pz;
+    const l = Math.hypot(dx, dz) || 1;
+    for (const a of [0, 0.6, -0.6, 1.2, -1.2]) {
+      const c = Math.cos(a);
+      const sn = Math.sin(a);
+      const ux = (dx / l) * c - (dz / l) * sn;
+      const uz = (dx / l) * sn + (dz / l) * c;
+      const tx = p.x + ux * 7;
+      const tz = p.z + uz * 7;
+      if (play.nav.standAt(tx, tz) === null) continue;
+      follow.take(id, obj, 'leave', { to: [tx, tz] });
+      return;
+    }
+  }
 
   // ── 结算卡：关门那一行画成声望（不是 0） ──
   const origSheet = kit.sheet.bind(kit);
@@ -878,16 +896,14 @@ export function presentWishes(host: GameHost): void {
         continue;
       }
       rows.push({ icon: 's7.closed', text: r.text, value: TXT.rep(c.rep) });
-      if (c.lost) rows.push({ icon: 's7.party', text: TXT.lostRow(c.lost) });
+      rows.push({ icon: 's7.party', text: TXT.lostBiz(c.lost), value: `≈ −${c.money}` });
     }
     return origSheet({ ...sh, rows });
   };
 
-  // ── 每帧：头上的圆牌、引路牌、心 ──
+  // ── 每帧：头上的进度环（暖黄，中间是他那件事的图标）、引路牌、心 ──
   host.onFrame((dt) => {
-    const now = performance.now();
     const order = party(g);
-    let i = 0;
     const seen = new Set<string>();
     const gl: { key: string; icon: string; to: [number, number] }[] = [];
     for (const id of order) {
@@ -895,10 +911,8 @@ export function presentWishes(host: GameHost): void {
       if (!f || (f.mode !== 'join' && f.mode !== 'trail')) continue;
       const v = peekWish(g, id);
       const w = v?.wish;
-      const key = `s7:${id}`;
-      seen.add(key);
-      ui.plate(key, w ? f.obj : null, v?.prog ?? 0, w?.icon, 2.25 + i * 0.42);
-      i++;
+      seen.add(id);
+      kit.ring(`s7:${id}`, w ? f.obj : null, v?.prog ?? 0, w?.icon, 'gold');
       if (!w || f.mode !== 'trail') continue;
       const t = targetOf(w);
       const pos = follow.pos(id);
@@ -906,14 +920,7 @@ export function presentWishes(host: GameHost): void {
       const gk = `${Math.round(t.to[0])},${Math.round(t.to[1])}`;
       if (!gl.some((x) => x.key === gk)) gl.push({ key: gk, icon: w.icon, to: t.to });
     }
-    for (const f of follow.list()) if (!seen.has(`s7:${f.id}`)) ui.plate(`s7:${f.id}`, null);
-    if (peekPlate && peekPlate.until > now && !follow.has(peekPlate.id)) {
-      const v = peekWish(g, peekPlate.id);
-      ui.plate('s7:peek', peekPlate.obj, v?.prog ?? 0, v?.wish?.icon);
-    } else {
-      ui.plate('s7:peek', null);
-      peekPlate = null;
-    }
+    for (const f of follow.list()) if (!seen.has(f.id)) kit.ring(`s7:${f.id}`, null);
     ui.guides(gl);
     for (let k = burst.length - 1; k >= 0; k--) {
       const b = burst[k];
@@ -940,6 +947,7 @@ export function presentWishes(host: GameHost): void {
       const w = peekWish(g, id)?.wish;
       return w ? targetOf(w) : null;
     },
-    with: () => withKey,
+    moment: () => (moment ? { id: moment.id, t: moment.t } : null),
+    answer: () => answerMoment(),
   };
 }

@@ -1,11 +1,11 @@
-// S7 试玩脚本（第 2 版）：
-//   1. 点会员 → 他为什么想做什么 → 卡 → 陪他去（吃喝：从远处点地面走到摊前，摊主递、他接，圈涨）→ 做成（心形炸开）
-//   2. 远远叫温德尔：12 米外点他一下（总监不跑）→ 点那行字开卡 → 叫他过来（总监举手、他走过来、身后摊子空着、拦路架）
-//   3. 带着两个人：头上各一块圆牌、两块引路牌
-//   4. 陪温德尔待着：他坐上长椅 / 鼓掌，总监按住"一起看"圈涨得快一倍；摊前的人等不到放弃
-//   5. 收盘结算卡（关门那一行是声望）→ 第二天：温德尔念叨、好朋友走过来打招呼、日志
-//   PORT=5305 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/wishes.mjs ~/workspace/tennis-director-refs/stier/wishes/round-2
-// 点人、点卡上的按钮、按住动作键都是真的点（触屏 / 鼠标）；走路用点地面（play.tapWorld），等的时间是真实时间（1 秒 = 1 游戏分钟）。
+// S7 试玩脚本（最终版）：
+//   1. 点会员 → 人物卡上一行"他为什么想做什么" → 陪他去（吃喝：从远处点地面走到摊前 5 米，摊主递、他接，圈涨）→ 做成（心）
+//   2. 远远叫温德尔：13 米外点他一下 = 直接开人物卡（总监不动）→ 叫他过来（举手、"收摊！"、盖布、拦路架，他走着过来）
+//   3. 带两个人：两个暖黄进度环、两块引路牌
+//   4. 陪温德尔待着：他坐上长椅；他回头看你（头上一颗心）时点他 = 一起鼓掌，圈涨一截；摊前等不到的人走开
+//   5. 收盘结算卡（声望一行 + 少做的生意一行）→ 第二天：温德尔念叨、好朋友走过来打招呼、日志
+//   PORT=5305 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/wishes.mjs ~/workspace/tennis-director-refs/stier/wishes/round-3
+// 点人、点卡上的按钮都是真的点（触屏）；走路用点地面（play.walkTo），等的时间是真实时间（1 秒 = 1 游戏分钟）。
 export default async ({ page, shot, tap, game, step, log, sleep }) => {
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const screenOf = (id) =>
@@ -56,24 +56,23 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     }
     return null;
   };
-  const card = () => ev(() => document.querySelector('.kit-card')?.innerText ?? null);
+  /** 人物卡上 S7 那一行（cast.cardRow）的字；没开卡 = null */
+  const card = () =>
+    ev(() => [...document.querySelectorAll('.pxc-game')].find((e) => e.offsetParent !== null)?.innerText ?? null);
   const pressBtn = async (sel) => {
     const b = page.locator(sel).first();
-    await b.waitFor({ timeout: 4000 });
+    await b.waitFor({ timeout: 5000 });
     const bb = await b.boundingBox();
     await tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
   };
-  const pri = () => pressBtn('.kit-card .kit-btn.pri');
-  /** 开他的卡：点上方那行他说的话（亮着时）；不亮就再点他一次 */
+  /** S7 那一行的按钮（陪他去 / 叫他过来 / 让他回去） */
+  const rowBtn = () => pressBtn('.pxc-game .pxs-big:visible');
+  /** 开他的人物卡：点他；第一下是上方那行字（总监走过去），再点一下开卡 */
   const openCard = async (id) => {
-    for (let k = 0; k < 3; k++) {
-      const line = page.locator('.pxh-toast.tap');
-      if (await line.count()) {
-        const bb = await line.first().boundingBox();
-        await tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
-      } else await tapPerson(id);
-      await sleep(700);
+    for (let k = 0; k < 4; k++) {
       if (await card()) return true;
+      await tapPerson(id);
+      await sleep(900);
     }
     return !!(await card());
   };
@@ -84,12 +83,12 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await game((G) => G.hour(9));
   await step(1.5);
 
-  // ── 1. 点一个会员：他为什么想做什么 ──
+  // ── 1. 点一个会员：人物卡上一行"他为什么想做什么" + 陪他去 ──
   const who = await ev(() => {
     const G = window.__game;
     const c = G.host.cast;
     // 开局前台排队的安东尼奥（reg:84）最稳：在画面里、离得近；不在再挑别人
-    const near = window.__s7.near().sort((a, b) => (b.id === "reg:84") - (a.id === "reg:84"));
+    const near = window.__s7.near().sort((a, b) => (b.id === 'reg:84') - (a.id === 'reg:84'));
     for (const n of near) {
       const p = c.person(n.id);
       if (!n.el || !['member', 'parent', 'guest'].includes(p?.role) || n.d > 24) continue;
@@ -102,9 +101,10 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     return null;
   });
   log('会员', who);
-  // 第一下点他：他说出想做的事；演示吃喝，把他的题换成冰柠檬水（温德尔的饮料车），再点一下看新的那句
   await tapPerson(who);
   await sleep(1200);
+  await shot('peek');
+  // 演示吃喝：把他的题换成冰柠檬水（温德尔的饮料车）
   await ev((id) => {
     const s = window.__s7.state().people[id];
     if (s) {
@@ -112,32 +112,27 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
       s.prog = 0;
     }
   }, who);
-  // 等那行字过去（8 秒）再点他：这回他说的是新的那句
-  await sleep(8600);
-  await tapPerson(who);
-  await sleep(1000);
-  await shot('peek-reason');
-  if (!(await card())) await openCard(who);
+  await openCard(who);
   log('卡', await card());
-  await shot('wish-card');
-  await pri();
+  await shot('card-row');
+  await rowBtn();
   await sleep(1500);
   log('跟着', (await s7()).party);
   await shot('following');
 
-  // 从远处点地面走到饮料车前（离摊 4–5 米就该算）
+  // 从远处点地面走到饮料车前 5 米停下（不走到摊主跟前：喝了他递的东西就算见过面）
   const wp = (await posOf('wendell')) ?? [47.2, -33.45];
   await walkTo(46, -14);
   await arrive();
   await until(() => !!window.__game.host.cast.objOf('wendell'), null, 30);
   const wp2 = (await posOf('wendell')) ?? wp;
   log('温德尔', wp2);
-  await walkTo(wp2[0] - 0.5, wp2[1] + 4.6);
+  await walkTo(wp2[0] - 0.5, wp2[1] + 5.2);
   await arrive();
   await step(2);
   await shot('at-stall');
   await until((id) => (window.__s7.state().people[id]?.prog ?? 0) > 0, who, 20);
-  await step(1.5);
+  await step(1.2);
   await shot('handout');
   log('吃喝的圈', await prog(who));
   const done = await until(
@@ -151,35 +146,29 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   log('做成', done, '好感', await ev((id) => window.__game.host.cast.favor(id), who));
   await sleep(200);
   await shot('wish-done');
-  await step(2);
-  await shot('next-wish');
+  log('喝了他递的就算见过面', (await s7()).people.wendell?.met);
 
-  // ── 2. 远远叫温德尔：先走到摊前跟他照个面（见过面才能远远叫），再走到 12 米外 ──
-  await walkTo(wp2[0], wp2[1] + 2.4);
-  await arrive();
-  await until(() => window.__s7.state().people.wendell?.met, null, 10);
-  log('见过面', (await s7()).people.wendell?.met);
-  await walkTo(wp2[0] - 3, wp2[1] + 12);
+  // ── 2. 远远叫温德尔：走到 13 米外，点他一下 = 直接开卡（总监不动） ──
+  await walkTo(wp2[0] - 3, wp2[1] + 13);
   await arrive();
   await step(1);
   const before = await dirPos();
   await tapPerson('wendell');
-  await sleep(1500);
+  await sleep(1200);
   const after = await dirPos();
   log('点了以后总监动了吗', before, after);
-  await shot('far-peek');
-  await openCard('wendell');
   log('叫他的卡', await card());
   await shot('call-card');
-  await pri();
+  await rowBtn();
   await step(0.6);
   await shot('calling');
-  await step(2.5);
+  await step(3);
   await shot('coming-stall-empty');
   log('关门', await ev(() => ({ away: window.__game.game.query('s7.away')('wendell'), signs: window.__s7.signs() })));
+  await step(4);
+  await shot('walking-over');
 
-  // ── 3. 再带一个广场上的人：两块圆牌、两块引路牌 ──
-  await step(2);
+  // ── 3. 再带一个广场上的人：两个暖黄的环、两块引路牌 ──
   const second = await ev(() => {
     const G = window.__game;
     const c = G.host.cast;
@@ -199,20 +188,16 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   });
   log('第二个', second);
   if (second) {
-    await tapPerson(second);
-    await sleep(900);
-    if (!(await card())) await openCard(second);
+    await openCard(second);
     log('第二个的卡', await card());
-    const pb = page.locator('.kit-card .kit-btn.pri');
-    if (await pb.count()) await pri();
-    else await tap(20, 300);
+    if (await page.locator('.pxc-game .pxs-big:visible').count()) await rowBtn();
     await until((id) => window.__s7.party().includes(id), second, 35);
     await step(4);
   }
   log('队伍', (await s7()).party, await ev(() => window.__s7.party().map((id) => window.__s7.target(id)?.to)));
   await shot('two-followers');
 
-  // ── 4. 陪温德尔：去他想去的地方，等他坐下，按住动作键陪着 ──
+  // ── 4. 陪温德尔：去他想去的地方，他坐下；他回头看你（头上一颗心）时点他 = 一起鼓掌 ──
   const tw = await ev(() => window.__s7.target('wendell'));
   log('温德尔想去', tw);
   if (tw?.to) {
@@ -221,36 +206,30 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   }
   await until(() => window.__s7.follow.get('wendell')?.settled, null, 25);
   await step(1.5);
-  const p0 = await prog('wendell');
   await shot('settled');
-  const use = page.locator('.pxh-use');
-  let held = false;
-  if (await use.count()) {
-    const bb = await use.first().boundingBox();
-    if (bb) {
-      await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
-      await page.mouse.down();
-      held = true;
-    }
+  for (let k = 0; k < 2; k++) {
+    const m = await until(() => window.__s7.moment(), null, 16, 0.25);
+    if (!m) break;
+    const p0 = await prog(m.id);
+    await shot(`moment-${k + 1}`);
+    await tapPerson(m.id);
+    await sleep(500);
+    const p1 = await prog(m.id);
+    log('回头看你，点了涨了', m.id, +(p1 - p0).toFixed(3));
+    await shot(`together-${k + 1}`);
   }
-  await sleep(4000);
-  await shot('with-him');
-  await sleep(2000);
-  if (held) await page.mouse.up();
-  const p1 = await prog('wendell');
-  log('陪着 6 秒涨了', +(p1 - p0).toFixed(3), '动作键', await ev(() => window.__s7.with()));
   await until(() => (window.__s7.state().people.wendell?.done ?? 0) > 0, null, 60);
   log('温德尔做成', (await s7()).people.wendell);
   await shot('wendell-done');
 
-  // 温德尔还要跟（今天还没累）：点他 → 让他回去，看他走回饮料车、拦路架收掉
+  // 温德尔还要跟（今天还没累）：点他 → 人物卡那一行"让他回去"，看他走回饮料车、拦路架和布收掉
   await step(2);
   if (await ev(() => window.__s7.party().includes('wendell'))) {
     await tapPerson('wendell');
-    await sleep(800);
+    await sleep(900);
     log('跟着的卡', await card());
     await shot('follower-card');
-    await pressBtn('.kit-card .kit-btn');
+    await rowBtn();
   }
   await until(() => !window.__s7.follow.has('wendell'), null, 60);
   log('回到岗位', await ev(() => ({ away: window.__game.game.query('s7.away')('wendell'), signs: window.__s7.signs() })));

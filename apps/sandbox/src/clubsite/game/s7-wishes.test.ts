@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAST } from '../cast';
 import type { CastPerson } from '../cast/types';
 import { createGame, FEATURES, type Game } from './index';
-import { fitOf, WISHES } from './s7-catalog';
+import { fitOf, reasonOf, WISHES, waitingWord } from './s7-catalog';
 import {
   advance,
   arrived,
@@ -39,6 +39,20 @@ describe('S7 他想做的事', () => {
       if (w.who) expect(CAST.get(w.who)).toBeTruthy();
     }
     expect(fitOf(WISHES.find((w) => w.id === 'taco')!, P('yusuf'))).toBe(0);
+    // 每道题都有"为什么"那一句（不是光一句题目），按时间段换说法；岗位前等着的人按岗位叫
+    for (const p of CAST.roster())
+      for (const w of WISHES) {
+        if (!fitOf(w, p)) continue;
+        for (const m of [8 * 60, 15 * 60]) {
+          const r = reasonOf(p, w, m);
+          expect(r).not.toBe(w.text);
+          expect(r.length).toBeLessThanOrEqual(18);
+        }
+      }
+    expect(reasonOf(P('wendell'), WISHES[0], 8 * 60)).toMatch(/^刚开张/);
+    expect(reasonOf(P('wendell'), WISHES[0], 15 * 60)).toMatch(/^卖了一上午/);
+    expect(waitingWord(P('wendell'))).toBe('摊前在等');
+    expect(waitingWord(P('rosa'))).toBe('场上在等');
   });
 
   it('点他：出一道题；3–7 件到满；同种子同结果', () => {
@@ -177,7 +191,7 @@ describe('S7 他想做的事', () => {
     // 40 分钟 × 0.03 + 2 个扑空 × 0.2
     expect(closeRep(40, 2)).toBe(1.6);
     expect(g.s.rep).toBeCloseTo(rep0 - 1.6, 5);
-    expect(s7(g).lastClosed).toEqual([{ text: '塔可车关了 40 分钟', rep: 1.6, lost: 2 }]);
+    expect(s7(g).lastClosed).toEqual([{ text: '塔可车关了 40 分钟', rep: 1.6, lost: 2, money: 28 }]);
     expect(g.s.log.some((l) => l.key === 'closed' && l.who === 'yusuf' && l.text.includes('2 个客人'))).toBe(true);
     // 第二天摊主念叨一句，只一次
     expect(grumbleDue(g, 'yusuf')).toBe(false);
@@ -214,6 +228,8 @@ describe('S7 他想做的事', () => {
     const cash0 = g.s.cash;
     expect(portion(g, m.id, 5)).toBe(null);
     expect(g.s.cash).toBe(cash0 - 6);
+    // 摊主递过东西 = 见过面
+    expect(s7(g).people.yusuf?.met).toBe(true);
     const y = P('yusuf');
     hear(g, y);
     invite(g, y, true);

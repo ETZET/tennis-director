@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { setStride, strideOf } from '../../clubsite/people';
 import type { GameHost } from './host';
 
-export type FollowMode = 'join' | 'trail' | 'return' | 'visit';
+export type FollowMode = 'join' | 'trail' | 'return' | 'visit' | 'leave';
 
 interface Home {
   parent: THREE.Object3D;
@@ -34,6 +34,10 @@ export interface Follower {
   act: string | null;
   /** 好朋友来打招呼：到了以后挥手几秒 */
   waved: number;
+  /** 走过来最快多快（米/秒）：远远叫来的人用走的（1.5），不是小跑 */
+  joinV: number;
+  /** leave：走开去哪（关着的摊前等不到人的客人：走开一段，过一会儿再回来） */
+  leaveTo: [number, number] | null;
   /** 陪他待着的那个位置（长椅上、池边躺下）；null = 排在总监身后 */
   spot: Spot | null;
   /** 坐好 / 躺好了 */
@@ -97,8 +101,15 @@ const OFFSCREEN_R = 48;
 const TRAIL_STEP = 0.25;
 const TRAIL_MAX = 160;
 
+export interface TakeOpts {
+  /** join：走过来最快多快（米/秒） */
+  speed?: number;
+  /** leave：走到哪 */
+  to?: [number, number];
+}
+
 export interface Follow {
-  take(id: string, obj: THREE.Object3D, mode: 'join' | 'visit'): Follower | null;
+  take(id: string, obj: THREE.Object3D, mode: 'join' | 'visit' | 'leave', o?: TakeOpts): Follower | null;
   /** 让他回去（走回原位） */
   send(id: string): void;
   /** 马上放回去（换天、读档） */
@@ -145,7 +156,7 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
     return { orig, raw, want };
   }
 
-  function take(id: string, obj: THREE.Object3D, mode: 'join' | 'visit'): Follower | null {
+  function take(id: string, obj: THREE.Object3D, mode: 'join' | 'visit' | 'leave', to: TakeOpts = {}): Follower | null {
     const cur = all.get(id);
     if (cur) {
       // 正往回走又叫回来
@@ -153,6 +164,8 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
       cur.t = 0;
       cur.path = [];
       cur.waved = 0;
+      cur.joinV = to.speed ?? V_MAX;
+      cur.leaveTo = to.to ?? null;
       cur.spot = null;
       return cur;
     }
@@ -203,6 +216,8 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
       home: { parent, holder, x: tv.x, z: tv.z, yaw, prop },
       act: null,
       waved: 0,
+      joinV: to.speed ?? V_MAX,
+      leaveTo: to.to ?? null,
       raw: lk.raw,
       want: lk.want,
       lifeVisible: true,
@@ -348,7 +363,7 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
     } else {
       if (f.flashT > 0) f.flashT -= dt;
       const name =
-        f.waved > 0
+        f.waved > 0 && f.mode !== 'leave'
           ? 'call'
           : f.flashT > 0 && f.flashPose
             ? f.flashPose
@@ -403,7 +418,7 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
             f.replanT = 0.8;
             plan(f, d.x, d.z);
           }
-          const v = Math.min(V_MAX, Math.max(2.6, 2.6 + (dd - 4) * 0.18));
+          const v = Math.min(f.joinV, Math.max(Math.min(2.6, f.joinV), 2.6 + (dd - 4) * 0.18));
           moved = walkPath(f, v, dt);
           if (dd <= want + CAUGHT) f.mode = 'trail';
         } else if (f.spot) {
@@ -438,6 +453,27 @@ export function createFollow(host: GameHost, o: FollowOpts): Follow {
             o.onLost(f.id);
           }
         } else f.lostT = 0;
+      } else if (f.mode === 'leave') {
+        // 走开一段（1.3 米/秒），站一会儿，再走回去
+        const to = f.leaveTo;
+        if (f.waved > 0) {
+          f.waved -= dt;
+          if (f.waved <= 0) {
+            f.mode = 'return';
+            f.t = 0;
+            f.path = [];
+          }
+        } else if (to) {
+          if (!f.path.length && f.t < 0.1) plan(f, to[0], to[1]);
+          moved = walkPath(f, 1.3, dt);
+          if (!f.path.length || f.t > 12) {
+            f.path = [];
+            f.waved = 4;
+          }
+        } else {
+          f.mode = 'return';
+          f.t = 0;
+        }
       } else if (f.mode === 'visit') {
         if (f.waved > 0) {
           f.waved -= dt;

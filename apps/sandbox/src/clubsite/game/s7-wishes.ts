@@ -19,7 +19,7 @@ import type { FeatureDef, Game } from './core';
 import { fitOf, WISHES, type WishDef, wishById } from './s7-catalog';
 import { CLOSE_MIN, OPEN_MIN } from './types';
 
-export { reasonOf, taOf, WISHES, type WishDef, type WishKind, wishById } from './s7-catalog';
+export { reasonOf, taOf, WISHES, type WishDef, type WishKind, waitingWord, wishById } from './s7-catalog';
 
 /** 最多几个人跟着 */
 export const PARTY_MAX = 3;
@@ -80,7 +80,7 @@ export interface S7State {
   /** 昨天岗位关了的人：哪天要念叨一句（"昨天的客人都跑了"） */
   grumble: Record<string, number>;
   /** 上一次收盘关门的几行（结算卡按它把那一行画成声望） */
-  lastClosed: { text: string; rep: number; lost: number }[];
+  lastClosed: { text: string; rep: number; lost: number; money: number }[];
 }
 
 export interface WishView {
@@ -346,6 +346,9 @@ export function portion(g: Game, id: string, favorNow: number): WishDone | null 
   const w = wishById(f?.wish);
   if (!f || !w || w.kind !== 'eat' || !s.party.includes(id)) return null;
   if (w.stall && s.away[w.stall]) return 'closed';
+  // 摊主递过东西：算见过面（以后能远远叫他）
+  const vendor = w.stall ? CAST.get(w.stall) : undefined;
+  if (vendor) meetPerson(g, vendor);
   const cost = w.cost ?? 0;
   if (cost) g.earn('s7', `treat.${w.id}`, `招待 · ${nameOf(id)}`, -cost);
   return advance(g, id, 1, favorNow);
@@ -369,6 +372,13 @@ export function dismiss(g: Game, id: string, why: BackWhy): void {
       text: why === 'lost' ? `${nameOf(id)}跟丢了，自己回去了` : `总监让${nameOf(id)}先回去了`,
     });
   g.emit({ f: 's7', type: 'back', data: { who: id, why } });
+}
+
+/** 一个扑空的客人大概少花多少、关门每分钟大概少做多少生意（只给人看：钱归 S9 的分成，这里不扣） */
+export const SPEND_PER_LOST = 6;
+export const BUSINESS_PER_MIN = 0.4;
+export function lostBusiness(min: number, lost: number): number {
+  return Math.round(min * BUSINESS_PER_MIN + lost * SPEND_PER_LOST);
 }
 
 /** 关门扣的声望：每分钟 REP_PER_MIN + 每个扑空的客人 REP_PER_LOST，一人一天最多 REP_CAP */
@@ -477,7 +487,7 @@ export const S7: FeatureDef<S7State> = {
       const text = `${c.post}关了 ${c.min} 分钟`;
       g.earn('s7', `closed.${id}`, text, 0);
       if (rep > 0) g.repDelta(-rep);
-      s.lastClosed.push({ text, rep, lost: c.lost });
+      s.lastClosed.push({ text, rep, lost: c.lost, money: lostBusiness(c.min, c.lost) });
       s.grumble[id] = g.s.clock.day + 1;
       g.log({
         f: 's7',
