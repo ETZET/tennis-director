@@ -8,7 +8,7 @@
 //   endShift(g)                  结束 → 事件 s1/shift-end { post, score, stars, coins, dims }；钱进今天的账；日志一行
 //   active(g)                    正在跑的那一班（没有 = null）
 // 到点（len 分钟）自动结束；离开高峰不打断已经开始的班。
-import type { FeatureDef, Game } from './core';
+import { type FeatureDef, type Game, repMult } from './core';
 import type { PostDef } from './posts';
 import { POSTS_GROUNDS } from './posts-grounds';
 import { POSTS_SERVICE } from './posts-service';
@@ -23,7 +23,14 @@ export interface ShiftRun {
   /** 每项的采样和、次数 */
   sum: Record<string, number>;
   n: Record<string, number>;
+  /** 这一班里总监干了几个单位的活（这个岗位的 chores，从 core/chore 数） */
+  work?: number;
 }
+
+/** 少于这么多个单位的活 = 没干活：这一班作废（没有结果卡、没有钱，准则 5） */
+export const MIN_WORK = 3;
+/** 星 → 钱的倍数（第 1 轮评判：做差要真的少拿）。★★★ 分数 ≥ 0.95 再加一成 */
+export const STAR_PAY = [0.3, 0.7, 1.0] as const;
 
 export interface ShiftResult {
   day: number;
@@ -32,6 +39,8 @@ export interface ShiftResult {
   stars: 1 | 2 | 3;
   coins: number;
   dims: Record<string, number>;
+  /** 这一班干了几个单位的活 */
+  work: number;
 }
 
 export interface S1State {
@@ -64,7 +73,7 @@ export function canStart(g: Game, post: PostId): { ok: boolean; why: 'busy' | 'c
 export function startShift(g: Game, post: PostId): boolean {
   if (!canStart(g, post).ok) return false;
   const s = st(g);
-  s.run = { post, at: g.s.clock.minute, sum: {}, n: {} };
+  s.run = { post, at: g.s.clock.minute, sum: {}, n: {}, work: 0 };
   g.emit({ f: 's1', type: 'shift-start', data: { post } });
   return true;
 }
@@ -84,7 +93,11 @@ export function sample(g: Game, dims: Record<string, number>): void {
 }
 
 /** 一班的分数（0..1）：按岗位表的权重；还没解锁（fromTier）的项不算；没采到的项按 0.6 */
-export function scoreOf(g: Game, r: ShiftRun): { score: number; dims: Record<string, number> } {
+export function scoreOf(
+  g: Game,
+  r: ShiftRun,
+  fin?: Record<string, number>,
+): { score: number; dims: Record<string, number> } {
   const def = POST_DEFS[r.post];
   if (!def) return { score: 0.6, dims: {} };
   const tier = tierOf(g, r.post);
@@ -93,12 +106,15 @@ export function scoreOf(g: Game, r: ShiftRun): { score: number; dims: Record<str
   const dims: Record<string, number> = {};
   for (const d of def.dims) {
     if ((d.fromTier ?? 0) > tier) continue;
-    const v = r.n[d.id] ? r.sum[d.id] / r.n[d.id] : 0.6;
+    // 收班那一刻占六成、这一班的平均占四成（看你把它做成什么样，不只看开局的样子）；都没采到 = 0.3
+    const avg = r.n[d.id] ? r.sum[d.id] / r.n[d.id] : null;
+    const end = fin && Number.isFinite(fin[d.id]) ? Math.max(0, Math.min(1, fin[d.id])) : null;
+    const v = end != null && avg != null ? 0.6 * end + 0.4 * avg : (end ?? avg ?? 0.3);
     dims[d.id] = v;
     acc += v * d.w;
     ws += d.w;
   }
-  return { score: ws ? acc / ws : 0.6, dims };
+  return { score: ws ? acc / ws : 0.3, dims };
 }
 
 /** 结束这一班。last = 收班那一刻最后一次采样（可选；到点自动收班前会先发 s1/shift-due，演出可以在那时 sample） */
@@ -106,14 +122,23 @@ export function endShift(g: Game, last?: Record<string, number>): ShiftResult | 
   const s = st(g);
   const r = s.run;
   if (!r) return null;
-  if (last) sample(g, last);
   const def = POST_DEFS[r.post];
-  const { score, dims } = scoreOf(g, r);
-  const stars: 1 | 2 | 3 = score >= 0.85 ? 3 : score >= 0.6 ? 2 : 1;
-  const coins = Math.round((def?.pay ?? 100) * (0.4 + 0.6 * score));
+  const work = r.work ?? 0;
   s.run = null;
+  if (work < MIN_WORK) {
+    // 没干活：作废，不算今天的一班（高峰还在的话可以再开）
+    g.log({ f: 's1', key: `void.${r.post}`, text: `${POST_NAME[r.post]}这一班总监没怎么干活，不算一班` });
+    g.emit({ f: 's1', type: 'shift-void', data: { post: r.post, work } });
+    return null;
+  }
+  const { score, dims } = scoreOf(g, r, last);
+  const stars: 1 | 2 | 3 = score >= 0.85 ? 3 : score >= 0.6 ? 2 : 1;
+  // 声望（口碑）乘进去：扣过的声望在这里变成少挣的钱
+  const coins = Math.round(
+    (def?.pay ?? 100) * STAR_PAY[stars - 1] * (stars === 3 && score >= 0.95 ? 1.1 : 1) * repMult(g.s.rep),
+  );
   s.today[r.post] = (s.today[r.post] ?? 0) + 1;
-  const res: ShiftResult = { day: g.s.clock.day, post: r.post, score, stars, coins, dims };
+  const res: ShiftResult = { day: g.s.clock.day, post: r.post, score, stars, coins, dims, work };
   s.history.push(res);
   if (s.history.length > 40) s.history.splice(0, s.history.length - 40);
   g.earn('s1', `shift.${r.post}`, `顶岗 · ${POST_NAME[r.post]} ${'★'.repeat(stars)}`, coins);
@@ -141,6 +166,13 @@ export const POST_NAME: Record<PostId, string> = {
 export const S1: FeatureDef<S1State> = {
   id: 's1',
   init: () => ({ run: null, today: {}, history: [] }),
+  on(g, s, ev) {
+    // 一班里数总监干的活（这个岗位的 chores）
+    if (ev.f !== 'core' || ev.type !== 'chore' || !s.run) return;
+    const kind = ev.data?.kind as string;
+    if (POST_DEFS[s.run.post]?.chores.includes(kind as never))
+      s.run.work = (s.run.work ?? 0) + ((ev.data?.n as number) ?? 1);
+  },
   tick(g, s) {
     const r = s.run;
     if (!r) return;
