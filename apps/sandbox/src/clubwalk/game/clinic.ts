@@ -1,15 +1,16 @@
 // S6 穿线台诊断 + 设施故障的演出（子代理 CLINIC）。状态和对错都在 clubsite/game/s6-clinic.ts；这里只演、只读、只调命令。
 //
-// 玩家看到的（docs/lab/2026-11-26-stier/clinic.md）：
-//   穿线台在会所一层（特奥多拉的穿线窗口，商店街北边）。隔一阵来一位会员，站在窗口前，头上一个"！"泡（手肘疼！……）。
-//   1. 走过去"说话"：他说哪儿不对、多久了（上方一行，带小人头），把拍子放在柜台上，回场上热身去了（东边青训场 / 红土场）。
-//   2. 柜台上的拍子"看拍子"：磅数、线、握把、避震器、拍框（拇指区一张卡；左上的病历条记着）。
-//   3. 想看他怎么打：走到他打球的场边"看他挥拍"（这一趟要走，别处这会儿没人管）。
-//   4. 开方：在拍子或他身边按"开方" → 围着他的一圈图标（降磅、加磅、软线、硬线、避震器、握把、上课、理疗、交给戴尔）→ 一张卡写清代价 → 开。
-//   对不对当下不知道：开对了第二天他来说好了（好感 +1、这几天来得勤）；开错了两天后他回来，更疼（好感 −2、退钱、朋友听说了）。
-//   设施故障：发球机、记分牌、喷雾泵坏了，旁边一个橙锥桶 + 扳手泡；走过去"修" → 先看一眼（什么毛病）→ 三个修法转盘 → 修对 +20、修错 −40 还坏着。
-//
-// 人：来的会员是演员表里的真人（有名有姓的打网球会员），用自己建的 Q 版人按他的样子换装（clinic-kit.ts，临时办法，见那个文件顶上）。
+// 玩家看到的（docs/lab/2026-11-26-stier/clinic.md，第 2 版）：
+//   穿线台在会所一层（商店街北边特奥多拉的穿线间）。隔一阵来一位会员，走进穿线间、站在拍子架旁边等；头上钉着一个金色小圆牌（症状图标），
+//   人在画面外时小圆牌贴在画面边上，指着穿线台的方向。上方一行"哈罗德在会所穿线台等你"。
+//   1. 说话：他说哪儿不对、多久了（上方一行，带小人头），把拍子放在拍子架上，回场上热身去了（东边青训场 / 红土场）。
+//   2. 看拍子：磅数、线、握把、避震器、拍框（拇指区一张卡；前几次特奥多拉帮着点一句不对劲的地方）。
+//   3. 看他挥拍：走到他打球的场边，按着看三秒。你一走开，窗口很快可能又来一位，头上一个耐心环，等不及就走。
+//   4. 开方：在拍子边或他身边按"开方" → 围着他的一圈图标（按住滑，名字牌贴着手指下的那个）→ 一张卡写清代价 → 开。
+//   对不对当下不知道：开对了第二天他说好了（好感 +1、又订一场，在场上头顶一个点赞）；开错了两天后他回来，更疼（碎心、退钱、朋友听说了，
+//   复诊卡写着上回开的、上回没查的、其实是什么毛病）。交给戴尔：−20（占他一节课），第二天他告诉你是什么毛病。
+//   设施故障：发球机、记分牌、喷雾泵坏了，旁边橙锥桶 + 头顶红圆牌；走过去"修" → 看一眼（两种毛病看着一样）→ 细看（花三秒）或直接修
+//   → 三个修法转盘 → 修对 +20、修错 −40 还坏着，零件要等半小时才能再修。
 import * as THREE from 'three';
 import { SLOTS as COURT_SLOTS, PUMP } from '../../clubcourts/layout';
 import { DOORS } from '../../clubhouse/layout';
@@ -27,59 +28,68 @@ import type { GameHost } from './host';
 
 // ── 字（demo 先中文，集中在这里，以后进 i18n） ──────────────────────────────────
 const TXT = {
-  arrive: (n: string) => `${n}拿着拍子来穿线台`,
-  back: (n: string) => `${n}回来了：更疼了`,
-  bubble: { elbow: '手肘疼！', long: '球老出底线！', buzz: '拍子震手！', snap: '线又断了！' } as Record<
-    S6.Symptom,
-    string
-  >,
-  bubbleBack: '更疼了！',
+  arrive: (n: string) => `${n}在会所穿线台等你`,
+  queue: (n: string) => `又来一位：${n}在穿线窗口等`,
+  back: (n: string) => `${n}回到穿线台：更疼了`,
   sym: { elbow: '手肘疼', long: '球老出底线', buzz: '拍子震手', snap: '线老断' } as Record<S6.Symptom, string>,
   ask: {
     week: '疼了一个礼拜',
     month: '疼快一个月了',
-    newstr: '换了新线就这样',
-    slow: '慢慢变成这样的',
+    recent: '最近才这样的',
     always: '一直都这样',
     sudden: '前天突然开始的',
-    often: '两周断一回',
+    while: '有一阵子了',
+    practice: '最近练得多，老断',
+    fresh: '刚穿的线就断了',
   } as Record<S6.AskClue, string>,
   askShort: {
     week: '一礼拜',
     month: '快一月',
-    newstr: '换线后',
-    slow: '慢慢的',
+    recent: '最近',
     always: '一直',
     sudden: '突然',
-    often: '常断',
+    while: '一阵了',
+    practice: '练得多',
+    fresh: '刚穿',
   } as Record<S6.AskClue, string>,
   swing: {
+    shake: '打完一拍就甩手腕',
+    clench: '握得死紧，不敢发力',
+    float: '球一出拍就飘',
+    brush: '刷得很猛，上旋很足',
     ok: '挥得挺顺，看不出毛病',
-    grip: '握拍捏得指节发白',
-    wrist: '反手全靠手腕甩',
-    guard: '反手不敢挥，一挥就皱眉',
-    big: '拍头挥得飞快，刷得很猛',
-    open: '拍面打开，托着打',
     frame: '老打在拍框上',
   } as Record<S6.SwingClue, string>,
   swingShort: {
+    shake: '甩手腕',
+    clench: '握死',
+    float: '球飘',
+    brush: '刷得猛',
     ok: '正常',
-    grip: '捏死',
-    wrist: '甩腕',
-    guard: '不敢挥',
-    big: '挥很猛',
-    open: '拍面开',
     frame: '打框',
   } as Record<S6.SwingClue, string>,
   go: { court: '我去东边青训场热身', clay: '我去红土场热身' } as Record<Spot, string>,
   goShort: { court: '东场', clay: '红土' } as Record<Spot, string>,
   str: { poly: '硬线', multi: '软线' },
-  wear: { new: '新', old: '打旧了', fray: '起毛', snapMid: '断在中间', snapEdge: '断在边上' },
-  wearShort: { new: '新', old: '旧', fray: '起毛', snapMid: '中断', snapEdge: '边断' },
+  wear: { new: '新', old: '打死了', fray: '起毛', snapMid: '断在中间', snapEdge: '断在边上' },
+  wearShort: { new: '新', old: '死', fray: '起毛', snapMid: '中断', snapEdge: '边断' },
   lbs: (n: number, m: 'high' | 'low' | 'ok') => `${n} 磅${m === 'high' ? ' 偏紧' : m === 'low' ? ' 偏松' : ''}`,
   grip: { ok: '握把合手', small: '握把偏小' },
   damp: (on: boolean) => (on ? '避震器在' : '避震器没了'),
   frame: { ok: '拍框好的', scuffed: '拍框顶上磨花了' },
+  /** 特奥多拉帮着点一句（前几次看拍子） */
+  teach: {
+    high: (n: number) => `${n} 磅，挺紧的……`,
+    low: (n: number) => `才 ${n} 磅，松了……`,
+    small: '握把小了一号……',
+    nodamp: '避震器掉了……',
+    old: '这线打死了……',
+    fray: '线都起毛了……',
+    snapMid: '断在甜区……',
+    snapEdge: '断在边上……',
+    scuffed: '框顶上磨花了……',
+    none: '拍子看着没毛病……',
+  },
   rem: {
     lower: '降磅',
     raise: '加磅',
@@ -91,36 +101,47 @@ const TXT = {
     physio: '去看理疗',
     hand: '交给戴尔',
   } as Record<string, string>,
+  remX: (r: string) => `上回开过：${r}`,
   rx: '开方',
   fee: '收费',
   free: '复诊不收钱',
   later: '过一两天见分晓',
-  handRows: ['不收钱', '不涨熟练', '好感不变'],
-  handLeft: '戴尔今天接满了',
+  wrongRisk: '错了：退钱、好感 −2',
+  handRows: ['占戴尔一节课', '不涨熟练、好感不变', '明天他告诉你是什么毛病'],
   think: '再想想',
   ok: '开方',
   handOk: '交给他',
   thanks: '好，我试试看',
   handBye: '那我去找戴尔',
   better: (n: string, s: string) => `${n}：${s}好了！`,
+  dale: (n: string, cause: string) => `${n}是${cause}`,
   giveUp: (n: string) => `${n}：再也不来穿线台了`,
-  left: (n: string) => `${n}等不到人，走了`,
+  left: (n: string) => `${n}等不及，走了`,
   repeat: (n: string) => `${n} · 复诊`,
   favor: '好感',
   refund: '退钱',
   gossip: '朋友听说了',
   prev: '上回',
+  really: '其实是',
+  missed: (ps: string[]) => (ps.length ? `上回没${ps.join('、')}` : '上回三样都查了'),
+  probeName: { ask: '问', racket: '看拍子', swing: '看挥拍' } as Record<S6.Probe, string>,
   talk: '说话',
   look: '看拍子',
   watch: '看他挥拍',
-  come: '来看我打！',
   tier: ['', '看拍子快了一倍', '老穿线手：穿线费涨了'],
   thing: { machine: '发球机', board: '记分牌', mist: '喷雾管' } as Record<S6.FaultThing, string>,
-  faultBubble: { machine: '发球机坏了', board: '记分牌坏了', mist: '喷雾管漏了' } as Record<S6.FaultThing, string>,
-  faultSee: {
-    machine: { jam: '嗡嗡响，就是不出球', power: '一点声音都没有', wet: '吐一个停一下，球是湿的' },
-    board: { breaker: '整块全黑', cable: '一半亮一半黑', wet: '数字乱跳，玻璃里有水汽' },
-    mist: { joint: '接头一直在滴', crack: '管子侧面在呲水', pressure: '泵在尖叫，喷成了水柱' },
+  sign: {
+    hum: '嗡嗡响，就是不出球',
+    dead: '一点声音都没有',
+    black: '整块全黑',
+    flicker: '数字乱跳',
+    puddle: '地上一摊水',
+    shriek: '泵在尖叫',
+  } as Record<string, string>,
+  cause: {
+    machine: { jam: '嘴里卡着一个球', wet: '筐里的球是湿的', power: '插头松了' },
+    board: { breaker: '电闸跳下来了', cable: '背后的线松了', wet: '玻璃里有水汽' },
+    mist: { joint: '接头在滴', crack: '管子侧面裂了', pressure: '压力表顶到头了' },
   } as Record<S6.FaultThing, Record<string, string>>,
   fix: {
     clear: '掏出卡住的球',
@@ -134,11 +155,14 @@ const TXT = {
     valve: '关小阀门',
   } as Record<S6.FixId, string>,
   fixLabel: (t: string) => `修${t}`,
+  deep: '细看',
+  deepGive: '3 秒',
+  direct: '直接修',
   fixRight: '修对',
-  fixWrong: '修错',
+  fixWrong: '修错（零件等半小时）',
   fixGo: '修',
   fixOk: (t: string) => `${t}好了`,
-  fixBad: (t: string) => `${t}更坏了！`,
+  fixBad: (t: string) => `${t}更坏了！零件得等一会儿`,
   rackTitle: '拍子',
   seeMore: '再看看',
 };
@@ -151,17 +175,21 @@ const SPOTS: Record<Spot, { at: [number, number]; yaw: number; stand: [number, n
   court: { at: [31.6, 4.2], yaw: -Math.PI / 2, stand: [34.8, 4.2] },
   clay: { at: [31.6, 22.4], yaw: -Math.PI / 2, stand: [34.9, 22.4] },
 };
-/** 穿线窗口前（会员站的地方）、他从正门进来的路 */
-const WIN: [number, number] = [-54.55, -22.8];
-const IN_PATH: [number, number][] = [
+/**
+ * 穿线间（会所一层 x −57.5…−54、z −40…−24，门在西头 x −56.9）：会员走进门，站在拍子架西边等（安静，不和窗口外逛街的人挤）；
+ * 窗口再来一位的，站在穿线间门口的商店街上等。
+ */
+const WAIT: [number, number] = [-56.55, -30.4];
+const QSPOT: [number, number] = [-56.4, -22.5];
+const HALL: [number, number][] = [
   [DOORS.main.out[0] + 1.5, DOORS.main.out[1]],
   [DOORS.main.in[0], DOORS.main.in[1]],
-  [-50.5, -21.6],
-  [-53.9, -22.3],
-  WIN,
+  [-50.5, -21.8],
+  [-56.2, -22.8],
 ];
-/** 柜台（穿线师前面）上放拍子的地方（找不到柜台时用） */
-const COUNTER: [number, number, number] = [-55.3, 1.02, -25.45];
+const ROOM: [number, number][] = [[-56.9, -23.4], [-56.9, -25.1], [-56.6, -27.8], WAIT];
+/** 拍子架（放拍子；找不到架子时用） */
+const RACK: [number, number, number] = [-54.8, 1.2, -29.6];
 
 const machineSlot = COURT_SLOTS.find((s) => s.id === 'ball-machine');
 const boardSlot = COURT_SLOTS.find((s) => s.id === 'scoreboard');
@@ -188,6 +216,8 @@ const spotOf = (id: string): Spot => {
   const h = p?.homes.find((x) => S6.TENNIS_SCENES.includes(x.scene));
   return h?.scene === 'clubclay' ? 'clay' : 'court';
 };
+const insideHouse = (x: number, z: number) =>
+  x > CLUBHOUSE.x0 && x < CLUBHOUSE.x1 && z > CLUBHOUSE.z0 && z < CLUBHOUSE.z1;
 
 interface Walker {
   obj: THREE.Object3D;
@@ -200,19 +230,22 @@ interface Walker {
 export function presentClinic(host: GameHost): void {
   registerClinicIcons();
   const { game: g, play, hud, kit } = host;
-  S6.provideS6(g);
-  const ck = createClinicKit(host.director, host.params);
+  const ck = createClinicKit(host);
   const fx = ck ? createClinicFx(ck) : null;
   const chart = mountChart(() => void openChartCard());
+  const st = () => g.st<S6.S6State>('s6');
 
   // ── 场景里的东西（演出状态，不存档） ──
   let curN = 0;
-  let win: THREE.Object3D | null = null; // 窗口前的会员
+  let win: THREE.Object3D | null = null; // 穿线间里的会员
   let winBlock: (() => void) | null = null;
+  let queued: THREE.Object3D | null = null; // 门口等着的下一位
+  let queuedWho = '';
   let court: THREE.Object3D | null = null; // 场上热身的会员
   let courtBlock: (() => void) | null = null;
   let courtWho = '';
   let racket: THREE.Object3D | null = null;
+  let racketObj: THREE.Object3D | null = null;
   const walkers: Walker[] = [];
   const timers: { t: number; fn: () => void }[] = [];
   let swingPh = 0;
@@ -222,7 +255,7 @@ export function presentClinic(host: GameHost): void {
   let faultKey = '';
   const puffs: (THREE.Object3D & { userData: { age: number } })[] = [];
   const fresh = new Set<string>();
-  /** 小物件建一次、以后复用（不越建越多） */
+  const liked = new Set<string>();
   const made = new Map<string, THREE.Object3D>();
   const once = (k: string, mk: () => THREE.Object3D) => {
     let o = made.get(k);
@@ -235,7 +268,7 @@ export function presentClinic(host: GameHost): void {
 
   const scene = host.scene;
   const later = (sec: number, fn: () => void) => timers.push({ t: sec, fn });
-  // 上方一行一次只有一句：同一刻来好几句（天亮时"好了"+"来人了"）排着队，一句至少 2.6 秒
+  // 上方一行一次只有一句：同一刻来好几句排着队，一句至少 2.6 秒
   const popQ: { text: string; icon: string | null; sec: number; who: Who | null }[] = [];
   let popT = 0;
   const say = (text: string, icon: string | null = null, sec = 2.6, who: Who | null = null) => {
@@ -245,68 +278,86 @@ export function presentClinic(host: GameHost): void {
   // 总监在会所里面（剖面）：外面的东西不画；在外面：会所里的不画
   const indoors = () => {
     const p = play.state();
-    return p.x > CLUBHOUSE.x0 && p.x < CLUBHOUSE.x1 && p.z > CLUBHOUSE.z0 && p.z < CLUBHOUSE.z1;
+    return insideHouse(p.x, p.z);
   };
   const onFirst = () => play.state().y < 2;
-  const insideHouse = (x: number, z: number) =>
-    x > CLUBHOUSE.x0 && x < CLUBHOUSE.x1 && z > CLUBHOUSE.z0 && z < CLUBHOUSE.z1;
+  const remove = (o: THREE.Object3D | null) => o?.removeFromParent();
+  const headPt = (o: THREE.Object3D, v: THREE.Vector3) => o.getWorldPosition(v).setY(o.position.y + 1.2);
 
-  function remove(o: THREE.Object3D | null) {
-    if (!o) return;
-    o.removeFromParent();
-  }
-
-  function walk(obj: THREE.Object3D, pts: [number, number][], done?: () => void) {
+  function walk(obj: THREE.Object3D, pts: [number, number][], doneFn?: () => void) {
     for (let i = walkers.length - 1; i >= 0; i--) if (walkers[i].obj === obj) walkers.splice(i, 1);
-    walkers.push({ obj, pts, i: 0, ph: 0, done });
+    walkers.push({ obj, pts, i: 0, ph: 0, done: doneFn });
   }
-
-  // ── 来了一位 ──
-  function spawnWin(v: S6.Visit) {
-    if (!ck) return;
-    const o = ck.person(v.who, 'win');
-    if (!o) return;
-    for (let i = walkers.length - 1; i >= 0; i--) if (walkers[i].obj === o) walkers.splice(i, 1);
-    const [x, z] = IN_PATH[0];
-    o.position.set(x, 0, z);
-    scene.add(o);
-    win = o;
-    winBlock = play.blockPerson(o, 0.3);
-    walk(o, IN_PATH.slice(1), () => {
-      o.rotation.y = Math.PI;
-      o.userData.pose?.('idle', 0);
-      bubbleWin();
-    });
-  }
-  function bubbleWin() {
-    const v = S6.visit(g);
-    if (!v || !win || v.seen.includes('ask')) {
-      play.bubble('s6:pt', null);
-      return;
-    }
-    const c = S6.caseOf(v);
-    play.bubble('s6:pt', win, v.repeat ? TXT.bubbleBack : TXT.bubble[c.symptom]);
-  }
-  function sendWinAway() {
-    const o = win;
-    if (!o) return;
-    win = null;
-    play.bubble('s6:pt', null);
-    winBlock?.();
-    winBlock = null;
-    const p = o.position;
-    const path: [number, number][] = [[-53.9, -22.3], [-50.5, -21.6], [DOORS.main.in[0], DOORS.main.in[1]], IN_PATH[0]];
-    // 从离他最近的那一段往外走
+  const walking = (o: THREE.Object3D | null) => !!o && walkers.some((w) => w.obj === o);
+  /** 从离他最近的一点开始走这条路 */
+  const fromNearest = (o: THREE.Object3D, path: [number, number][]) => {
     let k = 0;
-    let best = Infinity;
+    let best = Number.POSITIVE_INFINITY;
     path.forEach((q, i) => {
-      const d = Math.hypot(q[0] - p.x, q[1] - p.z);
+      const d = Math.hypot(q[0] - o.position.x, q[1] - o.position.z);
       if (d < best) {
         best = d;
         k = i;
       }
     });
-    walk(o, path.slice(k), () => remove(o));
+    return path.slice(k);
+  };
+  const OUT_PATH = (): [number, number][] => [...ROOM].reverse().concat([...HALL].reverse());
+
+  // ── 来了一位 ──
+  function settle(o: THREE.Object3D) {
+    o.rotation.y = Math.PI / 2;
+    o.userData.pose?.('idle', 0);
+  }
+  function spawnWin(v: S6.Visit) {
+    if (!ck) return;
+    // 门口等着的那位接上来：同一个人，接着往里走
+    if (queued && queuedWho === v.who) {
+      const o = queued;
+      queued = null;
+      queuedWho = '';
+      kit.ring('s6:q', null);
+      kit.mark('s6:q', null);
+      win = o;
+      winBlock = play.blockPerson(o, 0.3);
+      walk(o, ROOM, () => settle(o));
+      return;
+    }
+    const o = ck.person(v.who, 'in');
+    if (!o) return;
+    const [x, z] = HALL[0];
+    o.position.set(x, 0, z);
+    scene.add(o);
+    win = o;
+    winBlock = play.blockPerson(o, 0.3);
+    walk(o, [...HALL.slice(1), ...ROOM], () => settle(o));
+  }
+  function spawnQueued(w: S6.Waiting) {
+    if (!ck || queued) return;
+    const o = ck.person(w.who, 'in');
+    if (!o) return;
+    const [x, z] = HALL[0];
+    o.position.set(x, 0, z);
+    scene.add(o);
+    queued = o;
+    queuedWho = w.who;
+    walk(o, [...HALL.slice(1), QSPOT], () => {
+      o.rotation.y = Math.PI;
+      o.userData.pose?.('idle', 0);
+    });
+  }
+  function sendAway(o: THREE.Object3D | null) {
+    if (!o) return;
+    walk(o, fromNearest(o, OUT_PATH()), () => remove(o));
+  }
+  function sendWinAway() {
+    const o = win;
+    if (!o) return;
+    win = null;
+    kit.mark('s6:pt', null);
+    winBlock?.();
+    winBlock = null;
+    sendAway(o);
   }
   function spawnCourt(v: S6.Visit) {
     if (!ck || court) return;
@@ -326,19 +377,18 @@ export function presentClinic(host: GameHost): void {
     court = null;
     courtBlock = null;
     courtWho = '';
-    play.bubble('s6:ct', null);
+    kit.mark('s6:ct', null);
   }
-  let racketObj: THREE.Object3D | null = null;
   function placeRacket() {
     if (!fx || racket) return;
     racketObj ??= fx.racket();
     const r = racketObj;
-    const counter = host.region('clubhouse')?.root.getObjectByName('slot:shop-string-counter');
-    if (counter) {
-      const b = new THREE.Box3().setFromObject(counter);
-      r.position.set((b.min.x + b.max.x) / 2 + 0.15, b.max.y + 0.005, b.max.z - 0.25);
-    } else r.position.set(...COUNTER);
-    r.rotation.y = 0.5;
+    const rack = host.region('clubhouse')?.root.getObjectByName('slot:shop-dropoff-rack');
+    if (rack) {
+      const b = new THREE.Box3().setFromObject(rack);
+      r.position.set((b.min.x + b.max.x) / 2, b.max.y + 0.01, (b.min.z + b.max.z) / 2);
+    } else r.position.set(...RACK);
+    r.rotation.y = 0.4;
     scene.add(r);
     racket = r;
   }
@@ -352,7 +402,7 @@ export function presentClinic(host: GameHost): void {
     const c = S6.caseOf(v);
     const rows: ChartRow[] = [];
     const f = (k: string) => fresh.has(`${v.n}:${k}`);
-    if (v.repeat && v.prev) rows.push({ icon: REMEDY_ICON[v.prev], text: `${TXT.prev}✗`, tone: 'dim' });
+    if (v.repeat && v.prev) rows.push({ icon: `s6-${v.prev}-x`, text: TXT.prev, tone: 'dim' });
     if (v.seen.includes('ask')) rows.push({ icon: 'talk', text: TXT.askShort[c.ask], fresh: f('ask') });
     if (v.seen.includes('racket')) {
       const r = v.facts;
@@ -404,7 +454,7 @@ export function presentClinic(host: GameHost): void {
     if (!v) return;
     const c = S6.caseOf(v);
     const rows: { icon: string; text: string }[] = [];
-    if (v.repeat && v.prev) rows.push({ icon: REMEDY_ICON[v.prev], text: `${TXT.prev}：${TXT.rem[v.prev]}（不对）` });
+    if (v.repeat && v.prev) rows.push({ icon: `s6-${v.prev}-x`, text: `${TXT.prev}：${TXT.rem[v.prev]}（不对）` });
     if (v.seen.includes('ask')) rows.push({ icon: 'talk', text: TXT.ask[c.ask] });
     if (v.seen.includes('racket')) rows.push(...racketRows(v.facts));
     if (v.seen.includes('swing')) rows.push({ icon: 's6-eye', text: TXT.swing[c.swing] });
@@ -419,6 +469,18 @@ export function presentClinic(host: GameHost): void {
       { icon: 'racket', text: TXT.frame[r.frame] },
     ];
   }
+  /** 特奥多拉看一眼拍子会说的（第一个不对劲的地方，半句） */
+  function teachLine(r: S6.RacketFacts): string {
+    const m = S6.lbsMark(r.lbs);
+    if (r.grip === 'small') return TXT.teach.small;
+    if (!r.damp) return TXT.teach.nodamp;
+    if (r.wear === 'snapMid' || r.wear === 'snapEdge') return TXT.teach[r.wear];
+    if (m === 'high') return TXT.teach.high(r.lbs);
+    if (m === 'low') return TXT.teach.low(r.lbs);
+    if (r.wear === 'old' || r.wear === 'fray') return TXT.teach[r.wear];
+    if (r.frame === 'scuffed') return TXT.teach.scuffed;
+    return TXT.teach.none;
+  }
 
   // ── 查 ──
   async function talk() {
@@ -426,29 +488,13 @@ export function presentClinic(host: GameHost): void {
     if (!v || v.where !== 'window' || !win) return;
     const c = S6.caseOf(v);
     const who = whoOf(v.who);
-    if (v.repeat && !v.seen.includes('ask')) {
-      const p = CAST.get(v.who);
-      const gossip =
-        p?.ties.filter((t) => t.kind === 'friend' || t.kind === 'partner' || t.kind === 'family').length ?? 0;
-      const fee = S6.FEE[v.prev ?? 'lower'];
-      await kit.card({
-        icon: `s6-${c.symptom}`,
-        title: TXT.repeat(nameZh(v.who)),
-        rows: [
-          { icon: v.prev ? REMEDY_ICON[v.prev] : 'racket', text: `${TXT.prev}：${TXT.rem[v.prev ?? 'lower']}` },
-          { icon: 's6-heart', text: TXT.favor, value: S6.FAVOR.comeback },
-          ...(fee ? [{ icon: 'coin', text: TXT.refund, value: -fee }] : []),
-          ...(gossip ? [{ icon: 'roster', text: TXT.gossip, value: `×${gossip}` }] : []),
-        ],
-        buttons: [{ id: 'ok', label: TXT.seeMore, primary: true }],
-      });
-    }
+    if (v.repeat && !v.seen.includes('ask')) await repeatCard(v);
     S6.probe(g, 'ask');
     markFresh(v, 'ask');
     say(`${TXT.sym[c.symptom]}，${TXT.ask[c.ask]}`, null, 3.4, who);
-    bubbleWin();
+    kit.mark('s6:pt', null);
     refreshChart();
-    // 把拍子放在柜台上，回场上热身
+    // 把拍子放在拍子架上，回场上热身
     win.userData.setProp?.(null);
     placeRacket();
     later(2.6, () => {
@@ -459,12 +505,33 @@ export function presentClinic(host: GameHost): void {
       refreshChart();
     });
   }
+  async function repeatCard(v: S6.Visit) {
+    const c = S6.caseOf(v);
+    const p = CAST.get(v.who);
+    const gossip =
+      p?.ties.filter((t) => t.kind === 'friend' || t.kind === 'partner' || t.kind === 'family').length ?? 0;
+    const fee = v.prev ? S6.FEE[v.prev] : 0;
+    const missed = S6.PROBES.filter((x) => !(v.prevSeen ?? []).includes(x)).map((x) => TXT.probeName[x]);
+    await kit.card({
+      icon: 's6-heartbreak',
+      title: TXT.repeat(nameZh(v.who)),
+      rows: [
+        { icon: v.prev ? `s6-${v.prev}-x` : 'racket', text: `${TXT.prev}：${TXT.rem[v.prev ?? 'lower']}` },
+        { icon: 's6-teo', text: `${TXT.really}${c.cause}` },
+        { icon: missed.length ? 's6-eye' : 'check', text: TXT.missed(missed) },
+        { icon: 's6-heartbreak', text: TXT.favor, value: S6.FAVOR.comeback },
+        ...(fee ? [{ icon: 'coin', text: TXT.refund, value: -fee }] : []),
+        ...(gossip ? [{ icon: 'roster', text: TXT.gossip, value: `×${gossip}` }] : []),
+      ],
+      buttons: [{ id: 'ok', label: TXT.seeMore, primary: true }],
+    });
+  }
 
   function lookRacket() {
     const v = S6.visit(g);
     if (!v || !racket) return;
     const r = racket;
-    const dur = g.st<S6.S6State>('s6').tier >= 1 ? 1.2 : 2.4;
+    const dur = st().tier >= 1 ? 1.2 : 2.4;
     play.busy({
       name: 's6-look',
       dur,
@@ -479,6 +546,7 @@ export function presentClinic(host: GameHost): void {
         S6.probe(g, 'racket');
         markFresh(vv, 'racket');
         refreshChart();
+        if (st().looks <= S6.TEACH_LOOKS) say(teachLine(vv.facts), null, 3, whoOf('teodora'));
         void kit.card({
           icon: 'racket',
           title: `${nameZh(vv.who)}的${TXT.rackTitle}`,
@@ -505,7 +573,7 @@ export function presentClinic(host: GameHost): void {
         if (!vv || vv.n !== v.n) return;
         S6.probe(g, 'swing');
         markFresh(vv, 'swing');
-        play.bubble('s6:ct', null);
+        kit.mark('s6:ct', null);
         refreshChart();
         say(TXT.swing[S6.caseOf(vv).swing], 's6-eye', 3.4, whoOf(vv.who));
       },
@@ -519,25 +587,25 @@ export function presentClinic(host: GameHost): void {
     if (!v) return;
     rxOpen = true;
     try {
-      const s = g.st<S6.S6State>('s6');
-      const opts = S6.REMEDIES.map((r) => ({ id: r, icon: REMEDY_ICON[r], label: TXT.rem[r] }));
-      if (S6.canHandoff(g)) opts.push({ id: 'hand' as S6.Remedy, icon: 'hand', label: TXT.rem.hand });
+      const opts = S6.REMEDIES.map((r) =>
+        v.repeat && v.prev === r
+          ? { id: r, icon: `s6-${r}-x`, label: TXT.remX(TXT.rem[r]) }
+          : { id: r, icon: REMEDY_ICON[r], label: TXT.rem[r] },
+      );
+      if (S6.canHandoff(g)) opts.push({ id: 'hand' as S6.Remedy, icon: 's6-dale', label: TXT.rem.hand });
       const picked = await kit.wheel(anchor, opts, { title: TXT.rx });
       const id = picked?.[0];
       if (!id) return;
       const vv = S6.visit(g);
       if (!vv || vv.n !== v.n) return;
       const isHand = id === 'hand';
-      const fee = isHand || vv.repeat ? 0 : S6.feeOf(id as S6.Remedy, s.tier);
+      const fee = isHand || vv.repeat ? 0 : S6.feeOf(id as S6.Remedy, st().tier);
       const rows = isHand
-        ? [
-            { icon: 'coin', text: TXT.handRows[0], value: 0 },
-            { icon: 's6-gauge', text: TXT.handRows[1] },
-            { icon: 's6-heart', text: TXT.handRows[2] },
-          ]
+        ? TXT.handRows.map((t, i) => ({ icon: ['s6-dale', 's6-gauge', 'cal'][i], text: t }))
         : [
             vv.repeat ? { icon: 'coin', text: TXT.free } : { icon: 'coin', text: TXT.fee, value: fee },
             { icon: 'cal', text: TXT.later },
+            { icon: 'risk', text: TXT.wrongRisk },
           ];
       const ok = await kit.card({
         icon: REMEDY_ICON[id],
@@ -545,13 +613,21 @@ export function presentClinic(host: GameHost): void {
         rows,
         buttons: [
           { id: 'back', label: TXT.think },
-          { id: 'ok', label: isHand ? TXT.handOk : TXT.ok, primary: true },
+          {
+            id: 'ok',
+            label: isHand ? TXT.handOk : TXT.ok,
+            primary: true,
+            gives: isHand ? [{ icon: 'coin', value: -S6.HAND_COST }] : fee ? [{ icon: 'coin', value: fee }] : undefined,
+          },
         ],
       });
       if (ok !== 'ok') return;
       const who = whoOf(vv.who);
       if (isHand) {
-        if (S6.handoff(g)) say(TXT.handBye, 'hand', 2.6, who);
+        if (S6.handoff(g)) {
+          kit.float(anchor, `-${S6.HAND_COST}`, 'loss', 'coin');
+          say(TXT.handBye, 's6-dale', 2.6, who);
+        }
       } else {
         const r = S6.prescribe(g, id as S6.Remedy);
         if (r?.fee) kit.float(anchor, `+${r.fee}`, 'coin', 'coin');
@@ -562,30 +638,28 @@ export function presentClinic(host: GameHost): void {
     }
   }
 
-  // ── 互动点（每个点一个自己的向量：play 会拿着 at() 的返回值） ──
+  // ── 互动点（每个点一个自己的向量：play 会拿着 at() 的返回值；priority ≥ 1，比演员表里的人优先） ──
   const vPt = new THREE.Vector3();
   const vRk = new THREE.Vector3();
   const vCt = new THREE.Vector3();
   const vFix = new THREE.Vector3();
   play.add({
     id: 's6:pt',
-    at: () => (win ? win.getWorldPosition(vPt).setY(1.2) : vPt.set(WIN[0], -50, WIN[1])),
-    radius: 1.8,
+    at: () => (win ? headPt(win, vPt) : vPt.set(WAIT[0], -50, WAIT[1])),
+    radius: 1.9,
     priority: 3,
     label: () => {
       const v = S6.visit(g);
-      return v && win && v.where === 'window' && !v.seen.includes('ask') && !walkers.some((w) => w.obj === win)
-        ? TXT.talk
-        : '';
+      return v && win && v.where === 'window' && !v.seen.includes('ask') && !walking(win) ? TXT.talk : '';
     },
     onUse: () => void talk(),
   });
   play.add({
     id: 's6:rk',
-    at: () => (racket ? racket.getWorldPosition(vRk) : vRk.set(COUNTER[0], -50, COUNTER[2])),
-    radius: 2.9,
+    at: () => (racket ? racket.getWorldPosition(vRk) : vRk.set(RACK[0], -50, RACK[2])),
+    radius: 2.3,
     priority: 2,
-    stand: () => [racket ? racket.position.x : COUNTER[0], -23.25],
+    stand: () => [-56.25, racket ? racket.position.z : RACK[2]],
     label: () => {
       const v = S6.visit(g);
       if (!v || !racket) return '';
@@ -600,7 +674,7 @@ export function presentClinic(host: GameHost): void {
   });
   play.add({
     id: 's6:ct',
-    at: () => (court ? court.getWorldPosition(vCt).setY(1.2) : vCt.set(0, -50, 0)),
+    at: () => (court ? headPt(court, vCt) : vCt.set(0, -50, 0)),
     radius: 4.6,
     priority: 3,
     stand: () => {
@@ -635,38 +709,60 @@ export function presentClinic(host: GameHost): void {
     priority: 4,
     label: () => {
       const f = S6.fault(g);
-      return f && !faultBusy ? TXT.fixLabel(TXT.thing[f.thing]) : '';
+      return f && !faultBusy && S6.fixWait(g) <= 0 ? TXT.fixLabel(TXT.thing[f.thing]) : '';
     },
     onUse: () => void fixFlow(),
   });
+  const busyFor = (name: string, dur: number, pos: THREE.Vector3) =>
+    new Promise<void>((res) =>
+      play.busy({
+        name,
+        dur,
+        pose: 'pickup',
+        loop: true,
+        face: pos.clone(),
+        tick: (k) => kit.ring('s6f', pos, k),
+        end: () => {
+          kit.ring('s6f', null);
+          res();
+        },
+      }),
+    );
   async function fixFlow() {
     const f = S6.fault(g);
-    if (!f || faultBusy) return;
+    if (!f || faultBusy || S6.fixWait(g) > 0) return;
     faultBusy = true;
     const pos = thingPos(f.thing);
     try {
-      if (!f.looked) {
-        await new Promise<void>((res) =>
-          play.busy({
-            name: 's6-see',
-            dur: 1.6,
-            pose: 'pickup',
-            loop: true,
-            face: pos.clone(),
-            tick: (k) => kit.ring('s6f', pos, k),
-            end: () => {
-              kit.ring('s6f', null);
-              res();
-            },
-          }),
-        );
+      if (f.looked < 1) {
+        await busyFor('s6-see', 1.2, pos);
         S6.lookFault(g);
       }
-      const ff = S6.fault(g);
+      let ff = S6.fault(g);
       if (!ff) return;
-      const see = TXT.faultSee[ff.thing][ff.cause] ?? '';
-      say(see, `s6-${ff.thing}`, 3.4);
-      play.bubble('s6:fault', pos, `${see}，坏了`);
+      const def = S6.faultDef(ff);
+      const sign = TXT.sign[def?.sign ?? ''] ?? '';
+      if (ff.looked < 2) {
+        // 看一眼只知道大概：细看（多花三秒）还是直接修
+        const pick = await kit.card({
+          icon: `s6-${ff.thing}`,
+          title: TXT.thing[ff.thing],
+          rows: [{ icon: `s6-${ff.thing}`, text: sign }],
+          buttons: [
+            { id: 'deep', label: TXT.deep, icon: 's6-eye', gives: [{ icon: 'clock', value: TXT.deepGive }] },
+            { id: 'go', label: TXT.direct, icon: 'wrench', primary: true },
+          ],
+        });
+        if (!pick) return;
+        if (pick === 'deep') {
+          await busyFor('s6-deep', 3, pos);
+          S6.lookFault(g, true);
+          ff = S6.fault(g);
+          if (!ff) return;
+          say(TXT.cause[ff.thing][ff.cause] ?? '', `s6-${ff.thing}`, 3.2);
+        }
+      }
+      const known = ff.looked >= 2 ? TXT.cause[ff.thing][ff.cause] : sign;
       const opts = S6.FIXES_OF[ff.thing].map((x) => ({ id: x, icon: FIX_ICON[x], label: TXT.fix[x] }));
       const picked = await kit.wheel(pos, opts, { title: TXT.fixLabel(TXT.thing[ff.thing]) });
       const id = picked?.[0] as S6.FixId | undefined;
@@ -675,30 +771,17 @@ export function presentClinic(host: GameHost): void {
         icon: FIX_ICON[id],
         title: `${TXT.fix[id]} · ${TXT.thing[ff.thing]}`,
         rows: [
-          { icon: `s6-${ff.thing}`, text: see },
+          { icon: `s6-${ff.thing}`, text: known },
           { icon: 'coin', text: TXT.fixRight, value: S6.FIX_GAIN },
           { icon: 'coin', text: TXT.fixWrong, value: -S6.BOTCH_COST },
         ],
         buttons: [
           { id: 'back', label: TXT.think },
-          { id: 'ok', label: TXT.fixGo, primary: true },
+          { id: 'ok', label: TXT.fixGo, primary: true, icon: 'wrench' },
         ],
       });
       if (ok !== 'ok') return;
-      await new Promise<void>((res) =>
-        play.busy({
-          name: 's6-fix',
-          dur: 1.8,
-          pose: 'pickup',
-          loop: true,
-          face: pos.clone(),
-          tick: (k) => kit.ring('s6f', pos, k),
-          end: () => {
-            kit.ring('s6f', null);
-            res();
-          },
-        }),
-      );
+      await busyFor('s6-fix', 1.8, pos);
       const r = S6.fixFault(g, id);
       if (!r) return;
       if (r.right) {
@@ -706,7 +789,7 @@ export function presentClinic(host: GameHost): void {
         say(TXT.fixOk(TXT.thing[r.thing]), 'wrench', 2.6);
       } else {
         kit.float(pos, `${r.cash}`, 'loss', 'coin');
-        say(TXT.fixBad(TXT.thing[r.thing]), 'wrench', 2.6);
+        say(TXT.fixBad(TXT.thing[r.thing]), 'wrench', 3);
         if (fx) {
           const p = fx.puff();
           p.position.copy(pos);
@@ -720,82 +803,92 @@ export function presentClinic(host: GameHost): void {
   }
   function syncFault() {
     const f = S6.fault(g);
-    const key = f ? `${f.thing}:${f.cause}:${f.botched}` : '';
+    // 头顶红圆牌：能修 = 扳手；修错了零件在路上 = 钟
+    if (f) kit.mark('s6:fault', thingPos(f.thing), S6.fixWait(g) > 0 ? 'clock' : 'wrench', 'loss');
+    else kit.mark('s6:fault', null);
+    const key = f ? `${f.thing}:${f.cause}` : '';
     if (key === faultKey) return;
-    const thingChanged = !f || !faultKey.startsWith(`${f.thing}:${f.cause}:`);
     faultKey = key;
-    if (thingChanged) {
-      for (const o of faultObjs) remove(o);
-      faultObjs = [];
-      play.bubble('s6:fault', null);
-    }
-    if (!f || !fx || !thingChanged) return;
+    for (const o of faultObjs) remove(o);
+    faultObjs = [];
+    if (!f || !fx) return;
     const [x, z] = THING_AT[f.thing];
     const cone = once('cone', () => fx.cone());
     cone.position.set(x + 0.9, 0, z + 0.55);
     faultObjs.push(cone);
     const slot = host.region('clubcourts')?.root.getObjectByName(THING_SLOT[f.thing]);
     const b = slot ? new THREE.Box3().setFromObject(slot) : null;
-    if (f.thing === 'machine') {
+    const sign = S6.faultDef(f)?.sign;
+    if (f.thing === 'machine' && f.cause === 'jam') {
       const ball = once('ball', () => fx.stuckBall());
       // 发球机嘴朝西（对着打球的少年）
       ball.position.set(b ? b.min.x + 0.02 : x - 0.4, b ? b.min.y + (b.max.y - b.min.y) * 0.62 : 0.6, z);
       faultObjs.push(ball);
-    } else if (f.thing === 'board') {
+    } else if (f.thing === 'board' && sign === 'black') {
       const w = b ? (b.max.x - b.min.x) * 0.86 : 1.4;
       const h = b ? (b.max.y - b.min.y) * 0.42 : 0.7;
       const p = once('panel', () => fx.darkPanel(1, 1));
       p.scale.set(w, h, 1);
       p.position.set(x, b ? b.max.y - h * 0.5 - (b.max.y - b.min.y) * 0.06 : 1.7, b ? b.max.z + 0.02 : z + 0.12);
       faultObjs.push(p);
-    } else {
+    } else if (f.thing === 'mist' && sign === 'puddle') {
       const pd = once('puddle', () => fx.puddle(0.55));
       pd.position.x = x + 0.2;
       pd.position.z = z + 0.75;
       faultObjs.push(pd);
     }
     for (const o of faultObjs) scene.add(o);
-    play.bubble('s6:fault', thingPos(f.thing), TXT.faultBubble[f.thing]);
   }
 
   // ── 事件 → 好感、上方一行、浮动数字 ──
   g.on('s6/arrive', (ev) => {
     const who = ev.data?.who as string;
-    if (ev.data?.repeat) return;
+    if (ev.data?.repeat || ev.data?.queued) return;
     say(TXT.arrive(nameZh(who)), 'racket', 3);
   });
+  g.on('s6/queue', (ev) => say(TXT.queue(nameZh(ev.data?.who as string)), 'clock', 3));
   g.on('s6/advice', (ev) => {
     host.cast?.nudge(ev.data?.who as string, ev.data?.favor as number, '总监在穿线台帮他看了拍子');
   });
   g.on('s6/better', (ev) => {
     const who = ev.data?.who as string;
     const c = S6.CASE_BY_ID[ev.data?.case as string];
-    const fav = ev.data?.favor as number;
-    host.cast?.nudge(who, fav, `穿线台开的方子管用，${c ? TXT.sym[c.symptom] : ''}好了`);
-    say(TXT.better(nameZh(who), c ? TXT.sym[c.symptom] : ''), 's6-heart', 3.2);
-    const o = host.cast?.objOf(who);
-    if (o) kit.float(o, `+${fav}`, 'favor', 's6-heart');
+    host.cast?.nudge(who, ev.data?.favor as number, `穿线台开的方子管用，${c ? TXT.sym[c.symptom] : ''}好了`);
+    say(TXT.better(nameZh(who), c ? TXT.sym[c.symptom] : ''), 's6-thumb', 3.2);
+  });
+  g.on('s6/dale', (ev) => {
+    const who = ev.data?.who as string;
+    const c = S6.CASE_BY_ID[ev.data?.case as string];
+    say(TXT.dale(nameZh(who), c?.cause ?? ''), null, 4, whoOf('dale'));
   });
   g.on('s6/comeback', (ev) => {
     const who = ev.data?.who as string;
-    const fav = ev.data?.favor as number;
-    host.cast?.nudge(who, fav, ev.data?.giveUp ? '穿线台又开错了，再也不去了' : '穿线台开的方子不对，更疼了');
+    host.cast?.nudge(
+      who,
+      ev.data?.favor as number,
+      ev.data?.giveUp ? '穿线台又开错了，再也不去了' : '穿线台开的方子不对，更疼了',
+    );
     for (const id of (ev.data?.gossip as string[]) ?? [])
       host.cast?.nudge(id, S6.FAVOR.gossip, `听说${nameZh(who)}在穿线台吃了亏`);
-    say(ev.data?.giveUp ? TXT.giveUp(nameZh(who)) : TXT.back(nameZh(who)), 's6-heart', 3.4);
+    say(ev.data?.giveUp ? TXT.giveUp(nameZh(who)) : TXT.back(nameZh(who)), 's6-heartbreak', 3.4);
   });
   g.on('s6/left', (ev) => {
     const who = ev.data?.who as string;
     host.cast?.nudge(who, ev.data?.favor as number, '在穿线台等了半天没人管');
-    say(TXT.left(nameZh(who)), null, 2.6);
+    say(TXT.left(nameZh(who)), 'clock', 2.6);
+    if (ev.data?.queued && queued && queuedWho === who) {
+      const o = queued;
+      queued = null;
+      queuedWho = '';
+      kit.ring('s6:q', null);
+      kit.mark('s6:q', null);
+      sendAway(o);
+    }
   });
-  g.on('s6/tier', (ev) => {
-    const t = ev.data?.tier as number;
-    kit.stamp('s6-gauge', TXT.tier[t] ?? '');
-  });
+  g.on('s6/tier', (ev) => kit.stamp('s6-gauge', TXT.tier[ev.data?.tier as number] ?? ''));
   g.on('s6/fault', (ev) => {
     const t = ev.data?.thing as S6.FaultThing;
-    say(TXT.faultBubble[t], 'wrench', 3);
+    say(`${TXT.thing[t]}坏了`, 'wrench', 3);
   });
 
   // ── 每步：对上状态、走路、挥拍、显隐 ──
@@ -804,7 +897,7 @@ export function presentClinic(host: GameHost): void {
     if (popT <= 0 && popQ.length) {
       const q = popQ.shift();
       if (q) {
-        hud.pop(q.text, q.icon as never, q.sec, q.who);
+        hud.pop(q.text, q.icon, q.sec, q.who);
         popT = Math.max(2.6, q.sec * 0.8);
       }
     }
@@ -816,9 +909,9 @@ export function presentClinic(host: GameHost): void {
         fn();
       }
     }
-    const v = S6.visit(g);
+    const s = st();
+    const v = s.visit;
     if (v && v.n !== curN) {
-      // 换人：上一位还在的送走
       sendWinAway();
       dropRacket();
       if (court && courtWho !== v.who) dropCourt();
@@ -829,56 +922,87 @@ export function presentClinic(host: GameHost): void {
     if (v && v.where === 'court') {
       if (win) sendWinAway();
       if (!court) spawnCourt(v);
-      if (court && !v.seen.includes('swing') && !play.state().busy) play.bubble('s6:ct', court, TXT.come);
     }
     if (!v && curN) {
-      // 看完了（开了方 / 交出去 / 走了）
       curN = 0;
       sendWinAway();
       dropRacket();
       chart.hide();
-      play.bubble('s6:ct', null);
     }
+    // 门口等着的下一位
+    const w = s.waiting;
+    if (w && !queued) spawnQueued(w);
+    if (queued && w) {
+      const left = Math.max(0, w.until - (g.s.clock.day * 1440 + g.s.clock.minute));
+      kit.ring('s6:q', queued, left / S6.QUEUE_PATIENCE, undefined, 'gold');
+      kit.mark('s6:q', queued, 'clock', 'loss');
+    }
+    // 头顶小圆牌：在穿线间等你的（金，症状图标）、在场上等你看挥拍的（奶油，眼睛）
+    if (v && win && v.where === 'window' && !v.seen.includes('ask'))
+      kit.mark('s6:pt', win, `s6-${S6.caseOf(v).symptom}`, 'coin');
+    else kit.mark('s6:pt', null);
+    if (v && court && courtWho === v.who && v.where === 'court' && !v.seen.includes('swing'))
+      kit.mark('s6:ct', court, 's6-eye', 'plain');
+    else kit.mark('s6:ct', null);
     // 场上的人：没病人以后，总监走远了（或进了会所）就收掉
     if (court && (!v || courtWho !== v.who)) {
       const p = play.state();
       if (indoors() || Math.hypot(p.x - court.position.x, p.z - court.position.z) > 30) dropCourt();
     }
+    // 开对了的人：今天在场上碰见他，头顶一个点赞，飘 +1 好感
+    for (const id of s.betterToday) {
+      const o = host.cast?.objOf(id) ?? null;
+      if (o) {
+        kit.mark(`s6:like:${id}`, o, 's6-thumb', 'gain');
+        if (!liked.has(id)) {
+          liked.add(id);
+          kit.float(o, '+1', 'favor', 'heart');
+        }
+      } else kit.mark(`s6:like:${id}`, null);
+    }
+    for (const id of liked)
+      if (!s.betterToday.includes(id)) {
+        liked.delete(id);
+        kit.mark(`s6:like:${id}`, null);
+      }
     // 走路
     for (let i = walkers.length - 1; i >= 0; i--) {
-      const w = walkers[i];
-      const tgt = w.pts[w.i];
+      const wk = walkers[i];
+      const tgt = wk.pts[wk.i];
       if (!tgt) {
         walkers.splice(i, 1);
-        w.done?.();
+        wk.done?.();
         continue;
       }
-      const dx = tgt[0] - w.obj.position.x;
-      const dz = tgt[1] - w.obj.position.z;
+      const dx = tgt[0] - wk.obj.position.x;
+      const dz = tgt[1] - wk.obj.position.z;
       const d = Math.hypot(dx, dz);
       const step = 1.3 * dt;
       if (d <= step) {
-        w.obj.position.x = tgt[0];
-        w.obj.position.z = tgt[1];
-        w.i++;
+        wk.obj.position.x = tgt[0];
+        wk.obj.position.z = tgt[1];
+        wk.i++;
       } else {
-        w.obj.position.x += (dx / d) * step;
-        w.obj.position.z += (dz / d) * step;
-        w.obj.rotation.y = Math.atan2(dx, dz);
+        wk.obj.position.x += (dx / d) * step;
+        wk.obj.position.z += (dz / d) * step;
+        wk.obj.rotation.y = Math.atan2(dx, dz);
       }
-      w.ph = (w.ph + dt / 0.9) % 1;
-      w.obj.userData.pose?.('walk', w.ph);
+      wk.ph = (wk.ph + dt / 0.9) % 1;
+      wk.obj.userData.pose?.('walk', wk.ph);
     }
-    // 场上热身：正手、反手轮着挥（每 1.1 秒一拍，中间停半拍）
+    // 场上热身：正手、反手轮着挥
     if (court) {
       swingPh += dt / 1.6;
       const k = swingPh % 2;
-      const pose = k < 1 ? 'forehand' : 'backhand';
-      court.userData.pose?.(pose, Math.min(1, (k % 1) * 1.45));
+      court.userData.pose?.(k < 1 ? 'forehand' : 'backhand', Math.min(1, (k % 1) * 1.45));
     }
     // 显隐：会所里的只在总监在会所一层时画；外面的只在总监在外面时画
     const inn = indoors();
-    if (win) win.visible = inn && onFirst() && insideHouse(win.position.x, win.position.z);
+    for (const o of [win, queued]) if (o) o.visible = inn && onFirst() && insideHouse(o.position.x, o.position.z);
+    // 送走的人（走在路上，已经不是 win / queued）
+    for (const wk of walkers)
+      if (wk.obj !== win && wk.obj !== queued)
+        wk.obj.visible = inn && onFirst() && insideHouse(wk.obj.position.x, wk.obj.position.z);
     if (racket) racket.visible = inn && onFirst();
     if (court) court.visible = !inn;
     for (const o of faultObjs) o.visible = !inn;
@@ -901,9 +1025,10 @@ export function presentClinic(host: GameHost): void {
     S6,
     spawn: (who?: string, kase?: string) => S6.spawnVisit(g, { who, case: kase }),
     breakThing: (thing?: S6.FaultThing, cause?: string) => S6.breakThing(g, thing, cause),
-    state: () => g.st<S6.S6State>('s6'),
+    state: () => st(),
     pos: () => ({
       win: win ? [win.position.x, win.position.z] : null,
+      queued: queued ? [queued.position.x, queued.position.z] : null,
       court: court ? [court.position.x, court.position.z] : null,
       racket: racket ? [racket.position.x, racket.position.z] : null,
       spot: (() => {

@@ -1,7 +1,10 @@
 // S6 穿线台 + 设施故障的像素图标（registerIcons，同 clubsite/hud/icons.ts 的画法和颜色键：大写亮档、小写中 / 暗档；描边和投影自动加）。
 // 症状（手肘、出底线、震手、断线）、方子（降磅、加磅、软线、硬线、避震器、握把、上课、理疗）、线索（表盘、眼睛）、
 // 坏的东西（发球机、记分牌、喷雾管）、修法（插头、电闸、线、太阳、胶带、阀门）。
-import { registerIcons, iconRows as S } from '../../clubsite/hud';
+import { CAST } from '../../clubsite/cast';
+import { CLOTH, HAIR, SKIN } from '../../clubsite/cast/colors';
+import { iconSpriteOf, registerActionIcon, registerIcons, iconRows as S } from '../../clubsite/hud';
+import type { Sprite } from '../../clubsite/hud/sprite';
 
 /** 圆表盘 + 箭头（降磅 = 蓝箭头朝下，加磅 = 红箭头朝上） */
 const dial = (a: string, up: boolean) => {
@@ -47,6 +50,52 @@ const dial = (a: string, up: boolean) => {
     }),
   );
 };
+
+/** 一个人的大头（帽子、头发、脸、眼镜 / 胡子、衣服）：转盘上"交给戴尔"用他的脸，不用手 */
+function headIcon(id: string): Sprite {
+  const p = CAST.get(id);
+  const lk = p?.look;
+  const hat = lk?.hat ? CLOTH[lk.hat.color][0] : lk ? HAIR[lk.hair][1] : 0x888888;
+  return {
+    rows: [
+      '....CCCCCC....',
+      '...CCCCCCCC...',
+      '..CCCCCCCCCCC.',
+      '..HFFFFFFFFH..',
+      '..FFKKFFKKFF..',
+      '..FFFFFFFFFF..',
+      '..FFFMMMMFFF..',
+      '...FFFFFFFF...',
+      '....FFFFFF....',
+      '..SSSSSSSSSS..',
+      '.SSSSSSSSSSSS.',
+      'SSSSSSSSSSSSSS',
+    ],
+    keys: {
+      C: hat,
+      H: lk ? HAIR[lk.hair][1] : 0x888888,
+      F: lk ? SKIN[lk.skin][0] : 0xe0b090,
+      M: lk?.facial ? HAIR[lk.hair][1] : lk ? SKIN[lk.skin][1] : 0xc09070,
+      S: lk ? CLOTH[lk.shirt][0] : 0x8060a0,
+    },
+  };
+}
+
+/** 在一个图标上画一个红叉（复诊时转盘上"上回开过的"） */
+function crossed(sp: Sprite): Sprite {
+  const h = sp.rows.length;
+  const w = Math.max(...sp.rows.map((r) => r.length));
+  const rows = sp.rows.map((r, y) =>
+    [...r.padEnd(w, '.')]
+      .map((ch, x) => {
+        const a = Math.round((x / (w - 1)) * (h - 1));
+        const b = Math.round(((w - 1 - x) / (w - 1)) * (h - 1));
+        return Math.abs(a - y) <= 0 || Math.abs(b - y) <= 0 ? 'R' : ch;
+      })
+      .join(''),
+  );
+  return { rows, keys: sp.keys };
+}
 
 let done = false;
 export function registerClinicIcons(): void {
@@ -353,6 +402,60 @@ export function registerClinicIcons(): void {
       '..SSSSSSSSSSS...',
       '....sssssss.....',
     ),
+    /** 碎心（回来更疼了） */
+    's6-heartbreak': S(
+      '..RRR...RRR..',
+      '.RWRR..RRRRr.',
+      'RWRRR.RRRRRRr',
+      'RRRR..RRRRRRr',
+      'RRRRR..RRRRrr',
+      '.RRRR.RRRRrr.',
+      '..RRR..RRrr..',
+      '...RRR.Rrr...',
+      '....RR.rr....',
+      '.....R.r.....',
+    ),
+    /** 点赞（开对了的人，第二天在场上） */
+    's6-thumb': S(
+      '....FF......',
+      '...FFf......',
+      '...FFf......',
+      '..FFFf......',
+      'BBFFFFFFFFF.',
+      'BBFFFFFFFFf.',
+      'BBFFFFFFFf..',
+      'BBFFFFFFFf..',
+      'BBfFFFFFf...',
+      'BBfffffff...',
+    ),
+    /** 开方：一张夹板上的方子 */
+    's6-rx': S(
+      '....SSSS....',
+      '.TTTSddSTTT.',
+      '.TWWWWWWWWT.',
+      '.TWRRWWWWWT.',
+      '.TWRWRWWWWT.',
+      '.TWRRWWddWT.',
+      '.TWRWRWWWWT.',
+      '.TWWWWddddT.',
+      '.TWWWWWWWWT.',
+      '.TWddddddWT.',
+      '.TWWWWWWWWT.',
+      '.TTTTTTTTTT.',
+    ),
+    /** 掏出卡住的球：一把夹子夹着一个球 */
+    's6-tongs': S(
+      '..S......S......',
+      '..SS....SS......',
+      '...SS..SS.......',
+      '....SSSS........',
+      '.....SS.........',
+      '....SSSS........',
+      '...SS..SS.GGg...',
+      '..SS....GGGGg...',
+      '..S.....GGGGh...',
+      '.........ghh....',
+    ),
     /** 关小阀门：管子上一个红手轮 */
     's6-valve': S(
       '....RRRRRRR.....',
@@ -368,6 +471,12 @@ export function registerClinicIcons(): void {
       'dddddddddddddddd',
     ),
   });
+  registerIcons({ 's6-dale': headIcon('dale'), 's6-teo': headIcon('teodora') });
+  for (const r of ['lower', 'raise', 'soft', 'poly', 'damp', 'grip', 'lesson', 'physio'])
+    registerIcons({ [`s6-${r}-x`]: crossed(iconSpriteOf(`s6-${r}`)) });
+  registerActionIcon('看他挥拍', 's6-eye');
+  registerActionIcon('开方', 's6-rx');
+  registerActionIcon('看拍子', 'racket');
 }
 
 /** 方子 → 图标 */
@@ -380,12 +489,12 @@ export const REMEDY_ICON: Record<string, string> = {
   grip: 's6-grip',
   lesson: 's6-lesson',
   physio: 's6-physio',
-  hand: 'hand',
+  hand: 's6-dale',
 };
 
 /** 修法 → 图标 */
 export const FIX_ICON: Record<string, string> = {
-  clear: 'hand',
+  clear: 's6-tongs',
   plug: 's6-plug',
   swap: 'ball',
   breaker: 's6-breaker',

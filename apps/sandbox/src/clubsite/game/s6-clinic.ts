@@ -1,19 +1,21 @@
-// S6 看症状下判断（医生的翻版）：穿线台（会员拿拍子来说手肘疼……问、看拍子、看他挥拍 → 开方）+ 设施故障（发球机卡球、记分牌不亮、喷雾管漏水）。
-// 开对好感涨、他打得更好；开错几天后他回来更疼（好感大跌、关系网传开）；没把握交给教练长（不扣不赚、不涨熟练）。子代理 CLINIC 负责。
+// S6 看症状下判断（医生的翻版）：穿线台（会员拿拍子来说手肘疼……问、看拍子、看他挥拍 → 开方）+ 设施故障（发球机、记分牌、喷雾管）。
+// 开对好感涨、他打得更好；开错几天后他回来更疼（好感大跌、关系网传开）；没把握交给教练长（这单不赚、还占他一节课，第二天他告诉你是什么毛病）。
+// 子代理 CLINIC 负责。
 // 契约：事件 s6/advice { who, case, right }、s6/comeback { who }、s6/fix { thing, right }
-// 另外发：s6/arrive { who, case, repeat }、s6/probe { who, probe }、s6/court { who }、s6/better { who, favor }、s6/handoff { who }、
-//        s6/left { who, favor }、s6/tier { tier }、s6/fault { thing }、s6/fault-look { thing, cause }
-// 查询：s6.visit() → 现在的病人（没有 = null）、s6.boost(who) → 这几天打得顺（来得勤）、s6.fault() → 现在坏着的东西
+// 另外发：s6/arrive { who, case, repeat }、s6/queue { who }（你走开时又来一位，在窗口等）、s6/probe { who, probe }、s6/court { who }、
+//        s6/better { who, favor }、s6/handoff { who }、s6/dale { who, case }（戴尔第二天的回话）、s6/left { who, favor, queued? }、
+//        s6/tier { tier }、s6/fault { thing }、s6/fault-look { thing, cause, deep }
+// 查询：s6.visit()、s6.waiting()、s6.boost(who)、s6.fault()
 //
 // 好感在演员表里（clubwalk/cast，不在游戏状态里）：这里只算"该变多少"放进事件的 data.favor / data.gossip，演出层收到事件调 cast.nudge。
 // 病人从演员表（clubsite/cast 的 CAST，纯数据）里挑：今天在俱乐部、打网球的有名有姓的会员。
 //
 // 命令（演出层调）：
 //   probe(g, 'ask' | 'racket' | 'swing')   查一样（同一样查第二次不重复记）→ 返回线索
-//   toCourt(g)                             问完话他回场上打球（看挥拍要走过去）
-//   prescribe(g, remedy)                   开方 → 结果（对错这时就定了，但他要过一两天才知道：对的第二天 s6/better，错的两天后 s6/comeback）
-//   handoff(g)                             交给教练长（每天一个）
-//   lookFault(g) / fixFault(g, fix)        设施故障：看一眼（知道是哪种毛病）、修
+//   toCourt(g)                             问完话他回场上打球（看挥拍要走过去；这一走，窗口可能又来人）
+//   prescribe(g, remedy)                   开方 → 对错这时就定了，但他要过一两天才知道：对的第二天 s6/better，错的两天后 s6/comeback
+//   handoff(g)                             交给教练长（每天一个，−20：占了他一节课）
+//   lookFault(g, deep) / fixFault(g, fix)  设施故障：看一眼（大概）/ 细看（是哪种毛病）、修（修错了要等一阵才能再修）
 import { CAST } from '../cast';
 import type { FeatureDef, Game } from './core';
 import {
@@ -22,6 +24,7 @@ import {
   CASES,
   type CaseDef,
   FAULTS,
+  type FaultDef,
   type FaultThing,
   FEE,
   type FixId,
@@ -40,7 +43,7 @@ export interface Visit {
   n: number;
   who: string;
   case: string;
-  /** 这一次看到的拍子（可能带干扰项，磅数有 ±1 的出入） */
+  /** 这一次看到的拍子（磅数有 ±1 的出入） */
   facts: RacketFacts;
   /** 查过的 */
   seen: Probe[];
@@ -48,61 +51,74 @@ export interface Visit {
   where: 'window' | 'court';
   /** 复诊（上回开错了，回来更疼） */
   repeat: boolean;
-  /** 上回开的方子（复诊时给看） */
+  /** 上回开的方子、上回查过的（复诊卡给看） */
   prev?: Remedy;
+  prevSeen?: Probe[];
   /** 什么时候来的（当天分钟） */
   at: number;
 }
 
-/** 开过的方子，等着见分晓 */
+/** 你走开时又来的一位：在窗口等，等到 until（绝对分钟）就走 */
+export interface Waiting {
+  who: string;
+  case: string;
+  at: number;
+  until: number;
+}
+
+/** 开过的方子（或交给戴尔的），等着见分晓 */
 export interface Outcome {
   who: string;
   case: string;
-  remedy: Remedy;
-  right: boolean;
+  remedy: Remedy | 'hand';
+  /** 交给戴尔 = null */
+  right: boolean | null;
   fee: number;
-  /** 哪天见分晓（对的：第二天；错的：两天后他回来） */
+  /** 哪天见分晓 */
   day: number;
   minute: number;
-  /** 这是复诊开的 */
   repeat: boolean;
+  /** 开方时查过哪几样（复诊卡把上回的病历条摆出来） */
+  seen: Probe[];
 }
 
 export interface Fault {
   thing: FaultThing;
   cause: string;
-  /** 看过一眼了 */
-  looked: boolean;
+  /** 0 没看、1 看了一眼（大概）、2 细看过（知道是哪种毛病） */
+  looked: number;
   /** 修错过几次（每次更坏一点） */
   botched: number;
+  /** 修错以后零件得等：到这个绝对分钟才能再修（0 = 能修） */
+  lockUntil: number;
   since: number;
 }
 
 export interface S6State {
   visit: Visit | null;
+  waiting: Waiting | null;
   /** 下一位什么时候来（天、分钟） */
   next: { day: number; minute: number };
   /** 今天来过几位新病人（不算复诊） */
   newToday: number;
   /** 今天交给教练长几个 */
   handToday: number;
-  /** 等着见分晓的 */
   outcomes: Outcome[];
   /** 打得顺的人：到哪天为止（来得勤：收盘时可能多订一场） */
   boosts: Record<string, number>;
-  /** 开对 / 开错 / 交出去 的累计 */
+  /** 今天见分晓说"好了"的人（演出层给他头顶一个点赞） */
+  betterToday: string[];
   right: number;
   wrong: number;
   handed: number;
+  /** 看过几次拍子（前几次特奥多拉会帮着点一句） */
+  looks: number;
   /** 熟练档（开对 3 个 → 1，开对 7 个 → 2） */
   tier: number;
-  /** 最近来过的人（不让同一个人连着来） */
   recent: string[];
-  /** 病人编号 */
   seq: number;
   fault: Fault | null;
   nextFault: { day: number; minute: number };
-  /** 记账：开过的方子（最近 30） */
   history: { day: number; who: string; case: string; remedy: Remedy | 'hand'; right: boolean | null }[];
 }
 
@@ -113,8 +129,12 @@ export const LAST_IN = 17 * 60;
 export const GIVE_UP = 18 * 60;
 /** 每天最多几位新病人（复诊另算） */
 export const NEW_CAP = 2;
-/** 交给教练长：每天一个 */
+/** 交给教练长：每天一个，占他一节课 */
 export const HAND_CAP = 1;
+export const HAND_COST = 20;
+/** 你走开以后，下一位最快多久来（游戏分钟）、在窗口等多久 */
+export const AWAY_SOON = [20, 45] as const;
+export const QUEUE_PATIENCE = 60;
 /** 好感：开方当下（他觉得你上心）、见分晓、复诊、关系网 */
 export const FAVOR = {
   now: 0.3,
@@ -125,19 +145,21 @@ export const FAVOR = {
   left: -0.3,
   giveUp: -1.0,
 };
-/** 打得顺几天（收盘时 60% 多订一场 +15） */
+/** 打得顺几天（见分晓那天订一场 +15，之后收盘时 60% 再订一场） */
 export const BOOST_DAYS = 5;
 export const BOOST_FEE = 15;
-/** 设施：修对 +20（课照常）+ 声望 1；修错 −40；收盘还坏着 −30 */
+/** 设施：修对 +20（课照常）+ 声望 1；修错 −40、零件等 30 分钟；收盘还坏着 −30 */
 export const FIX_GAIN = 20;
 export const BOTCH_COST = 40;
+export const BOTCH_WAIT = 30;
 export const DOWN_COST = 30;
 /** 熟练：开对几个升一档 */
 export const TIER_AT = [3, 7];
+/** 前几次看拍子特奥多拉帮着点一句 */
+export const TEACH_LOOKS = 3;
 /** 熟练档 2：穿线费 ×1.5 */
 export const feeOf = (remedy: Remedy, tier: number) => Math.round(FEE[remedy] * (tier >= 2 ? 1.5 : 1));
 
-const st = (g: Game) => g.st<S6State>('s6');
 const nowAbs = (g: Game) => g.s.clock.day * 1440 + g.s.clock.minute;
 const absOf = (t: { day: number; minute: number }) => t.day * 1440 + t.minute;
 const nameOf = (id: string) => CAST.get(id)?.nameZh ?? id;
@@ -155,13 +177,49 @@ const REM_TEXT: Record<Remedy, string> = {
 };
 const THING_TEXT: Record<FaultThing, string> = { machine: '发球机', board: '记分牌', mist: '喷雾管' };
 
+function initState(): S6State {
+  return {
+    visit: null,
+    waiting: null,
+    // 第 1 天 10 点前后来第一位
+    next: { day: 1, minute: 9 * 60 + 40 },
+    newToday: 0,
+    handToday: 0,
+    outcomes: [],
+    boosts: {},
+    betterToday: [],
+    right: 0,
+    wrong: 0,
+    handed: 0,
+    looks: 0,
+    tier: 0,
+    recent: [],
+    seq: 0,
+    fault: null,
+    // 第 1 天中午坏第一样
+    nextFault: { day: 1, minute: 12 * 60 + 10 },
+    history: [],
+  };
+}
+
+/** 取状态；旧存档（第 1 版）缺的字段补上 */
+const st = (g: Game): S6State => {
+  const s = g.st<S6State>('s6');
+  if (s.waiting === undefined) {
+    const d = initState();
+    for (const k of Object.keys(d) as (keyof S6State)[])
+      if (!(k in s)) (s as unknown as Record<string, unknown>)[k] = d[k];
+  }
+  return s;
+};
+
 /** 线索（演出层按 id 挑字和图标） */
 export type Clue =
   | { probe: 'ask'; ask: AskClue; symptom: Symptom }
   | { probe: 'racket'; facts: RacketFacts }
   | { probe: 'swing'; swing: SwingClue };
 
-export function caseOf(v: Visit): CaseDef {
+export function caseOf(v: { case: string }): CaseDef {
   return CASE_BY_ID[v.case] ?? CASES[0];
 }
 
@@ -170,6 +228,29 @@ export function clueOf(v: Visit, p: Probe): Clue {
   if (p === 'ask') return { probe: 'ask', ask: c.ask, symptom: c.symptom };
   if (p === 'racket') return { probe: 'racket', facts: v.facts };
   return { probe: 'swing', swing: c.swing };
+}
+
+/** 同一个症状里，按已经查到的线索还剩哪几种可能（调试、单测、以后给"熟练"用） */
+export function candidates(v: Visit): CaseDef[] {
+  const c = caseOf(v);
+  return CASES.filter(
+    (x) =>
+      x.symptom === c.symptom &&
+      (!v.seen.includes('ask') || x.ask === c.ask) &&
+      (!v.seen.includes('swing') || x.swing === c.swing) &&
+      (!v.seen.includes('racket') || racketSame(x.racket, v.facts)),
+  );
+}
+function racketSame(a: RacketFacts, b: RacketFacts) {
+  const m = (x: number) => (x >= 58 ? 1 : x <= 47 ? -1 : 0);
+  return (
+    m(a.lbs) === m(b.lbs) &&
+    a.str === b.str &&
+    a.wear === b.wear &&
+    a.grip === b.grip &&
+    a.damp === b.damp &&
+    a.frame === b.frame
+  );
 }
 
 // ── 病人从哪来 ──────────────────────────────────────────────────────────────────
@@ -206,10 +287,9 @@ function pick<T>(g: Game, stream: string, xs: readonly T[]): T {
 
 function factsFor(g: Game, c: CaseDef): RacketFacts {
   const r = g.rng('s6.facts');
-  const f: RacketFacts = { ...c.racket, ...(c.decoy && r() < 0.45 ? c.decoy : {}) };
+  const f: RacketFacts = { ...c.racket };
   // 磅数 ±1 的出入（不跨过偏紧 / 偏松的线）
-  const j = Math.floor(r() * 3) - 1;
-  const lbs = f.lbs + j;
+  const lbs = f.lbs + Math.floor(r() * 3) - 1;
   const mark = (x: number) => (x >= 58 ? 1 : x <= 47 ? -1 : 0);
   if (mark(lbs) === mark(f.lbs)) f.lbs = lbs;
   return f;
@@ -225,41 +305,71 @@ function scheduleNext(g: Game, s: S6State, fromAbs: number) {
   s.next = { day: Math.floor(t / 1440), minute: t % 1440 };
 }
 
-function arrive(g: Game, s: S6State, who: string, c: CaseDef, repeat: boolean, facts?: RacketFacts, prev?: Remedy) {
+function arrive(
+  g: Game,
+  s: S6State,
+  who: string,
+  c: CaseDef,
+  repeat: boolean,
+  prev?: { remedy: Remedy; seen: Probe[] },
+  queued = false,
+) {
   s.seq += 1;
   s.visit = {
     n: s.seq,
     who,
     case: c.id,
-    facts: facts ?? factsFor(g, c),
+    facts: factsFor(g, c),
     seen: [],
     where: 'window',
     repeat,
-    prev,
+    prev: prev?.remedy,
+    prevSeen: prev?.seen,
     at: g.s.clock.minute,
   };
   s.recent = [who, ...s.recent.filter((x) => x !== who)].slice(0, 6);
-  g.emit({ f: 's6', type: 'arrive', data: { who, case: c.id, repeat } });
+  g.emit({ f: 's6', type: 'arrive', data: { who, case: c.id, repeat, queued } });
 }
 
-/** 新来一位（tick 到点调；测试和调试也能直接调）。返回来的人，没人能来 = null */
+function pickPatient(g: Game, s: S6State): string | null {
+  const { day, minute } = g.s.clock;
+  const busy = new Set([s.visit?.who, s.waiting?.who, ...s.outcomes.map((o) => o.who)]);
+  const pool = patientPool().filter((id) => !s.recent.includes(id) && !busy.has(id));
+  const here = pool.filter((id) => aroundNow(id, day, minute));
+  const from = here.length ? here : pool;
+  return from.length ? pick(g, 's6.who', from) : null;
+}
+
+/** 新来一位（tick 到点调；测试和调试也能直接调）。正在看别人 → 排在窗口等。返回来的人，没人能来 = null */
 export function spawnVisit(g: Game, opts: { who?: string; case?: string } = {}): string | null {
   const s = st(g);
-  if (s.visit) return null;
-  const { day, minute } = g.s.clock;
-  let who = opts.who;
-  if (!who) {
-    const pool = patientPool().filter((id) => !s.recent.includes(id) && !s.outcomes.some((o) => o.who === id));
-    const here = pool.filter((id) => aroundNow(id, day, minute));
-    const from = here.length ? here : pool;
-    if (!from.length) return null;
-    who = pick(g, 's6.who', from);
-  }
+  if (s.visit && s.waiting) return null;
+  const who = opts.who ?? pickPatient(g, s);
+  if (!who) return null;
   const c = opts.case ? CASE_BY_ID[opts.case] : pick(g, 's6.case', CASES);
   if (!c) return null;
   s.newToday += 1;
+  if (s.visit) {
+    const now = nowAbs(g);
+    s.waiting = { who, case: c.id, at: now, until: now + QUEUE_PATIENCE };
+    g.log({ f: 's6', key: 'queue', text: `${nameOf(who)}拿着拍子在穿线窗口等`, who });
+    g.emit({ f: 's6', type: 'queue', data: { who, case: c.id } });
+    return who;
+  }
   arrive(g, s, who, c, false);
   return who;
+}
+
+/** 看完一位：窗口等着的那位接上来；没人等就排下一位 */
+function done(g: Game, s: S6State) {
+  s.visit = null;
+  const w = s.waiting;
+  if (w) {
+    s.waiting = null;
+    arrive(g, s, w.who, CASE_BY_ID[w.case] ?? CASES[0], false, undefined, true);
+    return;
+  }
+  scheduleNext(g, s, nowAbs(g));
 }
 
 // ── 命令 ────────────────────────────────────────────────────────────────────────
@@ -267,23 +377,33 @@ export function spawnVisit(g: Game, opts: { who?: string; case?: string } = {}):
 export function visit(g: Game): Visit | null {
   return st(g).visit;
 }
+export function waiting(g: Game): Waiting | null {
+  return st(g).waiting;
+}
 
 /** 查一样 → 线索（没有病人 = null） */
 export function probe(g: Game, p: Probe): Clue | null {
-  const v = st(g).visit;
+  const s = st(g);
+  const v = s.visit;
   if (!v) return null;
   if (!v.seen.includes(p)) {
     v.seen.push(p);
+    if (p === 'racket') s.looks += 1;
     g.emit({ f: 's6', type: 'probe', data: { who: v.who, probe: p } });
   }
   return clueOf(v, p);
 }
 
-/** 问完话他回场上打球去了（看挥拍要走过去） */
+/** 问完话他回场上打球去了（看挥拍要走过去）。你一走开，窗口很快可能又来一位 */
 export function toCourt(g: Game): void {
-  const v = st(g).visit;
+  const s = st(g);
+  const v = s.visit;
   if (!v || v.where === 'court') return;
   v.where = 'court';
+  if (s.newToday < NEW_CAP && !s.waiting) {
+    const soon = nowAbs(g) + AWAY_SOON[0] + Math.floor(g.rng('s6.soon')() * (AWAY_SOON[1] - AWAY_SOON[0]));
+    if (soon < absOf(s.next)) s.next = { day: Math.floor(soon / 1440), minute: soon % 1440 };
+  }
   g.emit({ f: 's6', type: 'court', data: { who: v.who } });
 }
 
@@ -308,7 +428,7 @@ export function prescribe(g: Game, remedy: Remedy): Advice | null {
   const fee = v.repeat ? 0 : feeOf(remedy, s.tier);
   if (fee) g.earn('s6', 'string', `穿线台 · ${nameOf(v.who)} ${REM_TEXT[remedy]}`, fee);
   const { day } = g.s.clock;
-  // 对的：第二天见分晓；错的：两天后回来（复诊又开错了：他不再来，直接去别处）
+  // 对的：第二天上午见分晓；错的：两天后回来（复诊又开错了：他不再来）
   const later = right
     ? { day: day + 1, minute: OPEN + 20 + ((v.n * 53) % 150) }
     : { day: day + 2, minute: OPEN + 30 + ((v.n * 37) % 240) };
@@ -321,6 +441,7 @@ export function prescribe(g: Game, remedy: Remedy): Advice | null {
     day: later.day,
     minute: later.minute,
     repeat: v.repeat,
+    seen: [...v.seen],
   });
   s.history = [...s.history, { day, who: v.who, case: c.id, remedy, right }].slice(-30);
   g.log({
@@ -332,8 +453,7 @@ export function prescribe(g: Game, remedy: Remedy): Advice | null {
     favor: FAVOR.now,
   });
   g.emit({ f: 's6', type: 'advice', data: { who: v.who, case: c.id, right, remedy, fee, favor: FAVOR.now } });
-  s.visit = null;
-  scheduleNext(g, s, nowAbs(g));
+  done(g, s);
   return { who: v.who, case: c.id, remedy, right, fee, favor: FAVOR.now, repeat: v.repeat };
 }
 
@@ -342,7 +462,7 @@ export function canHandoff(g: Game): boolean {
   return !!s.visit && s.handToday < HAND_CAP;
 }
 
-/** 交给教练长：不扣好感、这单不赚、熟练不涨 */
+/** 交给教练长：不扣好感、这单不赚、熟练不涨，还占了戴尔一节课（−20）；第二天他告诉你是什么毛病 */
 export function handoff(g: Game): boolean {
   const s = st(g);
   const v = s.visit;
@@ -350,14 +470,29 @@ export function handoff(g: Game): boolean {
   s.handToday += 1;
   s.handed += 1;
   const c = caseOf(v);
-  s.history = [
-    ...s.history,
-    { day: g.s.clock.day, who: v.who, case: c.id, remedy: 'hand' as const, right: null },
-  ].slice(-30);
-  g.log({ f: 's6', key: 'handoff', text: `${nameOf(v.who)}的${SYM_TEXT[c.symptom]}交给了教练长戴尔`, who: v.who });
+  const { day } = g.s.clock;
+  g.earn('s6', 'hand', `戴尔接了${nameOf(v.who)}，少上一节课`, -HAND_COST);
+  s.outcomes.push({
+    who: v.who,
+    case: c.id,
+    remedy: 'hand',
+    right: null,
+    fee: 0,
+    day: day + 1,
+    minute: OPEN + 10,
+    repeat: v.repeat,
+    seen: [...v.seen],
+  });
+  s.history = [...s.history, { day, who: v.who, case: c.id, remedy: 'hand' as const, right: null }].slice(-30);
+  g.log({
+    f: 's6',
+    key: 'handoff',
+    text: `${nameOf(v.who)}的${SYM_TEXT[c.symptom]}交给了教练长戴尔`,
+    who: v.who,
+    cash: -HAND_COST,
+  });
   g.emit({ f: 's6', type: 'handoff', data: { who: v.who, case: c.id } });
-  s.visit = null;
-  scheduleNext(g, s, nowAbs(g));
+  done(g, s);
   return true;
 }
 
@@ -365,6 +500,9 @@ export function handoff(g: Game): boolean {
 
 export function fault(g: Game): Fault | null {
   return st(g).fault;
+}
+export function faultDef(f: Fault): FaultDef | undefined {
+  return FAULTS.find((d) => d.thing === f.thing && d.cause === f.cause);
 }
 
 /** 坏一样（tick 到点调；测试和调试也能直接调） */
@@ -374,21 +512,28 @@ export function breakThing(g: Game, thing?: FaultThing, cause?: string): Fault |
   const pool = FAULTS.filter((f) => (!thing || f.thing === thing) && (!cause || f.cause === cause));
   if (!pool.length) return null;
   const f = pick(g, 's6.fault', pool);
-  s.fault = { thing: f.thing, cause: f.cause, looked: false, botched: 0, since: g.s.clock.minute };
+  s.fault = { thing: f.thing, cause: f.cause, looked: 0, botched: 0, lockUntil: 0, since: g.s.clock.minute };
   g.log({ f: 's6', key: 'fault', text: `${THING_TEXT[f.thing]}坏了` });
   g.emit({ f: 's6', type: 'fault', data: { thing: f.thing } });
   return s.fault;
 }
 
-/** 看一眼：知道是哪种毛病 */
-export function lookFault(g: Game): Fault | null {
+/** 看一眼（deep = false：大概的样子，两种毛病看着一样）/ 细看（deep：是哪种毛病）→ 返回看到的 sign 或 cause */
+export function lookFault(g: Game, deep = false): { sign: string; cause: string | null } | null {
   const f = st(g).fault;
   if (!f) return null;
-  if (!f.looked) {
-    f.looked = true;
-    g.emit({ f: 's6', type: 'fault-look', data: { thing: f.thing, cause: f.cause } });
+  const lv = deep ? 2 : 1;
+  if (f.looked < lv) {
+    f.looked = lv;
+    g.emit({ f: 's6', type: 'fault-look', data: { thing: f.thing, cause: deep ? f.cause : null, deep } });
   }
-  return f;
+  return { sign: faultDef(f)?.sign ?? '', cause: f.looked >= 2 ? f.cause : null };
+}
+
+/** 修错以后还要等几分钟才能再修（0 = 能修） */
+export function fixWait(g: Game): number {
+  const f = st(g).fault;
+  return f ? Math.max(0, f.lockUntil - nowAbs(g)) : 0;
 }
 
 export interface FixResult {
@@ -402,9 +547,8 @@ export interface FixResult {
 export function fixFault(g: Game, fix: FixId): FixResult | null {
   const s = st(g);
   const f = s.fault;
-  if (!f) return null;
-  const def = FAULTS.find((d) => d.thing === f.thing && d.cause === f.cause);
-  const right = def?.fix === fix;
+  if (!f || fixWait(g) > 0) return null;
+  const right = faultDef(f)?.fix === fix;
   let cash: number;
   if (right) {
     cash = FIX_GAIN;
@@ -414,9 +558,10 @@ export function fixFault(g: Game, fix: FixId): FixResult | null {
     s.fault = null;
   } else {
     f.botched += 1;
+    f.lockUntil = nowAbs(g) + BOTCH_WAIT;
     cash = -BOTCH_COST;
     g.earn('s6', 'botch', `${THING_TEXT[f.thing]}修错了，零件钱`, cash);
-    g.log({ f: 's6', key: 'botch', text: `${THING_TEXT[f.thing]}修错了，更坏了`, cash });
+    g.log({ f: 's6', key: 'botch', text: `${THING_TEXT[f.thing]}修错了，更坏了，零件要等一会儿`, cash });
   }
   g.emit({ f: 's6', type: 'fix', data: { thing: f.thing, right, fix, cash } });
   return { thing: f.thing, right, cash, botched: f.botched };
@@ -434,18 +579,28 @@ function settleOutcomes(g: Game, s: S6State) {
   const now = nowAbs(g);
   for (const o of [...s.outcomes]) {
     if (absOf(o) > now) continue;
+    const c = CASE_BY_ID[o.case] ?? CASES[0];
+    if (o.right === null) {
+      // 交给戴尔的：第二天他来告诉你是什么毛病
+      s.outcomes = s.outcomes.filter((x) => x !== o);
+      g.log({ f: 's6', key: 'dale', text: `戴尔：${nameOf(o.who)}是${c.cause}，${REM_TEXT[c.cure]}就好` });
+      g.emit({ f: 's6', type: 'dale', data: { who: o.who, case: o.case } });
+      continue;
+    }
     if (o.right) {
       s.outcomes = s.outcomes.filter((x) => x !== o);
-      const c = CASE_BY_ID[o.case];
       const favor = o.repeat ? FAVOR.betterRepeat : FAVOR.better;
       s.right += 1;
       s.boosts[o.who] = g.s.clock.day + BOOST_DAYS;
+      s.betterToday = [...s.betterToday.filter((x) => x !== o.who), o.who];
+      g.earn('s6', 'better', `${nameOf(o.who)}${SYM_TEXT[c.symptom]}好了，又来订场`, BOOST_FEE);
       g.log({
         f: 's6',
         key: 'better',
-        text: `${nameOf(o.who)}：${c ? SYM_TEXT[c.symptom] : '毛病'}好了，"${REM_TEXT[o.remedy]}"开对了`,
+        text: `${nameOf(o.who)}：${SYM_TEXT[c.symptom]}好了，"${REM_TEXT[o.remedy as Remedy]}"开对了`,
         who: o.who,
         favor,
+        cash: BOOST_FEE,
       });
       g.emit({ f: 's6', type: 'better', data: { who: o.who, case: o.case, favor } });
       const tier = TIER_AT.filter((n) => s.right >= n).length;
@@ -460,7 +615,6 @@ function settleOutcomes(g: Game, s: S6State) {
     if (s.visit || m < OPEN || m > LAST_IN) continue;
     s.outcomes = s.outcomes.filter((x) => x !== o);
     s.wrong += 1;
-    const c = CASE_BY_ID[o.case] ?? CASES[0];
     const gossip = gossipOf(o.who);
     if (o.fee) g.earn('s6', 'refund', `${nameOf(o.who)}回来更疼，退钱`, -o.fee);
     g.repDelta(-1);
@@ -469,7 +623,7 @@ function settleOutcomes(g: Game, s: S6State) {
       g.log({
         f: 's6',
         key: 'giveup',
-        text: `${nameOf(o.who)}又疼了，说再也不来穿线台`,
+        text: `${nameOf(o.who)}又疼了，说再也不来穿线台（是${c.cause}）`,
         who: o.who,
         favor: FAVOR.giveUp,
       });
@@ -483,45 +637,29 @@ function settleOutcomes(g: Game, s: S6State) {
     g.log({
       f: 's6',
       key: 'comeback',
-      text: `${nameOf(o.who)}回来了：${SYM_TEXT[c.symptom]}更厉害了（上回开的"${REM_TEXT[o.remedy]}"）`,
+      text: `${nameOf(o.who)}回来了：${SYM_TEXT[c.symptom]}更厉害了（上回开的"${REM_TEXT[o.remedy as Remedy]}"，其实是${c.cause}）`,
       who: o.who,
       cash: o.fee ? -o.fee : undefined,
       favor: FAVOR.comeback,
     });
     g.emit({ f: 's6', type: 'comeback', data: { who: o.who, case: o.case, favor: FAVOR.comeback, gossip } });
-    arrive(g, s, o.who, c, true, undefined, o.remedy);
+    arrive(g, s, o.who, c, true, { remedy: o.remedy as Remedy, seen: o.seen });
   }
 }
 
 function giveUpWaiting(g: Game, s: S6State) {
   const v = s.visit;
   if (!v) return;
-  s.visit = null;
   g.log({ f: 's6', key: 'left', text: `${nameOf(v.who)}等不到人，拿着拍子走了`, who: v.who, favor: FAVOR.left });
   g.emit({ f: 's6', type: 'left', data: { who: v.who, favor: FAVOR.left } });
-  scheduleNext(g, s, nowAbs(g));
+  done(g, s);
 }
-
-function initState(): S6State {
-  return {
-    visit: null,
-    // 第 1 天 10 点前后来第一位
-    next: { day: 1, minute: 9 * 60 + 40 },
-    newToday: 0,
-    handToday: 0,
-    outcomes: [],
-    boosts: {},
-    right: 0,
-    wrong: 0,
-    handed: 0,
-    tier: 0,
-    recent: [],
-    seq: 0,
-    fault: null,
-    // 第 1 天中午坏第一样
-    nextFault: { day: 1, minute: 12 * 60 + 10 },
-    history: [],
-  };
+function queueLeaves(g: Game, s: S6State) {
+  const w = s.waiting;
+  if (!w) return;
+  s.waiting = null;
+  g.log({ f: 's6', key: 'left', text: `${nameOf(w.who)}在窗口等不及，走了`, who: w.who, favor: FAVOR.left });
+  g.emit({ f: 's6', type: 'left', data: { who: w.who, favor: FAVOR.left, queued: true } });
 }
 
 export const S6: FeatureDef<S6State> = {
@@ -530,35 +668,43 @@ export const S6: FeatureDef<S6State> = {
     provideS6(g);
     return initState();
   },
-  tick(g, s) {
+  tick(g, s0) {
+    const s = st(g);
+    void s0;
     const { day, minute } = g.s.clock;
     settleOutcomes(g, s);
     const now = nowAbs(g);
+    // 窗口等着的那位等不及了
+    if (s.waiting && (now >= s.waiting.until || minute >= GIVE_UP)) queueLeaves(g, s);
     // 等太久的病人走了
     if (s.visit && minute >= GIVE_UP) giveUpWaiting(g, s);
-    // 新病人
-    if (!s.visit && now >= absOf(s.next) && minute >= OPEN && minute <= LAST_IN) {
-      if (s.newToday < NEW_CAP) spawnVisit(g);
-      else s.next = { day: day + 1, minute: OPEN + 30 };
+    // 新病人（正在看别人就排在窗口）
+    if (!s.waiting && now >= absOf(s.next) && minute >= OPEN && minute <= LAST_IN) {
+      if (s.newToday < NEW_CAP) {
+        spawnVisit(g);
+        if (s.visit && !s.waiting) scheduleNext(g, s, now);
+      } else s.next = { day: day + 1, minute: OPEN + 30 };
     }
     // 设施故障
     if (!s.fault && now >= absOf(s.nextFault) && minute >= 8 * 60 && minute <= 19 * 60) {
       breakThing(g);
-      // 下一次：一两天后
       const r = g.rng('s6.fault-at');
       s.nextFault = { day: day + 1 + (r() < 0.35 ? 1 : 0), minute: 9 * 60 + Math.floor(r() * 8 * 60) };
     }
   },
-  close(g, s) {
+  close(g) {
+    const s = st(g);
     // 收盘还在等的病人：走了
+    if (s.waiting) queueLeaves(g, s);
     if (s.visit) giveUpWaiting(g, s);
-    // 打得顺的人：来得勤（收盘时 60% 多订了一场）
+    // 打得顺的人：来得勤（收盘时 60% 多订了一场；见分晓那天已经订过）
     const day = g.s.clock.day;
     for (const [who, until] of Object.entries(s.boosts)) {
       if (until < day) {
         delete s.boosts[who];
         continue;
       }
+      if (s.betterToday.includes(who)) continue;
       if (g.rng('s6.boost')() < 0.6) {
         g.earn('s6', 'boost', `${nameOf(who)}打得顺，又订了一场`, BOOST_FEE);
         g.log({ f: 's6', key: 'boost', text: `${nameOf(who)}拍子顺手了，今天又来打了一场`, who, cash: BOOST_FEE });
@@ -571,15 +717,18 @@ export const S6: FeatureDef<S6State> = {
       s.fault = null;
     }
   },
-  dawn(_g, s) {
+  dawn(g) {
+    const s = st(g);
     s.newToday = 0;
     s.handToday = 0;
+    s.betterToday = [];
   },
 };
 
-/** 查询（别的玩法用）。init 里调一次；读档时 init 不跑，演出层挂载时再调一次 */
+/** 查询（别的玩法用）：init 里 provide（读档时 core 也调 init） */
 export function provideS6(g: Game): void {
   g.provide('s6.visit', () => st(g).visit);
+  g.provide('s6.waiting', () => st(g).waiting);
   g.provide('s6.boost', (who: string) => (st(g).boosts[who] ?? 0) >= g.s.clock.day);
   g.provide('s6.fault', () => st(g).fault);
 }

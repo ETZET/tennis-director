@@ -1,6 +1,7 @@
 // S6 的病例表和故障表（纯数据）。子代理 CLINIC。
-// 设计（docs/lab/2026-11-26-stier/clinic.md）：同一个症状有几种原因，每种原因一个对的方子；三种查法（问、看拍子、看挥拍）各给一条线索，
-// 只看一条常常分不出来，问 + 看挥拍两条一定分得出来（单测守着）。看拍子的结果有时带一个"不相干的毛病"（干扰项）。
+// 设计（docs/lab/2026-11-26-stier/clinic.md，第 2 版）：同一个症状几种原因，每种原因一个对的方子。三种查法（问、看拍子、看挥拍）
+// 每一种都只能把候选分成两堆（单看一样永远剩两个），任意两样合起来一定分得出来（单测守着）。所以"问 + 看拍子"（不用走）和
+// "看挥拍"（要走一趟）各有用处，不是哪一样通吃。陷阱：真伤了的人拍子也偏紧，和"线太紧"看着一模一样。
 
 /** 症状（会员说的） */
 export type Symptom = 'elbow' | 'long' | 'buzz' | 'snap';
@@ -9,11 +10,12 @@ export type Remedy = 'lower' | 'raise' | 'soft' | 'poly' | 'damp' | 'grip' | 'le
 export const REMEDIES: readonly Remedy[] = ['lower', 'raise', 'soft', 'poly', 'damp', 'grip', 'lesson', 'physio'];
 /** 查法 */
 export type Probe = 'ask' | 'racket' | 'swing';
+export const PROBES: readonly Probe[] = ['ask', 'racket', 'swing'];
 
-/** 问他：他说的那句（演出层按 id 挑字和图标） */
-export type AskClue = 'week' | 'month' | 'newstr' | 'slow' | 'always' | 'sudden' | 'often';
+/** 问他：他说的那句（演出层按 id 挑字） */
+export type AskClue = 'week' | 'month' | 'recent' | 'always' | 'sudden' | 'while' | 'practice' | 'fresh';
 /** 看他挥拍：看到的样子 */
-export type SwingClue = 'ok' | 'grip' | 'wrist' | 'guard' | 'big' | 'open' | 'frame';
+export type SwingClue = 'shake' | 'clench' | 'float' | 'brush' | 'ok' | 'frame';
 
 /** 拍子上看得到的 */
 export interface RacketFacts {
@@ -21,13 +23,13 @@ export interface RacketFacts {
   lbs: number;
   /** 线：poly 硬线（聚酯）/ multi 软线（多股） */
   str: 'poly' | 'multi';
-  /** 线的样子：new 新 · old 打旧了（发死）· fray 起毛 · snapMid 断在中间 · snapEdge 断在边上 */
+  /** 线的样子：new 新 · old 打死了 · fray 起毛 · snapMid 断在中间 · snapEdge 断在边上 */
   wear: 'new' | 'old' | 'fray' | 'snapMid' | 'snapEdge';
   /** 握把：合手 / 偏小 */
   grip: 'ok' | 'small';
   /** 避震器在不在 */
   damp: boolean;
-  /** 拍框：好的 / 顶上磨花了（老打到框） */
+  /** 拍框：好的 / 顶上磨花了 */
   frame: 'ok' | 'scuffed';
 }
 
@@ -36,6 +38,10 @@ export const LBS_HIGH = 58;
 export const LBS_LOW = 47;
 export function lbsMark(lbs: number): 'high' | 'low' | 'ok' {
   return lbs >= LBS_HIGH ? 'high' : lbs <= LBS_LOW ? 'low' : 'ok';
+}
+/** 拍子看起来的样子（磅数只按偏紧 / 偏松 / 正常算）：比较两把拍子"看着一不一样" */
+export function racketLook(r: RacketFacts): string {
+  return [lbsMark(r.lbs), r.str, r.wear, r.grip, r.damp ? 'd' : 'nd', r.frame].join('|');
 }
 
 export interface CaseDef {
@@ -46,8 +52,8 @@ export interface CaseDef {
   ask: AskClue;
   swing: SwingClue;
   racket: RacketFacts;
-  /** 看拍子时可能多出来的不相干的毛病（抽到就盖上去） */
-  decoy?: Partial<RacketFacts>;
+  /** 真正的原因（一句，复诊卡、戴尔第二天的回话、日志用） */
+  cause: string;
 }
 
 const R = (
@@ -66,50 +72,73 @@ const R = (
 });
 
 export const CASES: readonly CaseDef[] = [
-  // ── 手肘疼：线太紧 / 握把太小 / 单反靠手腕 / 真伤了 ──
-  { id: 'elbow-tight', symptom: 'elbow', cure: 'lower', ask: 'week', swing: 'ok', racket: R(63, 'poly', 'new') },
+  // ── 手肘疼（四种）：问 = 一礼拜 {紧, 握把} / 快一月 {手腕, 伤}；拍子 = 偏紧 {紧, 伤} / 握把小 / 正常；挥拍 = 甩手腕 {紧, 手腕} / 捏死 {握把, 伤} ──
+  {
+    id: 'elbow-tight',
+    symptom: 'elbow',
+    cure: 'lower',
+    ask: 'week',
+    swing: 'shake',
+    racket: R(63, 'poly', 'new'),
+    cause: '线穿得太紧，震到手肘',
+  },
   {
     id: 'elbow-grip',
     symptom: 'elbow',
     cure: 'grip',
     ask: 'week',
-    swing: 'grip',
+    swing: 'clench',
     racket: R(54, 'multi', 'new', { grip: 'small' }),
-    // 干扰：磅数也偏紧一点 → 只看拍子分不清是磅数还是握把
-    decoy: { lbs: 59 },
+    cause: '握把小了一号，越握越紧',
   },
   {
     id: 'elbow-wrist',
     symptom: 'elbow',
     cure: 'lesson',
     ask: 'month',
-    swing: 'wrist',
+    swing: 'shake',
     racket: R(55, 'poly', 'old'),
-    decoy: { lbs: 59 },
+    cause: '单反全靠手腕甩，动作的毛病',
   },
-  // 真伤：拍子也偏紧（干扰），只看拍子会开成降磅
-  { id: 'elbow-hurt', symptom: 'elbow', cure: 'physio', ask: 'month', swing: 'guard', racket: R(60, 'poly', 'new') },
-  // ── 球老出底线：线松了发死 / 软线配大挥拍 / 拍面打开 ──
-  { id: 'long-dead', symptom: 'long', cure: 'raise', ask: 'slow', swing: 'ok', racket: R(44, 'multi', 'fray') },
+  // 陷阱：真伤了的拍子也偏紧，和"线太紧"看着一样；对的是不收钱的理疗
+  {
+    id: 'elbow-hurt',
+    symptom: 'elbow',
+    cure: 'physio',
+    ask: 'month',
+    swing: 'clench',
+    racket: R(60, 'poly', 'new'),
+    cause: '肌腱伤了，拍子帮不上',
+  },
+  // ── 球老出底线（三种）：问只分出"一直这样"，拍子只分出"线松了"，挥拍只分出"挥得猛" ──
+  {
+    id: 'long-dead',
+    symptom: 'long',
+    cure: 'raise',
+    ask: 'recent',
+    swing: 'float',
+    racket: R(44, 'multi', 'fray'),
+    cause: '线松了、起毛，球弹出去没准',
+  },
   {
     id: 'long-soft',
     symptom: 'long',
     cure: 'poly',
-    ask: 'newstr',
-    swing: 'big',
+    ask: 'recent',
+    swing: 'brush',
     racket: R(52, 'multi', 'new'),
-    decoy: { lbs: 47 },
+    cause: '挥得猛还用软线，球压不住',
   },
   {
     id: 'long-open',
     symptom: 'long',
     cure: 'lesson',
     ask: 'always',
-    swing: 'open',
-    racket: R(53, 'poly', 'new'),
-    decoy: { wear: 'old' },
+    swing: 'float',
+    racket: R(53, 'multi', 'new'),
+    cause: '拍面打开托着打，动作的毛病',
   },
-  // ── 拍子震手：避震器掉了 / 硬线打死了 / 老打到框 ──
+  // ── 拍子震手（三种）：问只分出"突然"，拍子只分出"硬线打死了"，挥拍只分出"打框" ──
   {
     id: 'buzz-damp',
     symptom: 'buzz',
@@ -117,34 +146,60 @@ export const CASES: readonly CaseDef[] = [
     ask: 'sudden',
     swing: 'ok',
     racket: R(55, 'multi', 'new', { damp: false }),
-    decoy: { frame: 'scuffed' },
+    cause: '避震器掉了',
   },
-  { id: 'buzz-dead', symptom: 'buzz', cure: 'soft', ask: 'slow', swing: 'ok', racket: R(49, 'poly', 'old') },
+  {
+    id: 'buzz-dead',
+    symptom: 'buzz',
+    cure: 'soft',
+    ask: 'while',
+    swing: 'ok',
+    racket: R(49, 'poly', 'old'),
+    cause: '硬线打死了，又硬又震',
+  },
+  // 避震器也掉了（不相干）：只看拍子会开成"加避震器"
   {
     id: 'buzz-frame',
     symptom: 'buzz',
     cure: 'lesson',
-    ask: 'always',
+    ask: 'while',
     swing: 'frame',
-    racket: R(55, 'multi', 'new', { frame: 'scuffed' }),
-    decoy: { damp: false },
+    racket: R(55, 'multi', 'new', { damp: false }),
+    cause: '老打在拍框上，不是拍子的事',
   },
-  // ── 线老断：软线配刷得猛的上旋 / 穿得太紧 ──
+  // ── 线老断（三种）：问只分出"刚穿就断"，拍子只分出"断在中间"，挥拍只分出"打框" ──
   {
     id: 'snap-spin',
     symptom: 'snap',
     cure: 'poly',
-    ask: 'often',
-    swing: 'big',
+    ask: 'practice',
+    swing: 'brush',
     racket: R(53, 'multi', 'snapMid'),
-    decoy: { lbs: 58 },
+    cause: '刷上旋太猛，软线磨断了',
   },
-  { id: 'snap-tight', symptom: 'snap', cure: 'lower', ask: 'often', swing: 'ok', racket: R(64, 'poly', 'snapEdge') },
+  {
+    id: 'snap-tight',
+    symptom: 'snap',
+    cure: 'lower',
+    ask: 'fresh',
+    swing: 'brush',
+    racket: R(64, 'poly', 'snapEdge'),
+    cause: '穿得太紧，线在边上崩了',
+  },
+  {
+    id: 'snap-frame',
+    symptom: 'snap',
+    cure: 'lesson',
+    ask: 'practice',
+    swing: 'frame',
+    racket: R(61, 'poly', 'snapEdge'),
+    cause: '老打在拍框边上，线磨断的',
+  },
 ];
 
 export const CASE_BY_ID: Readonly<Record<string, CaseDef>> = Object.fromEntries(CASES.map((c) => [c.id, c]));
 
-/** 方子的价钱（进俱乐部的账；看理疗不收钱，交给教练长也不收） */
+/** 方子的价钱（进俱乐部的账；看理疗不收钱） */
 export const FEE: Record<Remedy, number> = {
   lower: 45,
   raise: 45,
@@ -156,7 +211,12 @@ export const FEE: Record<Remedy, number> = {
   physio: 0,
 };
 
-// ── 设施故障（技术支持的翻版）：一样东西坏了，看一眼才知道是哪种毛病，每种毛病一个修法；修错了更坏 ──
+/** 一个病例某一样查法看到的（比较用的键） */
+export function probeKey(c: CaseDef, p: Probe): string {
+  return p === 'ask' ? c.ask : p === 'swing' ? c.swing : racketLook(c.racket);
+}
+
+// ── 设施故障（技术支持的翻版）：一样东西坏了，看一眼只知道个大概（两种毛病看着一样），细看才分得清；修错了更坏 ──
 
 export type FaultThing = 'machine' | 'board' | 'mist';
 export type FixId =
@@ -172,21 +232,23 @@ export type FixId =
 
 export interface FaultDef {
   thing: FaultThing;
-  /** 毛病 id（演出层按它挑看到的样子） */
+  /** 毛病 id（细看才知道） */
   cause: string;
+  /** 看一眼看到的样子（两种毛病共用一个） */
+  sign: string;
   fix: FixId;
 }
 
 export const FAULTS: readonly FaultDef[] = [
-  { thing: 'machine', cause: 'jam', fix: 'clear' }, // 嗡嗡响，不出球
-  { thing: 'machine', cause: 'power', fix: 'plug' }, // 一点声都没有
-  { thing: 'machine', cause: 'wet', fix: 'swap' }, // 吐一个停一下，球是湿的
-  { thing: 'board', cause: 'breaker', fix: 'breaker' }, // 全黑
-  { thing: 'board', cause: 'cable', fix: 'cable' }, // 一半亮一半黑
-  { thing: 'board', cause: 'wet', fix: 'dry' }, // 数字乱跳，玻璃里有水汽
-  { thing: 'mist', cause: 'joint', fix: 'tighten' }, // 接头一直滴
-  { thing: 'mist', cause: 'crack', fix: 'tape' }, // 管子侧面呲水
-  { thing: 'mist', cause: 'pressure', fix: 'valve' }, // 泵尖叫，喷头喷成水柱
+  { thing: 'machine', cause: 'jam', sign: 'hum', fix: 'clear' }, // 嗡嗡响不出球 → 细看：嘴里卡着一个球
+  { thing: 'machine', cause: 'wet', sign: 'hum', fix: 'swap' }, // 嗡嗡响不出球 → 细看：筐里的球是湿的
+  { thing: 'machine', cause: 'power', sign: 'dead', fix: 'plug' }, // 一点声都没有 → 细看：插头松了
+  { thing: 'board', cause: 'breaker', sign: 'black', fix: 'breaker' }, // 整块全黑 → 细看：电闸跳了
+  { thing: 'board', cause: 'cable', sign: 'black', fix: 'cable' }, // 整块全黑 → 细看：背后的线松了
+  { thing: 'board', cause: 'wet', sign: 'flicker', fix: 'dry' }, // 数字乱跳 → 细看：玻璃里有水汽
+  { thing: 'mist', cause: 'joint', sign: 'puddle', fix: 'tighten' }, // 地上一摊水 → 细看：接头在滴
+  { thing: 'mist', cause: 'crack', sign: 'puddle', fix: 'tape' }, // 地上一摊水 → 细看：管子侧面裂了
+  { thing: 'mist', cause: 'pressure', sign: 'shriek', fix: 'valve' }, // 泵在尖叫 → 细看：压力表顶到头
 ];
 
 /** 每样东西的三个修法（转盘上的三个） */
