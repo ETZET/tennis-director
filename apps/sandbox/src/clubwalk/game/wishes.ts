@@ -144,7 +144,7 @@ export function presentWishes(host: GameHost): void {
   reloadParty(g);
   const ui = createWishUi(host);
 
-  const name = (id: string) => cast.person(id)?.nameZh ?? id;
+  const name = (id: string) => cast.nameOf(id);
   const P = (id: string) => cast.person(id) as CastPerson;
   const ta = (id: string) => {
     const p = cast.person(id);
@@ -501,18 +501,22 @@ export function presentWishes(host: GameHost): void {
   // ── 点屏幕 ──
   //   跟着的人：开他的人物卡（卡上一行"让他回去"）；正在"回头看你"的人：一起鼓掌 / 回应他；
   //   见过面、5.5 米外的人：直接开人物卡（总监不跑过去：等你决定叫不叫他）。点人优先挑有名字的、离总监近的
-  const origTap = play.tapScreen.bind(play);
-  play.tapScreen = (x, y, W, H) => {
-    if (!play.isBusy()) {
+  host.tap.register({
+    id: 's7:people',
+    priority: 10,
+    hit(x, y, W, H) {
+      if (play.isBusy()) return null;
       for (const f of follow.list()) {
         if (f.mode !== 'join' && f.mode !== 'trail') continue;
         const at = objPos(f.obj);
         at.y += 1.2;
         const s = play.project(at, W, H);
         if (Math.hypot(s.x - x, s.y - y) <= 36) {
-          if (moment?.id === f.id) answerMoment();
-          else cast?.open(f.id);
-          return;
+          const id = f.id;
+          return () => {
+            if (moment?.id === id) answerMoment();
+            else cast?.open(id);
+          };
         }
       }
       const hits: { id: string; obj: THREE.Object3D; px: number; d: number; named: boolean }[] = [];
@@ -529,13 +533,15 @@ export function presentWishes(host: GameHost): void {
       hits.sort((a, b) => Number(b.named) - Number(a.named) || a.d - b.d);
       const best = hits[0];
       if (best && best.d > NEAR_CARD && best.named && s7().people[best.id]?.met) {
-        if (play.pathLeft()) play.walkTo(director.position.x, director.position.z);
-        cast?.open(best.id);
-        return;
+        const id = best.id;
+        return () => {
+          if (play.pathLeft()) play.walkTo(director.position.x, director.position.z);
+          cast?.open(id);
+        };
       }
-    }
-    origTap(x, y, W, H);
-  };
+      return null;
+    },
+  });
 
   /** 还没见过面、离得远：先走过去，走到跟前再带上他 */
   let pending: { id: string; obj: THREE.Object3D; t: number } | null = null;
@@ -651,7 +657,7 @@ export function presentWishes(host: GameHost): void {
     director.getWorldPosition(head);
     head.y += 1.5;
     f.obj.userData.lookAt?.(head);
-    kit.mark(`s7:moment`, f.obj, 's7.heart', 'favor');
+    host.attention.mark('s7:moment', f.obj, 's7.heart', { tone: 'favor', priority: 20 });
     const line = pick(TXT.ambient[w.kind === 'meet' ? 'meet' : (w.place ?? '')] ?? TXT.ambient.golf);
     play.say(f.obj, line, MOMENT_SEC);
     const label = TXT.momentLabel(w, ta(f.id));
@@ -675,7 +681,7 @@ export function presentWishes(host: GameHost): void {
     if (!moment) return;
     const f = follow.get(moment.id);
     f?.obj.userData.lookAt?.(null);
-    kit.mark('s7:moment', null);
+    host.attention.mark('s7:moment', null);
     removeAct?.();
     removeAct = null;
     moment = null;

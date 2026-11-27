@@ -206,7 +206,7 @@ export function presentStalls(host: GameHost): void {
   function nudge(id: StallId, d: number, memo?: string) {
     if (!d || !cast) return;
     cast.nudge(STALL_DEFS[id].who, d, memo ?? '');
-    kit.float(vendorAnchor(id), d > 0 ? `+${d}` : `${d}`, d > 0 ? 'favor' : 'loss', 's9-heart');
+    kit.float(vendorAnchor(id), d > 0 ? `+${d}` : `${d}`, 'favor', d > 0 ? 's9-heart' : undefined);
   }
 
   // ── 建物件（区域建好以后） ─────────────────────────────────────
@@ -499,7 +499,7 @@ export function presentStalls(host: GameHost): void {
     if (carding) return;
     const o: Offer = offer(g, id);
     const d = STALL_DEFS[id];
-    const who = personName(id);
+    const who = cast?.nameOf(d.who) ?? personName(id);
     const va = vendorAnchor(id);
     if (isOpen(g, id)) visit(g, id);
     switch (o.kind) {
@@ -528,7 +528,7 @@ export function presentStalls(host: GameHost): void {
                     label: TXT.buyOne,
                     icon: 's9-treat',
                     gives: [
-                      { icon: 's9-bag', value: -o.need.price },
+                      { icon: 'coin', value: -o.need.price },
                       { icon: 's9-heart', value: '+0.3' },
                     ],
                   },
@@ -568,7 +568,7 @@ export function presentStalls(host: GameHost): void {
               id: 'give',
               label: TXT.give,
               gives: [
-                { icon: 's9-bag', value: '-10%' },
+                { icon: 'coin', value: '-10%' },
                 { icon: 's9-heart', value: '+1.5' },
               ],
             },
@@ -607,7 +607,7 @@ export function presentStalls(host: GameHost): void {
                   label: up ? TXT.upgrade : TXT.invest,
                   icon: 's9-bag',
                   gives: [
-                    { icon: 's9-bag', value: -o.cost },
+                    { icon: 'coin', value: -o.cost },
                     { icon: 's9-heart', value: up ? '+0.5' : '+1' },
                   ],
                 },
@@ -816,7 +816,7 @@ export function presentStalls(host: GameHost): void {
         kit.float(vendorAnchor(b.id), '', 'favor', 's9-heart');
         say(b.id, TXT.wave);
       }
-      kit.mark(`s9:mood:${b.id}`, near && fav < 4 ? vendorAnchor(b.id) : null, 's9-grr', 'loss');
+      host.attention.mark(`s9:mood:${b.id}`, near && fav < 4 ? vendorAnchor(b.id) : null, 's9-grr', { tone: 'loss' });
       // 开场：第一次走近还没入股的摊，摊主招呼一句（一天一次）
       const key = `${b.id}:${g.s.clock.day}`;
       if (vw.tier === 0 && vw.open && dirDist(b.talk.x, b.talk.z) < 9 && !greeted.has(key)) {
@@ -850,7 +850,7 @@ export function presentStalls(host: GameHost): void {
       if (!b?.visibleRoot.visible || busy) {
         u.bub.hidden = true;
         u.ring.hidden = true;
-        kit.mark(`s9:bub:${id}`, null);
+        host.attention.mark(`s9:bub:${id}`, null);
         continue;
       }
       // 泡
@@ -866,16 +866,16 @@ export function presentStalls(host: GameHost): void {
         }
         const a = vendorAnchor(id)();
         const p = a ? proj(a.add(new THREE.Vector3(0, 0.3, 0))) : null;
-        // 安全区：避开左上的日钟、右上的钱、下面的按钮；出了安全区就交给 kit.mark 贴着画面边
+        // 安全区：避开左上的日钟、右上的钱、下面的按钮。泡自己画（own），注意力预算放行了才画；出了画面由预算画边缘指针
         const safe = !!p && p.x > 34 && p.x < innerWidth - 34 && p.y > 150 && p.y < innerHeight - 170;
-        u.bub.hidden = !safe;
-        if (p && safe) {
+        host.attention.mark(`s9:bub:${id}`, vendorAnchor(id), icon, { tone: 'plain', own: true });
+        u.bub.hidden = !safe || host.attention.shown(`s9:bub:${id}`) !== 'head';
+        if (p && !u.bub.hidden) {
           u.bub.style.left = `${p.x}px`;
           u.bub.style.top = `${p.y - 4}px`;
         }
-        kit.mark(`s9:bub:${id}`, safe ? null : vendorAnchor(id), icon, 'plain');
       }
-      if (u.bub.hidden && (!icon || atTalk)) kit.mark(`s9:bub:${id}`, null);
+      if (!icon || atTalk) host.attention.mark(`s9:bub:${id}`, null);
       // 金环：过半才出
       const vw = view(g, id);
       const show = vw.tier >= 1 && vw.fill >= 0.5 && dirDist(b.boxTop.x, b.boxTop.z) < 18;
@@ -989,22 +989,21 @@ export function presentStalls(host: GameHost): void {
     if (!play.walkTo(b.boxStand[0], b.boxStand[1])) pending = null;
   }
   // 点屏幕：点在钱柜的框里 = 收钱（排在演员表的"点人"前面；小院里人本来也被 cast.mute 静音了）
-  const origTap = play.tapScreen.bind(play);
-  play.tapScreen = (x, y, w, h) => {
-    if (!play.isBusy()) {
+  host.tap.register({
+    id: 's9:box',
+    priority: 20,
+    hit(x, y, w, h) {
+      if (play.isBusy()) return null;
       for (const b of built.values()) {
         if (!b.visibleRoot.visible) continue;
         const vw = view(g, b.id);
         if (vw.tier < 1 || vw.box < 1) continue;
         const r = boxRect(b, w, h);
-        if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) {
-          tapBox(b);
-          return;
-        }
+        if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return () => tapBox(b);
       }
-    }
-    origTap(x, y, w, h);
-  };
+      return null;
+    },
+  });
   // 小院里（离谈话点、钱柜 5 米内）人不抢动作键、点屏幕不选人
   cast?.mute(() => {
     for (const b of built.values()) {
@@ -1029,7 +1028,7 @@ export function presentStalls(host: GameHost): void {
               id: 's9-buy',
               icon: 's9-treat',
               label: TXT.buyOne,
-              gives: [{ icon: 's9-bag', value: n.kind === 'treats' ? -n.price : 0 }],
+              gives: [{ icon: 'coin', value: n.kind === 'treats' ? -n.price : 0 }],
               onTap: () => void doTreat(id),
             },
           ]

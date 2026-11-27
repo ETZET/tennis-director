@@ -26,7 +26,7 @@ import type { Anchor, Play } from '../play';
 import { PAL } from '../render/palette';
 import { COIN_KEYS, CREAM, hex, INK, INK_SHADOW, PALE_SUN } from './colors';
 import { textCanvas } from './font';
-import { ICONS, iconSpriteOf, MINI, miniSpriteOf } from './icons';
+import { ICONS, iconRows, iconSpriteOf, MINI, miniSpriteOf, registerIcons } from './icons';
 import { actIcon, costChip, px, SHEET_CSS, tap } from './sheet';
 import { blit, rasterize, type Sprite, spriteCanvas } from './sprite';
 
@@ -119,6 +119,9 @@ const TXT = {
   pick: '选好了',
   idle: '今天没人在岗、没有客人，账不动',
 };
+
+// 碎心（好感跌了）：心中间一道裂缝，两半错开一格
+registerIcons({}, { heartBreak: iconRows('.RR.RR.', 'RWRR.Rr', 'RRR.RRr', '.RR.Rr.', '..R.r..', '...r...') });
 
 const ramp = (k: keyof typeof PAL, i: 0 | 1 | 2) => PAL[k].ramp[i];
 /**
@@ -456,6 +459,10 @@ function valueTone(v: number | string): number {
  * 一项代价（按钮上、人物卡的游戏行上都用这一个）：小图标 + 点阵数（costChip，正绿负红），或者一两个字（"明天"、"半天"），墨字。
  * 代价图标的约定：coin 钱、heart 好感、clock 花时间、director 占用总监、risk 以后的风险、stall / net / … 那样东西。
  */
+/** 按钮上能写的代价：总监当下确定要付的钱、时间、占用总监（review-2 第 0 条：后果不预先写） */
+export const PAID_NOW = new Set(['coin', 'clock', 'director']);
+const paidNow = (g: { icon: string }) => PAID_NOW.has(g.icon);
+
 export function giveChip(g: { icon: string; value: number | string }): HTMLElement {
   const d = document.createElement('div');
   d.className = 'kit-give';
@@ -582,10 +589,15 @@ export function mountKit(o: MountKitOpts): HudKit {
   // ── 浮动数字 ──
   const buildFloat = (text: string, tone: Tone, icon?: string) => {
     const el = div('kit-float pop');
+    // 好感不飘数（review-2 第 0 条，用户 2026-11-27）：只一颗心（涨）或碎心（跌），传进来的数不画
+    if (tone === 'favor') {
+      const down = text.trim().startsWith('-') || text.trim().startsWith('−');
+      el.appendChild(miniEl(down ? 'heartBreak' : (icon ?? 'heart')));
+      return el;
+    }
     const ic = icon ?? TONE_ICON[tone];
     if (ic) el.appendChild(miniEl(ic));
-    const col =
-      tone === 'favor' || tone === 'gain' ? (text.trim().startsWith('-') ? TONE.loss : TONE.gain) : TONE[tone];
+    const col = tone === 'gain' ? (text.trim().startsWith('-') ? TONE.loss : TONE.gain) : TONE[tone];
     el.appendChild(num(text, col));
     return el;
   };
@@ -685,7 +697,9 @@ export function mountKit(o: MountKitOpts): HudKit {
     t.textContent = b.label;
     head.appendChild(t);
     be.appendChild(head);
-    if (b.gives?.length) be.appendChild(div('gv', ...b.gives.map(giveEl)));
+    // 只画总监当下确定要付的：钱、时间、占用总监（review-2 第 0 条）；别的（好感、声望、风险……）接口照收，不画
+    const gv = (b.gives ?? []).filter(paidNow);
+    if (gv.length) be.appendChild(div('gv', ...gv.map(giveEl)));
     tap(be, onTap);
     return be;
   };
@@ -747,8 +761,8 @@ export function mountKit(o: MountKitOpts): HudKit {
     }
     // 底：金币 + 数（2 倍点阵）……按钮。两个以内、没写代价 = 一排等宽；三个以上或写了代价 = 竖着排满宽，代价靠右。
     // 写了代价的卡不画总金币（不然读起来像钱已经到手了）
-    const col = btns.length >= 3 || btns.some((b) => b.gives?.length);
-    const hasGives = btns.some((b) => b.gives?.length);
+    const col = btns.length >= 3 || btns.some((b) => b.gives?.some(paidNow));
+    const hasGives = btns.some((b) => b.gives?.some(paidNow));
     let coinNum: HTMLCanvasElement | null = null;
     let coinRow: HTMLElement | null = null;
     if (c.coins != null && !hasGives) {
@@ -1116,7 +1130,8 @@ export function mountKit(o: MountKitOpts): HudKit {
       if (sp2.stars != null) row.appendChild(starsEl(sp2.stars));
       const vals = div('vals');
       if (l.cash) vals.appendChild(div('', miniEl('coin'), paperNum(l.cash)));
-      if (l.favor) vals.appendChild(div('', miniEl('heart'), paperNum(l.favor)));
+      // 好感只画心 / 碎心，不写数（review-2 第 0 条）
+      if (l.favor) vals.appendChild(div('', miniEl(l.favor > 0 ? 'heart' : 'heartBreak')));
       if (vals.childElementCount) row.appendChild(vals);
       list.appendChild(row);
     }
