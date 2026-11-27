@@ -70,7 +70,17 @@ clubsite/hud/icons.ts 图标；各玩法自己的图标用 registerIcons 在自�
 
 人物（`host.cast`，`clubwalk/cast` 的 `CastMount`）给游戏层开的口子：`idOf(obj)`、`person(id)`（名字、身份、属性、特质）、`objOf(id)`、`bound()`（现在场景里对上的人）、
 `favor(id)`、`nudge(id, delta, 一句记忆)`（改好感并在人物卡"最近"留一行）、`clock()`、`whoOf(obj)`（界面上方那行字的小人头）、`open(id)`（人物卡）。
-要别的口子报给 lead（`clubwalk/cast/` 不归任何子代理）。调试钩子 `window.__game`（`s()`、`hour(h)`、`emit(ev)`、`game`、`host`、`kit`、`reset()`）。
+`nameOf(id)`（名字：中文界面中文叫法，卡上一律用它，不写他 / 她）、`learn(id, 图标, 一句)` / `learned(id)`（玩家学到的认识，人物卡第二层一排小图标）。
+要别的口子报给 lead（`clubwalk/cast/` 不归任何子代理）。
+
+### 公共设施（INTEG，`host.tap / attention / visits / rumors`，详见 [integ.md](integ.md)）
+
+- **点击路由** `host.tap.register({ id, priority, hit(x, y, w, h) → (() => void) | null })`，返回移除函数。不要再自己包 `play.tapScreen`。
+- **注意力预算** `host.attention.mark(key, at | null, icon, { tone?, priority?, own? })`、`.bar(key, spec | null, priority?)`、`.pointer(key, at | null, icon, priority?)`、`.shown(key)`：
+  同屏最多 3 个头顶标记、1 个条、2 个边缘指针。不要再直接调 `kit.mark` / `kit.bar`。
+- **来访队列** `host.visits.push({ id, who, f, icon, open(), expires? })`：一次一个人，间隔 ≥ 20 游戏分钟，S1 一班进行中不放行；点他 / 按动作键 = `open()`。"有人来找你"一律走这里。
+- **今天的传闻** `host.rumors.offer({ f, line, who? })`：在 `core/dawn` 里报一条（挂上时也报一次），走近员工时挑 1–3 条说出来。
+- **不报数**：`kit.float(…, 'favor')` 只画心 / 碎心；`KitButton.gives` 只画 coin、clock、director；收盘卡不写声望的数。调试钩子 `window.__game`（`s()`、`hour(h)`、`emit(ev)`、`game`、`host`、`kit`、`reset()`）。
 
 ## 三、界面（特别重要）
 

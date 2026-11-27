@@ -2,7 +2,7 @@
 // walk.ts 在像素界面开着时调 mountGame（?game=0 关）。说明：docs/lab/2026-11-26-stier/README.md。
 import type * as THREE from 'three';
 import type { Daylight } from '../../clubsite/daylight';
-import { createGame, FEATURES, type Game, type GameState, repMult } from '../../clubsite/game';
+import { createGame, FEATURES, type Game, type GameState } from '../../clubsite/game';
 import type { ChoreKind } from '../../clubsite/game/types';
 import { type HudKit, mountKit, type PixelHud } from '../../clubsite/hud';
 import type { Hud, Play } from '../../clubsite/play';
@@ -11,6 +11,10 @@ import type { CastMount } from '../cast';
 import { portraitOf } from '../cast/pxcard';
 import { CLUB_ANCHORS } from './anchors';
 import type { GameHost, Presenter, RegionView } from './host';
+import { createAttention } from './integ-attention';
+import { repLine } from './integ-logic';
+import { createTapRouter } from './integ-tap';
+import { createRumors, createVisits } from './integ-visits';
 import { PRESENTERS } from './presenters';
 
 export interface MountGameOpts {
@@ -81,7 +85,17 @@ export function mountGame(o: MountGameOpts): GameMount {
   const regionFns = new Set<(id: string, v: RegionView) => void>();
   const choreHooked = new Set<string>();
 
+  // 公共设施（INTEG）：点击路由只包一次 play.tapScreen（演员表的点人已经包在里面，排最后）；注意力预算；来访队列；今天的传闻
+  const tap = createTapRouter(o.play);
+  const attention = createAttention({ play: o.play, kit, canvas: o.canvas, director: o.director });
+  const visits = createVisits({ game, play: o.play, cast: o.cast, attention, tap });
+  const rumors = createRumors({ game, cast: o.cast, hud: o.hud, play: o.play, visits });
+
   const host: GameHost = {
+    tap,
+    attention,
+    visits,
+    rumors,
     game,
     play: o.play,
     hud: o.hud,
@@ -119,7 +133,12 @@ export function mountGame(o: MountGameOpts): GameMount {
     },
   };
 
-  // 收盘：结算卡（准则 5：每天收盘结算一次，讲清楚为什么）
+  // 今天开门时的声望（收盘那句按今天的变化挑；读档接着玩的那天从挂上时算）
+  let repAtDawn = game.s.rep;
+  game.on('core/dawn', () => {
+    repAtDawn = game.s.rep;
+  });
+  // 收盘：结算卡（准则 5：每天收盘结算一次，讲清楚为什么）。声望不写数（review-2 第 0 条）：换成一句世界里的话
   game.on('core/day-end', () => {
     const c = game.s.lastClose;
     if (!c || params.get('settle') === '0') return;
@@ -131,14 +150,7 @@ export function mountGame(o: MountGameOpts): GameMount {
           text: l.text,
           value: l.amount === 0 ? undefined : l.amount > 0 ? `+${l.amount}` : `${l.amount}`,
         }))
-        .concat([
-          // 声望（口碑）有用处：明天顶岗的进账按它乘
-          {
-            icon: 'star',
-            text: `声望 ${Math.round(c.rep)} · 明天顶岗进账 ×${repMult(c.rep).toFixed(2)}`,
-            value: undefined,
-          },
-        ]),
+        .concat([{ icon: 'talk', text: repLine(c.rep, c.rep - repAtDawn, c.day), value: undefined }]),
       total: c.total,
     });
   });
@@ -173,6 +185,8 @@ export function mountGame(o: MountGameOpts): GameMount {
     hour: (h: number) => day.setHour(h),
     /** 发事件 */
     emit: (ev: Parameters<Game['emit']>[0]) => game.emit(ev),
+    /** 公共设施的调试：注意力预算放行了谁、来访队列、点击路由的顺序、今天的传闻 */
+    integ: () => ({ attention: attention.debug(), visits: visits.debug(), taps: tap.list(), rumors: rumors.today() }),
     reset: () => {
       localStorage.removeItem(SAVE_KEY);
       location.reload();
@@ -192,6 +206,8 @@ export function mountGame(o: MountGameOpts): GameMount {
     step(dt) {
       syncClock();
       for (const fn of steps) fn(dt);
+      visits.step(dt);
+      rumors.step(dt);
       saveT -= dt;
       if (saveT <= 0) {
         saveT = 5;
@@ -200,6 +216,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     },
     frame(dt) {
       for (const fn of frames) fn(dt);
+      attention.frame();
       kit.frame();
     },
     attached(id) {
