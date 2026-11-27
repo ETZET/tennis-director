@@ -307,6 +307,59 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
   await touch('touchEnd');
   await sleep(200);
   log('wheel1 result (touch slide 0→1)', await page.evaluate(() => Promise.race([window.__uiWheel1, new Promise((r) => setTimeout(() => r('pending'), 50))])));
+  // 九个盘的转盘（开方）：每个盘下面常驻名字，量一遍盘和名字牌两两不叠、都在屏幕里；再用手指滑选一次
+  await game((G) => {
+    window.__uiWheel9 = G.kit.wheel(G.host.director, [
+      { id: 'lb', icon: 'string', label: '降磅数' },
+      { id: 'soft', icon: 'heart', label: '换软线' },
+      { id: 'damp', icon: 'towel', label: '加避震器' },
+      { id: 'grip', icon: 'hand', label: '大一号握把' },
+      { id: 'coach', icon: 'director', label: '去上课' },
+      { id: 'doc', icon: 'risk', label: '看医生' },
+      { id: 'new', icon: 'racket', label: '换拍子' },
+      { id: 'ball', icon: 'ball', label: '换新球' },
+      { id: 'no', icon: 'cross', label: '不改' },
+    ], { title: '开方' });
+  });
+  await sleep(400);
+  await shot('live-wheel9');
+  const geo9 = await page.evaluate(() => {
+    const box = (e) => {
+      const r = e.getBoundingClientRect();
+      return { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    };
+    const root = document.querySelector('.kit-root .kit-wheel');
+    const discs = [...root.querySelectorAll('.opt')].map(box);
+    const names = [...root.querySelectorAll('.nm')].map((e) => ({ ...box(e), text: e.textContent }));
+    return { discs, names, vw: innerWidth, vh: innerHeight };
+  });
+  const bad9 = [];
+  const all9 = [...geo9.discs.map((b, i) => ({ ...b, k: `盘${i}` })), ...geo9.names.map((b, i) => ({ ...b, k: `名${i}` }))];
+  for (let i = 0; i < all9.length; i++) {
+    const a = all9[i];
+    if (a.l < 0 || a.t < 0 || a.r > geo9.vw || a.b > geo9.vh) bad9.push(`${a.k} 出屏`);
+    for (let j = i + 1; j < all9.length; j++) {
+      const b = all9[j];
+      if (a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1) bad9.push(`${a.k} 叠 ${b.k}`);
+    }
+  }
+  for (const n of geo9.names) if ([...n.text].length > 4) bad9.push(`名字超过 4 个字：${n.text}`);
+  if (geo9.names.length !== 9) bad9.push(`名字牌 ${geo9.names.length} 个`);
+  log('wheel9 names', geo9.names.map((n) => n.text).join(' '));
+  log('wheel9 overlap / offscreen', bad9.length ? bad9 : 'none');
+  // 手指：按在第 3 个上，滑到第 4 个上松手 = 选第 4 个（grip）
+  const c9 = geo9.discs.map((b) => ({ x: (b.l + b.r) / 2, y: (b.t + b.b) / 2 }));
+  await touch('touchStart', c9[2].x, c9[2].y);
+  await sleep(80);
+  await slide(c9[2], c9[3]);
+  await sleep(120);
+  await shot('live-wheel9-slide');
+  await touch('touchEnd');
+  await sleep(200);
+  const r9 = await page.evaluate(() => Promise.race([window.__uiWheel9, new Promise((r) => setTimeout(() => r('pending'), 50))]));
+  log('wheel9 result (touch slide 2→3)', r9);
+  if (!Array.isArray(r9) || r9[0] !== 'grip') bad9.push(`滑选结果 ${JSON.stringify(r9)}`);
+  if (bad9.length) await page.evaluate((m) => console.error(`wheel9: ${m}`), bad9.join('; '));
   // 日志：先记几条，点右下的日志按钮
   await game((G) => {
     const T = [

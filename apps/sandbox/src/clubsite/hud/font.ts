@@ -3,6 +3,7 @@
 import { CREAM, INK, INK_SHADOW } from './colors';
 
 const G5: Record<string, string> = {
+  // 0：圆角（四角各缺一格，同 8、6、9）+ 中间一个点，和字母 O、空框分得开；HUD 的钱、纸卡、浮动数字都是这一个
   '0': '.###.|#...#|#...#|#.#.#|#...#|#...#|.###.',
   '1': '..#..|.##..|..#..|..#..|..#..|..#..|.###.',
   '2': '.###.|#...#|....#|...#.|..#..|.#...|#####',
@@ -59,8 +60,10 @@ const G5: Record<string, string> = {
 /**
  * 两种密度：
  * - lo（默认）：汉字 11 px、点阵字 1 倍，整段按界面纹素（2 倍）放大 —— 只适合点阵字（数字、英文）；汉字 11 px 切出来太碎。
- * - sys（TextOpts.px 给了字号）：所有字（中文、英文、数字、标点）都用同一个系统字体在 1 倍画布上画、按透明度阈值切成实心，
- *   按 1 倍显示 —— 一套字，中文和数字一样高、基线齐；描边 px ≥ 16 时 2 像素。界面上的字都走这个。
+ * - sys（TextOpts.px 给了字号）：中文、英文用同一个系统字体在 1 倍画布上画、按透明度阈值切成实心，按 1 倍显示；
+ *   数字和数里的标点（, . : + - / %）还是 5×7 点阵（全局一套数字，同一个 0）：整段只有数（HUD 的钱）就按点阵画好整张放大
+ *   floor(px / 7) 倍（描边一起放大）；夹在话里的数按 floor(px / 7) 倍画、坐在基线上；
+ *   描边 px ≥ 16 时 2 像素。界面上的字都走这个。
  */
 interface Dens {
   cjk: number;
@@ -126,6 +129,9 @@ function glyph(ch: string): { w: number; a: Uint8Array } {
   return out;
 }
 
+/** 系统字里改用点阵画的字：数字和数里的标点 */
+const SYS_DOT = /^[0-9,.:+\-/%]$/;
+
 /** 系统字体的一个字：画在 1 倍画布上，阈值切实心（中点"·"缩成 2×2 的方点） */
 function sysGlyph(ch: string): { w: number; a: Uint8Array } {
   const size = D.cjk;
@@ -143,6 +149,23 @@ function sysGlyph(ch: string): { w: number; a: Uint8Array } {
   g.fillStyle = '#fff';
   const asc = Math.round(size * 0.92);
   const mw = Math.max(1, Math.round(g.measureText(ch).width));
+  // 数字（和数里的标点）不用系统字：系统字 14 px 的 0 切出来是个窄方框。用同一套 5×7 点阵，按整数倍放大（7 px 一档），
+  // 底边坐在基线上 —— HUD 的钱（px = 7 × 界面纹素）和浮动数字、纸卡的点阵数一样大、一样的 0
+  const dg = SYS_DOT.test(ch) ? G5[ch] : undefined;
+  if (dg) {
+    const k = Math.max(1, Math.floor(size / 7));
+    const rows = dg.split('|');
+    const cols = Math.max(...rows.map((r) => r.length));
+    const w = (cols + 1) * k;
+    const a = new Uint8Array(w * LINE);
+    const top = Math.max(0, Math.min(LINE - 7 * k, asc - 7 * k));
+    rows.forEach((r, y) => {
+      for (let x = 0; x < r.length; x++)
+        if (r[x] === '#')
+          for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) a[(top + y * k + dy) * w + x * k + dx] = 1;
+    });
+    return { w, a };
+  }
   const a = new Uint8Array(mw * LINE);
   if (ch === '·' || ch === '・') {
     const k = Math.max(2, Math.round(size / 8));
@@ -174,6 +197,10 @@ export interface TextOpts {
 
 /** 一段字 → 1 倍 canvas（纹素 = 像素），带描边、投影 */
 export function textCanvas(text: string, o: TextOpts = {}): HTMLCanvasElement {
+  // 整段只有数（HUD 的钱）：按点阵字画 1 倍（描边、深影 1 纹素），再整张放大 floor(px / 7) 倍
+  // —— 和浮动数字、纸卡上 2 倍显示的点阵数一模一样（同一个 0、同样粗的描边）
+  if (o.px && o.px >= 14 && text && [...text].every((c) => SYS_DOT.test(c)))
+    return scaleUp(textCanvas(text, { ...o, px: undefined }), Math.floor(o.px / 7));
   D = o.px ? { cjk: o.px, line: Math.round(o.px * 1.2), k: 1, top: 0, sys: true } : LO;
   LINE = D.line;
   const sp = D.sys ? 0 : D.k;
@@ -264,6 +291,18 @@ export function textCanvas(text: string, o: TextOpts = {}): HTMLCanvasElement {
       }
   g.putImageData(img, 0, 0);
   return trimRows(c);
+}
+
+/** 整张按整数倍放大（最近邻） */
+function scaleUp(c: HTMLCanvasElement, k: number): HTMLCanvasElement {
+  if (k <= 1) return c;
+  const o = document.createElement('canvas');
+  o.width = c.width * k;
+  o.height = c.height * k;
+  const g = o.getContext('2d') as CanvasRenderingContext2D;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(c, 0, 0, o.width, o.height);
+  return o;
 }
 
 /** 上下的全空行裁掉（点阵字的格子比字高） */

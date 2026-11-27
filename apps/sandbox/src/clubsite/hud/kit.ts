@@ -15,7 +15,7 @@
 //     按钮可以写代价：{ id, label, icon, gives: [{ icon: 'coin', value: 40 }, { icon: 'heart', value: -3 }] }（第 2 轮加的可选字段）；
 //     ≥ 2 个按钮的卡点外面不关（抖一下），纯通知卡点外面就关
 //   await kit.wheel(人或点, [{ id, icon, label }], { multi }) // 围着一个点的图标转盘（开方、勾违规）；返回选了的 id[]（点转盘外面 = null）
-//     按住在盘之间滑，名字牌贴在按着的盘外侧；在盘上松手 = 选，滑回中间松手 = 不选（转盘还开着）
+//     每个盘下面常驻名字（≤ 4 个字）；按住在盘之间滑，按着的盘和它的名字牌变色；在盘上松手 = 选，滑回中间松手 = 不选（转盘还开着）
 //   kit.stamp('cart', '场地小车')                             // 解锁：右上角一枚徽章落下 + 一行字（几个连着来就排队）
 //   await kit.sheet({ title, rows, total })                  // 收盘结算卡（一行一个图标 + 一句 + 钱，一行行亮出来，总数滚上去）
 //   kit.log(lines)                                            // 因果日志（右下"日志"按钮开），按天分组，新的在上
@@ -836,10 +836,34 @@ export function mountKit(o: MountKitOpts): HudKit {
   ) => {
     const el = div('kit-wheel');
     const n = opts.length;
-    // 半径：相邻两个盘的圆心至少隔 78 px（盘 56 + 盘下面常驻的名字 18 + 空 4，九个盘也不叠）；至少 66 px（让开中间的人）
-    const R = Math.max(66, n >= 3 ? Math.ceil(78 / (2 * Math.sin(Math.PI / n))) : 66);
-    const on = new Set<string>(pre);
     const angle = (i: number) => (n === 2 ? (i === 0 ? Math.PI : 0) : -Math.PI / 2 + (i / n) * Math.PI * 2);
+    /** 名字牌的上边离盘心多远（盘 56 见方，下沿 +28；牌子贴着盘的下沿） */
+    const NM_DY = 27;
+    // 盘下面常驻的名字（≤ 4 个字）：估一个宽（汉字 11 px、别的 7 px，左右各 4 px 底 + 1 px 墨边），量半径用
+    const names = opts.map((op) => [...op.label].slice(0, 4).join(''));
+    const nameW = names.map((t) => [...t].reduce((a, c) => a + (c.charCodeAt(0) > 0xff ? 11 : 7), 10));
+    // 半径：从"相邻圆心隔 78 px"起，一档档加大，直到每个盘（56 见方）和每个名字牌（NM_DY 往下 18 高）两两不叠、留 2 px；
+    // 至少 66 px（让开中间的人）
+    const fits = (r: number) => {
+      const bx: [number, number, number, number][] = [];
+      for (let i = 0; i < n; i++) {
+        const x = Math.round(Math.cos(angle(i)) * r);
+        const y = Math.round(Math.sin(angle(i)) * r);
+        bx.push([x - 28, y - 28, x + 28, y + 28]);
+        bx.push([x - nameW[i] / 2, y + NM_DY, x + nameW[i] / 2, y + NM_DY + 18]);
+      }
+      for (let a = 0; a < bx.length; a++)
+        for (let b = a + 1; b < bx.length; b++) {
+          if (b === a + 1 && a % 2 === 0) continue; // 自己的盘和自己的名字本来就挨着
+          const p = bx[a];
+          const q = bx[b];
+          if (p[0] < q[2] + 2 && q[0] < p[2] + 2 && p[1] < q[3] + 2 && q[1] < p[3] + 2) return false;
+        }
+      return true;
+    };
+    let R = Math.max(66, n >= 3 ? Math.ceil(78 / (2 * Math.sin(Math.PI / n))) : 66);
+    while (R < 200 && !fits(R)) R += 2;
+    const on = new Set<string>(pre);
     const lbl = div('lbl kit-sign');
     const lblTxt = say(w.title ?? '', true);
     lbl.appendChild(lblTxt);
@@ -867,9 +891,9 @@ export function mountKit(o: MountKitOpts): HudKit {
       el.appendChild(b);
       // 盘下面常驻的名字（≤ 4 个字，再长截掉）：小字、奶油底墨边
       const nm = div('nm');
-      nm.textContent = [...op.label].slice(0, 4).join('');
+      nm.textContent = names[i];
       nm.style.left = b.style.left;
-      nm.style.top = `${Math.round(Math.sin(a) * R) + 27}px`;
+      nm.style.top = `${Math.round(Math.sin(a) * R) + NM_DY}px`;
       el.appendChild(nm);
       return { op, b, nm, x: Math.cos(a) * R, y: Math.sin(a) * R };
     });
