@@ -2,7 +2,7 @@
 //   PORT=5301 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/ui.mjs <输出目录> \
 //     'http://localhost:5301/clubwalk.html?gamereset=1&kitsheet=1'
 // 截图只放本地 ~/workspace/tennis-director-refs/stier/ui/round-N/。
-const SECTIONS = ['float', 'ring', 'mark', 'bar', 'card', 'wheel', 'stamp', 'sheet', 'log', 'icons'];
+const SECTIONS = ['float', 'ring', 'mark', 'bar', 'card', 'wheel', 'wheel9', 'stamp', 'sheet', 'log', 'icons'];
 
 import { readFileSync } from 'node:fs';
 

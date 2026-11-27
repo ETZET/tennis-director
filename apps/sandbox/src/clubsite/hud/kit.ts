@@ -267,6 +267,10 @@ const CSS = `
 .kit-wheel .opt .tick{align-self:start;justify-self:end;margin:2px 0 0 0}
 .kit-wheel .lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);pointer-events:none}
 .kit-wheel .lbl .kit-ti{font-size:13px}
+.kit-wheel .nm{position:absolute;transform:translateX(-50%);pointer-events:none;white-space:nowrap;padding:0 4px;font:700 11px/16px "PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;letter-spacing:0;
+  color:${ink};background:${cream};box-shadow:1px 0 0 0 ${ink},-1px 0 0 0 ${ink},0 1px 0 0 ${ink},0 -1px 0 0 ${ink},0 2px 0 0 ${shadow}}
+.kit-wheel .nm.down{background:${ink};color:${cream}}
+.kit-wheel.pressing .nm:not(.down){opacity:.7}
 .kit-wheel .okb{position:absolute;left:0;top:0;transform:translate(-50%,0);white-space:nowrap}
 
 /* 解锁：上方一枚徽章落下来 */
@@ -832,39 +836,20 @@ export function mountKit(o: MountKitOpts): HudKit {
   ) => {
     const el = div('kit-wheel');
     const n = opts.length;
-    // 半径：盘之间留 4 px；至少 66 px（让开中间的人）
-    const R = Math.max(66, Math.ceil((n * 60) / (Math.PI * 2)));
+    // 半径：相邻两个盘的圆心至少隔 78 px（盘 56 + 盘下面常驻的名字 18 + 空 4，九个盘也不叠）；至少 66 px（让开中间的人）
+    const R = Math.max(66, n >= 3 ? Math.ceil(78 / (2 * Math.sin(Math.PI / n))) : 66);
     const on = new Set<string>(pre);
     const angle = (i: number) => (n === 2 ? (i === 0 ? Math.PI : 0) : -Math.PI / 2 + (i / n) * Math.PI * 2);
     const lbl = div('lbl kit-sign');
     const lblTxt = say(w.title ?? '', true);
     lbl.appendChild(lblTxt);
-    /** 名字牌：i = 按着的盘（贴在它外侧，顺着半径）；-1 = 标题（12 点上方） */
-    const showLabel = (i: number) => {
-      const text = i >= 0 ? opts[i].label : (w.title ?? '');
-      lblTxt.textContent = text;
-      lbl.hidden = !text;
-      lbl.style.margin = '0';
-      if (i < 0) {
-        lbl.style.left = '0px';
-        lbl.style.top = `${-R - 30}px`;
-        lbl.style.transform = 'translate(-50%,-100%)';
-      } else {
-        // 盘的上方（拇指从下面来，牌子在离拇指远的一侧），左右两边的盘再往外偏一点
-        const a = angle(i);
-        const cx = Math.cos(a);
-        lbl.style.left = `${Math.round(cx * R + cx * 14)}px`;
-        lbl.style.top = `${Math.round(Math.sin(a) * R - 34)}px`;
-        lbl.style.transform =
-          cx > 0.3 ? 'translate(-25%,-100%)' : cx < -0.3 ? 'translate(-75%,-100%)' : 'translate(-50%,-100%)';
-      }
-      // 留在屏幕里
-      if (!lbl.hidden && lbl.isConnected) {
-        const r = lbl.getBoundingClientRect();
-        const vw = window.innerWidth;
-        const dx = r.left < 6 ? 6 - r.left : r.right > vw - 6 ? vw - 6 - r.right : 0;
-        if (dx) lbl.style.marginLeft = `${Math.round(dx)}px`;
-      }
+    /** 转盘上方的小牌子只写标题；每个盘的名字常驻在盘下面（不用按住才看到），按着的那个名字牌反色 */
+    const showLabel = (_i: number) => {
+      lblTxt.textContent = w.title ?? '';
+      lbl.hidden = !w.title;
+      lbl.style.left = '0px';
+      lbl.style.top = `${-R - 34}px`;
+      lbl.style.transform = 'translate(-50%,-100%)';
     };
     const DISC = {
       idle: () => discCanvas(26, CREAM, ramp('signPaint', 1)),
@@ -880,7 +865,13 @@ export function mountKit(o: MountKitOpts): HudKit {
       b.style.left = `${Math.round(Math.cos(a) * R)}px`;
       b.style.top = `${Math.round(Math.sin(a) * R)}px`;
       el.appendChild(b);
-      return { op, b, x: Math.cos(a) * R, y: Math.sin(a) * R };
+      // 盘下面常驻的名字（≤ 4 个字，再长截掉）：小字、奶油底墨边
+      const nm = div('nm');
+      nm.textContent = [...op.label].slice(0, 4).join('');
+      nm.style.left = b.style.left;
+      nm.style.top = `${Math.round(Math.sin(a) * R) + 27}px`;
+      el.appendChild(nm);
+      return { op, b, nm, x: Math.cos(a) * R, y: Math.sin(a) * R };
     });
     let pressed = -1;
     const paint = (i: number) => {
@@ -888,6 +879,7 @@ export function mountKit(o: MountKitOpts): HudKit {
       const sel = on.has(it.op.id);
       const down = pressed === i;
       it.b.classList.toggle('down', down);
+      it.nm.classList.toggle('down', down);
       it.b.replaceChildren(view(down ? DISC.press() : sel ? DISC.sel() : DISC.idle()), iconEl(it.op.icon));
       if (sel) it.b.appendChild(miniEl('check', 1, 'tick'));
     };
@@ -915,7 +907,7 @@ export function mountKit(o: MountKitOpts): HudKit {
       okB = document.createElement('button');
       okB.type = 'button';
       okB.className = 'kit-btn pri okb';
-      okB.style.transform = `translate(-50%, ${R + 34}px)`;
+      okB.style.transform = `translate(-50%, ${R + 54}px)`;
       refreshOk();
       tapper(okB, () => finish([...on]));
       el.appendChild(okB);
@@ -1320,9 +1312,9 @@ export function mountKit(o: MountKitOpts): HudKit {
         const { el, R, bind } = buildWheel(opts, w, finish);
         // 钉在人身上；整个转盘留在屏幕里
         const p = anchorPos(at) ?? { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
-        const m = R + 32;
+        const m = R + 34;
         const x = Math.max(m, Math.min(canvas.clientWidth - m, p.x));
-        const y = Math.max(m + 40, Math.min(canvas.clientHeight - m - (w.multi ? 70 : 0), p.y));
+        const y = Math.max(m + 40, Math.min(canvas.clientHeight - m - (w.multi ? 86 : 20), p.y));
         el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
         bind(veil);
         root.append(veil, el);
@@ -1782,6 +1774,30 @@ function showGallery(p: GalleryParts) {
         ],
         ['court', 'over'],
         '勾违规',
+      ),
+    ),
+  );
+  // 九个盘（S6 开方）：名字常驻、不叠
+  sec(
+    'wheel9',
+    '转盘 九个盘',
+    p.div(
+      'stage',
+      wheelStage(
+        false,
+        [
+          { id: 'lb', icon: 'string', label: '降磅数' },
+          { id: 'soft', icon: 'heart', label: '换软线' },
+          { id: 'damp', icon: 'towel', label: '加避震器' },
+          { id: 'grip', icon: 'hand', label: '大一号握把' },
+          { id: 'coach', icon: 'director', label: '去上课' },
+          { id: 'doc', icon: 'risk', label: '看医生' },
+          { id: 'new', icon: 'racket', label: '换拍子' },
+          { id: 'ball', icon: 'ball', label: '换新球' },
+          { id: 'no', icon: 'cross', label: '不改' },
+        ],
+        [],
+        '开方',
       ),
     ),
   );
