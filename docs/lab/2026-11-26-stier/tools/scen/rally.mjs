@@ -35,13 +35,20 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
         // 动作键的字画在图标里，写在 aria-label 上；没字时 class 有 empty
         return r.width && cs.display !== 'none' && !e.classList.contains('empty') ? (e.getAttribute('aria-label') ?? '') : '';
       };
-      return { use: t('.pxh-use'), pick: t('.pxh-pick') };
+      // 画面上的按钮（可能有好几个同名的，取看得见的那个）+ 模拟给 HUD 的字（两样都看）
+      const all = (sel) => [...document.querySelectorAll(sel)].map((e) => t2(e)).find((x) => x) ?? '';
+      function t2(e) {
+        const r = e.getBoundingClientRect();
+        return r.width && !e.classList.contains('empty') ? (e.getAttribute('aria-label') ?? '') : '';
+      }
+      const ui = window.__game.host.play.ui();
+      return { use: all('.pxh-use') || t('.pxh-use') || ui.use, pick: all('.pxh-pick') || t('.pxh-pick') || ui.pick };
     });
   /**
    * 手指走到 (x, z)，拿到要的动作键（use 或 pick 的字配上 re）就停；返回 [拿到的字, 秒数]。
    * 目标在画面里：点一下那块地（总监自己绕路走过去）；不在画面里：按住画面边上往那个方向走 0.6 秒，再看
    */
-  const holdTo = async (x, z, re, maxMs = 20000) => {
+  const holdTo = async (x, z, re, maxMs = 20000, mode = 'tap') => {
     const t0 = Date.now();
     let lastTap = 0;
     while (Date.now() - t0 < maxMs) {
@@ -50,7 +57,11 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
       // 点在它南边 1.2 米的地上（点到互动点本身会走过去直接用掉）
       const s = await scr(x, z + 1.2);
       const inView = s.x > 20 && s.x < 370 && s.y > 120 && s.y < 680;
-      if (inView) {
+      if (mode === 'hold') {
+        // 按住：手指按在目标那块地上走 0.35 秒，看一眼动作键，再按
+        const s2 = await scr(x, z);
+        await touch(Math.max(20, Math.min(370, s2.x)), Math.max(120, Math.min(680, s2.y)), 350);
+      } else if (inView) {
         if (Date.now() - lastTap > 2500) {
           await tap(s.x, s.y);
           lastTap = Date.now();
@@ -215,8 +226,9 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
     const away = await scr(p[0] + (i % 2 ? 3 : -3), p[1] + 3);
     await touch(Math.max(20, Math.min(370, away.x)), Math.max(120, Math.min(680, away.y)), 1100);
     await sleep(300);
-    const [lb] = await holdTo(slot[0], slot[2], /立牌子/, 15000);
+    const [lb] = await holdTo(slot[0], slot[2], /立牌子/, 15000, 'hold');
     if (/立牌子/.test(lb.pick || '') || /立牌子/.test(lb.use || '')) hits++;
+    else log(`gate: try ${i} label = ${JSON.stringify(lb)} at`, await pos(), 'slot', [slot[0], slot[2]]);
   }
   log(`gate: entry action key ${hits}/10`);
   const pk = await rectOf('.pxh-pick');
@@ -260,6 +272,8 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   } else log('gate: no signer near the gate');
   log(`gate: 30 presses near a signer → person card opened ${misopen} times`);
   log('gate: signed', await R((r) => r.s().signed));
+  // GATE_ONLY=1：只跑手指门槛
+  if (process.env.GATE_ONLY) return;
   await step(2);
   await shot('lights-off');
 

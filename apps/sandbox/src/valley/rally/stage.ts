@@ -276,7 +276,8 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
     ],
     view: (hearingOn) =>
       hearingOn
-        ? { x0: ox - 1, x1: ox + W + 1, z0: oz + 1.0, z1: oz + (def?.d ?? 12) + 1.5 }
+        ? // 横屏：南边只到讲台南边一点（委员只露后脑勺），北边到后墙——镜头被夹到观众席和讲台中间，上排的头不切
+          { x0: ox - 1, x1: ox + W + 1, z0: oz - 0.6, z1: oz + 8.4 }
         : { x0: ox - 1, x1: ox + W + 1, z0: oz - 5, z1: oz + (def?.d ?? 12) + 1.5 },
     makeNeighbor() {
       const rnd = leaveRng;

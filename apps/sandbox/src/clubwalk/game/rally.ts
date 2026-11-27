@@ -140,7 +140,7 @@ const TXT = {
 
 /** 牌位在哪（锚点 + 偏移，米）：模拟只认名字，位置在这里定 */
 const SLOT_AT: Record<SlotId, { anchor: string; dx: number; dz: number }> = {
-  'club.gate': { anchor: 'gate', dx: 7, dz: -8 },
+  'club.gate': { anchor: 'gate', dx: 2, dz: -10 },
   'club.plaza': { anchor: 'plaza', dx: 7, dz: 0.5 },
   'club.courts': { anchor: 'courts.junior.w', dx: 4, dz: -11.5 },
   'town.cityhall': { anchor: 'town.cityhall', dx: -4, dz: 6 },
@@ -470,7 +470,7 @@ export function presentRally(host: GameHost): void {
           play.add({
             id: `s8:slot:${id}`,
             at: () => p,
-            radius: 1.8,
+            radius: 2.2,
             priority: 3,
             pickLabel: TXT.placeLabel,
             canPickUp: () => s().held > 0 && !s().placed.includes(id),
