@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { pickleDims } from '../clubsite/game/posts-service';
 import type { Play } from '../clubsite/play';
 import type { RegionJobs, RegionStart } from '../clubsite/region';
-import { PICKLE, SLOTS, SPOTS } from './layout';
+import { SLOTS, SPOTS } from './layout';
 import type { Life } from './life';
 
 export interface PickleJobsEnv {
@@ -33,6 +33,8 @@ export function attachPickleJobs(play: Play, env: PickleJobsEnv, life: Life): Re
   const jobs = life.jobs;
   // 游戏层（顶岗 + 熟练）：干完一件活报一声
   let chore: (kind: string, n?: number) => void = () => {};
+  /** 游戏层接上了（第一次 tune） */
+  let game = false;
   // 排队、坐着的人不挡总监（第 2 轮评判：拍架前的人墙把总监挡在工具箱外面）
   // 前台那边站着的会员（clubdesk 的 SLOTS，这个场景里不动）：当挡路圆（同 clubdesk 的 attachDeskJobs；藏起来的不挡）
   for (const s of SLOTS) {
@@ -100,7 +102,7 @@ export function attachPickleJobs(play: Play, env: PickleJobsEnv, life: Life): Re
       if (p.held()?.id !== 'pk-crank') return false;
       const done = jobs.crankStep(dt * life.game.crankSpeed());
       if (done) {
-        p.toast('网绷好了：1 号场开放', 2.4);
+        if (!game) p.toast('网绷好了：1 号场开放', 2.4);
         if (crankFrom < 0.85) chore('pickle.net');
         crankFrom = 1;
       }
@@ -138,7 +140,8 @@ export function attachPickleJobs(play: Play, env: PickleJobsEnv, life: Life): Re
         mid: (pp) => {
           const n = jobs.dumpPicker();
           if (n) chore('pickle.balls');
-          if (n) pp.toast(`倒进捡球篮：${n} 个${jobs.ballsLeft() ? `（场上还有 ${jobs.ballsLeft()} 个）` : ''}`);
+          if (n && !game)
+            pp.toast(`倒进捡球篮：${n} 个${jobs.ballsLeft() ? `（场上还有 ${jobs.ballsLeft()} 个）` : ''}`);
         },
       }),
   });
@@ -162,7 +165,7 @@ export function attachPickleJobs(play: Play, env: PickleJobsEnv, life: Life): Re
       jobs.refill();
       jobs.spareUsed();
       chore('water.refill');
-      play.toast('换上新水桶');
+      if (!game) play.toast('换上新水桶');
     },
   });
 
@@ -200,9 +203,13 @@ export function attachPickleJobs(play: Play, env: PickleJobsEnv, life: Life): Re
       jug.place(jobs.spareAt.x, jobs.spareAt.z, 0);
     }
     const t = life.takeToast();
-    if (t) play.toast(t, 2.2);
+    // 游戏层接上以后不报数、不提示（做得怎么样看场上：网塌着、一地球、排队的人）
+    if (t && !game) play.toast(t, 2.2);
     statT -= dt;
-    if (statT <= 0) {
+    if (statT <= 0 && game) {
+      statT = 1e9;
+      for (const k of ['court1', 'queue', 'water', 'score']) play.stat(k, '', null);
+    } else if (statT <= 0) {
       statT = 0.25;
       const st = life.stats();
       play.stat('court1', '1号场', st.court1);
@@ -211,23 +218,27 @@ export function attachPickleJobs(play: Play, env: PickleJobsEnv, life: Life): Re
       play.stat('score', '比分', st.score);
     }
   };
-  // 游戏层的接口：probe = here（总监在匹克球围场里）+ idle-court / balls / shade（posts-service 的 pickleDims）
+  // 游戏层的接口：probe = _work（拿着摇把 / 捡球器）+ net / balls / shade（posts-service 的 pickleDims）
   return {
     step,
     probe: () => {
       const s = play.state();
-      const st = life.stats();
+      const held = s.held?.id;
       return {
-        here: s.x > PICKLE.x0 && s.x < PICKLE.x1 && s.z > PICKLE.z0 && s.z < PICKLE.z1 ? 1 : 0,
+        // 在岗：拿着摇把 / 捡球器（高峰里拿起这个场景的工具就是开工）
+        _work: held === 'pk-crank' || held === 'pk-picker' ? 1 : 0,
         ...pickleDims({
-          court1Open: life.game.open1(),
-          queue: st.queue,
+          tension: jobs.tension(),
           balls: jobs.ballsLeft(),
+          balls0: life.game.balls0(),
           shade: jobs.umbrella(),
         }),
       };
     },
-    tune: (k, v) => life.game.tune(k, v),
+    tune: (k, v) => {
+      game = true;
+      life.game.tune(k, v);
+    },
     onChore: (cb) => {
       chore = (k, n) => cb(k, n);
     },

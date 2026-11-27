@@ -1,98 +1,139 @@
-// S1 顶岗 + S2 熟练：代客（clubpark）、前台（clubdesk）、匹克球（clubpickle）、餐车（clubfood）。子代理 JOBS-B 负责。
-// 说明：docs/lab/2026-11-26-stier/jobs-service.md。
+// S1 顶岗 + S2 熟练：前台（clubdesk）、餐车（clubfood）、匹克球（clubpickle）；代客（clubpark）关着。子代理 JOBS-B 负责。
+// 说明、取舍、对照表：docs/lab/2026-11-26-stier/jobs-service.md。照红土那一班的模板（jobs-grounds.md「一班的模板」）。
 //
-// 怎么玩（玩家视角）：
-//   - 高峰（岗位表的 rush）一到，那个场景自己"忙起来"：前台队伍排出大门、代客的车堵在车道、拍架插满、塔可车排长队。
-//     上方冒一行"前台排队了"，岗位门口挂一个倒计时环（高峰还剩多少）；环挂在"进柜台 / 上车帮忙"那个点上，点环 = 走过去按。
-//   - 走到岗位上（柜台里、代客台边、匹克球场里、塔可车窗口）或者在那儿干完第一件活 = 开始"一班"（不弹菜单）。一班 = 整个高峰。
-//     左上日钟下面一条：这一班过了多少 + 每一项现在几颗星。每干完一件活头上冒 +1。岗位上人不抢动作键（cast.mute）。
-//   - 高峰结束收班：拇指区一张结果卡（星、每一项的星、计件、熟练到哪、进账）。钱 = S1 按星给的（★ 0.3、★★ 0.7、★★★ 1.0）
-//     + 计件（posts-service 的 PIECE × 星级加成）。一班里干不到 3 件 = 作废（S1），没有卡也没有钱。
-//   - 高峰没人管（你没顶、也没员工）：结算卡上一行"没人管 · N 人等烦了"，声望掉一点。
-//   - 活干熟了（5 / 20 / 60 件）：徽章落下来（kit.stamp），场景里的东西跟着变（RegionJobs.tune）。
-//   - 主活第 3 档、钱够：结果卡上多一个"教一个人"。之后你没顶的高峰员工替你顶（S2 staffShift + 员工计件，比你少），
-//     你也照样能自己顶（员工让开）。
-// 状态都在 clubsite/game（S1、S2、posts-service 的命令）里；这里只读状态、调命令、画界面。不用 Math.random。
+// 演出只做这几件事（数都在 clubsite/game 里算）：
+//   - 高峰开始：叫场景来一波活（tune <post>.mess N）：前台 = N 个人从柜台一直排出大门，餐车 = 座位上 N 张饮料单（一次挂三张），
+//     匹克球 = 1 号场的网松了 + 一地球。等着的人头上一个沙漏（kit.mark）；等过 WAIT_OK 分钟跺脚（<post>.impatient）、沙漏变红。
+//   - 总监在高峰里站上岗位（probe()._work：前台 = 柜台转角里，餐车 = 端起第一杯，匹克球 = 拿起摇把 / 捡球器）→ startShift。
+//     左上一条只有岗位图标 + 时间（不报星）。每 SAMPLE_MIN 游戏分钟按 probe() 采样；这一波清空（_left = 0）或者每项到线 →
+//     提前收班（剩下的时段按干完的样子补样）；到点 S1 先发 s1/shift-due，这时交最后一份。
+//     一班里总监在岗位范围内：场景里的人不抢动作键（cast.mute）；人物卡开着：这一班的钟停走。
+//   - 收班 → 结果卡：一位客人的一句话当标题，星放小；能教人了多一个"教一个人"。
+//   - 活的计数（core/chore）→ 头上冒 +1；熟练到档（s2/unlock）→ kit.stamp + 整张参数表重发（serviceTunes）。
+//   - 员工（s2.staffed）：高峰里他在岗位上干（<post>.staff 2，干得粗），高峰过 STAFF_AFTER 分钟记他那一班（staffShift 0.35）。
+//     总监在那之前站上岗位 = 接手：员工让开（staff 1），这一班按总监干的算。
+//   - 高峰过了一班也没人顶 → 剩下的人走掉（crowd 3）+ 日志一行（missedRush）。
+//   - 前台第 2 档"叫得出名字"：见过的会员再到柜台时，签到前给两张相近的脸，点对那个他很高兴（cast.nudge，不飘数）。
+// 不用 Math.random（随机只用 game.rng）。
 import * as THREE from 'three';
+import type { Game } from '../../clubsite/game';
 import {
-  active,
-  canStart,
-  canTrain,
-  endShift,
-  inRush,
-  mainChore,
-  POST_DEFS,
-  POST_SCENE,
-  type PostId,
-  sample,
-  staffShift,
-  startShift,
-  TIERS,
-  train,
-} from '../../clubsite/game';
-import { missedRush, payPieces, pieceCoins, SERVICE_POSTS, SERVICE_TUNES } from '../../clubsite/game/posts-service';
-import type { S2State } from '../../clubsite/game/s2-mastery';
-import type { ChoreKind } from '../../clubsite/game/types';
-import { iconRows, type KitRow, registerActionIcon, registerIcons } from '../../clubsite/hud';
-import type { GameHost } from './host';
+  fillOnFinish,
+  GUEST_SAY,
+  guestLine,
+  holdShiftClock,
+  isServicePost,
+  isWaveDone,
+  missedRush,
+  OPEN_SERVICE_POSTS,
+  POSTS_SERVICE,
+  rushIdx,
+  SAMPLE_MIN,
+  SERVICE_POSTS,
+  type ServicePost,
+  STAFF_AFTER,
+  STAFF_SCORE,
+  serviceTunes,
+  WAVE,
+} from '../../clubsite/game/posts-service';
+import { active, canStart, endShift, type ShiftResult, sample, startShift } from '../../clubsite/game/s1-shift';
+import { canTrain, staffShift, TRAIN_FEE, train } from '../../clubsite/game/s2-mastery';
+import type { ChoreKind, PostId } from '../../clubsite/game/types';
+import { iconRows, registerActionIcon, registerIcons } from '../../clubsite/hud';
+import type { Sprite } from '../../clubsite/hud/sprite';
+import { portraitCanvas } from '../cast/portrait';
+import type { GameHost, RegionView } from './host';
 
-/** 玩家看得见的字（以后进 i18n） */
+/** 演出里的字（以后进 i18n） */
 const TXT = {
-  name: { desk: '前台', valet: '代客', pickle: '匹克球', food: '餐车' } as Record<string, string>,
-  rush: { desk: '前台排队了', valet: '门口堵车了', pickle: '拍架插满了', food: '午饭排长队' } as Record<string, string>,
-  rushEve: { desk: '晚场签到排队', valet: '傍晚取车高峰', pickle: '晚场拍架满了', food: '晚饭排长队' } as Record<
-    string,
-    string
-  >,
-  onShift: '上岗',
+  start: '上岗',
+  takeOver: '接手',
   train: '教一个人',
   ok: '好',
-  trained: '员工上岗',
-  pieces: (n: number) => `${n} 件`,
-  gaveUp: '放弃',
+  staffOn: '员工上岗',
 };
 
-/** 岗位：环挂在哪（世界 x, y, z：进岗位的那个点）、岗位中心和"岗位范围"半径（一班里在这个范围里人不抢动作键）、岗位图标 */
-const POST_AT: Record<string, { ring: [number, number, number]; at: [number, number]; r: number; icon: string }> = {
-  desk: { ring: [56.85, 1.0, 9.75], at: [56.0, 8.8], r: 3.6, icon: 'jb-desk' },
-  valet: { ring: [65.6, 1.2, -2.6], at: [65.0, -1.5], r: 6, icon: 'key' },
-  pickle: { ring: [44.9, 1.4, 6.2], at: [45.5, 4.0], r: 8, icon: 'jb-pickle' },
-  food: { ring: [-30.4, 1.4, -38.6], at: [-31.0, -36.0], r: 6, icon: 'tray' },
+/** 等过这么多游戏分钟（从高峰开始算）：跺脚、沙漏变红 */
+const WAIT_OK = 30;
+
+/** 场景在 RegionJobs 上多给的几样（鸭子类型：没有就不用） */
+interface JobsExt {
+  /** 等着的人里该挂沙漏的那个（前台 = 队尾）；没有 = null */
+  markAt?(): THREE.Object3D | THREE.Vector3 | null;
+  /** 结果卡上说话的那位客人 */
+  guest?(): THREE.Object3D | null;
+  /** 餐车：挂着的单（谁、热还是冷） */
+  orders?(): readonly { obj: THREE.Object3D; kind: 'hot' | 'cold' }[];
+  /** 前台：叫得出名字 */
+  recognize?(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
+}
+
+interface PostView {
+  region: string;
+  icon: string;
+  /** 总监在这个范围里（世界坐标，米）才算"在这个岗位上" */
+  inside(x: number, z: number): boolean;
+  /** 没有 markAt 时沙漏挂在哪（世界） */
+  waitAt: [number, number, number];
+}
+
+const VIEWS: Record<ServicePost, PostView> = {
+  desk: {
+    region: 'clubdesk',
+    icon: 'jb-desk',
+    // 柜台里、毛巾车、水站、毛巾架一带
+    inside: (x, z) => x > 52 && x < 58.6 && z > 6 && z < 12,
+    waitAt: [59.0, 0.3, 0.6],
+  },
+  food: {
+    region: 'clubfood',
+    icon: 'cup',
+    inside: (x, z) => x > -41 && x < -20 && z > -44 && z < -8,
+    waitAt: [-31, 0.3, -30],
+  },
+  pickle: {
+    region: 'clubpickle',
+    icon: 'jb-pickle',
+    inside: (x, z) => x > 35.5 && x < 52.5 && z > -3.5 && z < 15.5,
+    waitAt: [37.2, 0.3, 6.0],
+  },
+  valet: {
+    region: 'clubpark',
+    icon: 'key',
+    inside: (x, z) => x > 60 && x < 72 && z > -6 && z < 4,
+    waitAt: [65, 0.3, -1.5],
+  },
 };
 
+const POST_OF_REGION: Record<string, ServicePost> = Object.fromEntries(
+  SERVICE_POSTS.map((p) => [VIEWS[p].region, p]),
+) as Record<string, ServicePost>;
+
+/** 活 → 冒 +1 时的小图标 */
 const CHORE_ICON: Partial<Record<ChoreKind, string>> = {
   'desk.checkin': 'jb-desk',
   'desk.towel': 'towel',
   'water.refill': 'drop',
-  'valet.key': 'key',
-  'valet.bag': 'cart',
   'pickle.net': 'crank',
   'pickle.balls': 'ball',
   'pickle.umbrella': 'umbrella',
-  'food.serve': 'tray',
+  'food.serve': 'cup',
   'food.tray': 'tray',
   'food.trash': 'box',
   'food.stock': 'box',
 };
 
-/** 动作键的名字 → 图标（第 2 轮评判："签到的图标和说话一模一样"） */
+/** 动作键的名字 → 图标（第 1 轮评判："签到的图标和说话一模一样"） */
 const ACTION_ICONS: [string, string][] = [
   ['签到', 'jb-desk'],
   ['递毛巾', 'towel'],
+  ['放毛巾', 'towel'],
+  ['拿毛巾', 'towel'],
   ['等下一位', 'clock'],
   ['换水桶', 'drop'],
-  ['进柜台', 'jb-desk'],
-  ['出柜台', 'jb-desk'],
-  ['上车帮忙', 'tray'],
-  ['下塔可车', 'tray'],
-  ['出餐', 'tray'],
-  ['取热咖啡', 'cup'],
-  ['取冰水', 'cup'],
+  ['取热咖啡', 'jb-hot'],
+  ['取冰水', 'jb-cold'],
   ['递过去', 'cup'],
-  ['接钥匙', 'key'],
-  ['挂钥匙', 'key'],
-  ['摘钥匙', 'key'],
-  ['递钥匙', 'key'],
   ['摇网', 'crank'],
   ['拿摇把', 'crank'],
   ['放回摇把', 'crank'],
@@ -100,296 +141,503 @@ const ACTION_ICONS: [string, string][] = [
   ['撑伞', 'umbrella'],
 ];
 
-/** 采样间隔（真实秒） */
-const SAMPLE_EVERY = 2;
-/** 总监离岗位多远（米）算"人不在"：采样按 0.2 记（准则 5：没人管就往下掉） */
-const AWAY_M = 26;
+/**
+ * 第一次摸对 / 第一次吃亏：日志一句"因为……"（只记一次）。key 以 tip. 开头。
+ * 场景里的人当场已经有反应（皱眉、"……"），这里只把规律记下来。
+ */
+const TIPS: Record<string, string> = {
+  'desk.dry': '因为水桶空了没人换，签完到的会员喝不上水，皱着眉进场',
+  'desk.towel': '因为台面上没毛巾，签了到的会员等不到，湿着手就走了',
+  'desk.quit': '因为柜台前的人等太久没人签，自己在本子上签了名走了',
+  'desk.names': '因为认错了人，老会员脸一沉 —— 来过的人记得你有没有记住他',
+  'desk.namesOk': '因为叫对了名字，老会员一下子笑开了',
+  'food.wrong': '因为送错了冷热，客人看了一眼杯子，摇摇头没要',
+  'food.cold': '因为端在手上走了太久，热的凉了、冰的化了',
+  'pickle.order': '因为先把网摇紧，排队的人马上就能上场，散球可以边打边收',
+};
+
+interface Mem {
+  rush: number;
+  /** 这个高峰（day*10+i）来过一波 / 收过班 / 员工记过账 / 记过"没人来" */
+  messed: number;
+  done: number;
+  staffPaid: number;
+  missed: number;
+  crowd: number;
+  staff: number;
+  impatient: number;
+}
+
+interface Shift {
+  post: ServicePost;
+  lastSample: number;
+  probeT: number;
+  dims: Record<string, number>;
+  rush: number;
+  rushStart: number;
+  /** 这一班开始时的 quit / dry 之类（第一次吃亏的提示用） */
+  seen: Record<string, number>;
+}
 
 export function presentJobsService(host: GameHost): void {
-  const { game: g, kit, hud } = host;
   registerServiceIcons();
   for (const [l, i] of ACTION_ICONS) registerActionIcon(l, i);
-  const mine = new Set<PostId>(SERVICE_POSTS);
-  const sceneOf = (p: PostId) => POST_SCENE[p];
-  const postOfScene = new Map(SERVICE_POSTS.map((p) => [sceneOf(p), p] as const));
-  const s2 = () => g.st<S2State>('s2');
-  const staffed = (p: PostId) => !!s2().staff[p];
-  const has = (id: string) => s2().got.includes(id);
+  const g = host.game;
+  const { kit } = host;
+  const has = (id: string) => g.query<(id: string) => boolean>('s2.has', () => false)(id);
+  const staffed = (p: ServicePost) => g.query<(p: PostId) => boolean>('s2.staffed', () => false)(p);
+  const tierOf = (p: ServicePost) => g.query<(p: PostId) => number>('s2.postTier', () => 0)(p);
+  const isOpen = (p: ServicePost) => OPEN_SERVICE_POSTS.includes(p);
+  const rng = g.rng('jobs-service');
 
-  // ── 场景参数：区域接上时补一遍、拿到奖励时调一次、高峰 / 员工 / 一班变了调一次 ──
-  const sent = new Map<string, number>();
-  const tuneScene = (p: PostId, key: string, v: number, force = false) => {
-    const rv = host.region(sceneOf(p));
-    const k = `${p}|${key}`;
-    if (!force && sent.get(k) === v) return;
-    if (!rv?.jobs?.tune) return;
-    rv.jobs.tune(key, v);
-    sent.set(k, v);
+  const mem = Object.fromEntries(
+    SERVICE_POSTS.map((p) => [
+      p,
+      { rush: -1, messed: -1, done: -1, staffPaid: -1, missed: -1, crowd: -1, staff: -1, impatient: -1 } as Mem,
+    ]),
+  ) as Record<ServicePost, Mem>;
+  const rushKey = (i: number) => g.s.clock.day * 10 + i;
+  let shift: Shift | null = null;
+
+  const view = (p: ServicePost): RegionView | null => host.region(VIEWS[p].region);
+  const jobsOf = (p: ServicePost) => (view(p)?.jobs ?? null) as (RegionView['jobs'] & JobsExt) | null;
+  const tune = (p: ServicePost, key: string, v: number) => view(p)?.jobs?.tune?.(key, v);
+  const applyTunes = (p: ServicePost) => {
+    for (const [k, v] of serviceTunes(p, has)) tune(p, k, v);
   };
-  const rewardTunes = (p: PostId, force: boolean) => {
-    const def = POST_DEFS[p];
-    if (!def) return;
-    for (const trio of Object.values(def.rewards)) {
-      if (!trio) continue;
-      for (const rw of trio) if (has(rw.id)) for (const [k, v] of SERVICE_TUNES[rw.id] ?? []) tuneScene(p, k, v, force);
+  const setOnce = (p: ServicePost, field: 'crowd' | 'staff' | 'impatient', v: number) => {
+    if (mem[p][field] === v) return;
+    mem[p][field] = v;
+    tune(p, `${p}.${field}`, v);
+  };
+  /** 头顶标记走注意力预算（INTEG 的 host.attention，出来以后自动用它）；现在先直接画 */
+  type Mark = (key: string, at: THREE.Object3D | THREE.Vector3 | null, icon?: string, tone?: 'loss' | 'plain') => void;
+  const attention = (host as unknown as { attention?: { mark: Mark } }).attention;
+  const mark: Mark = (key, at, icon, tone) => (attention?.mark ?? kit.mark)(key, at, icon, tone);
+  const waitVec = new Map<ServicePost, THREE.Vector3>();
+
+  const tipped = new Set<string>();
+  const tip = (id: string) => {
+    const key = `tip.${id}`;
+    if (tipped.has(key) || g.s.log.some((l) => l.key === key)) return;
+    tipped.add(key);
+    const text = TIPS[id];
+    if (text) g.log({ f: 's1', key, text });
+  };
+
+  /** 一个高峰过去了：没人顶 → 剩下的人走掉 + 日志 */
+  const endRush = (p: ServicePost, key: number) => {
+    const m = mem[p];
+    if (m.done === key || active(g)?.post === p || m.missed === key) return;
+    if (staffed(p)) {
+      if (m.staffPaid !== key) {
+        m.staffPaid = key;
+        m.done = key;
+        staffShift(g, p, STAFF_SCORE);
+      }
+      return;
+    }
+    m.missed = key;
+    missedRush(g, p);
+    setOnce(p, 'crowd', 3);
+  };
+
+  /** 按钟和游戏状态把一个岗位的场景摆对（每 0.25 秒） */
+  const sync = (p: ServicePost) => {
+    const def = POSTS_SERVICE[p];
+    if (!def || !isOpen(p)) return;
+    const m = mem[p];
+    const minute = g.s.clock.minute;
+    const ri = rushIdx(def, minute);
+    const mine = active(g)?.post === p;
+    tune(p, `${p}.rush`, ri >= 0 ? 1 : 0);
+    if (m.rush !== ri) {
+      if (m.rush >= 0) endRush(p, rushKey(m.rush));
+      m.rush = ri;
+    }
+    const key = ri >= 0 ? rushKey(ri) : -1;
+    const v = view(p);
+    // 高峰开始（或者场景在高峰里才接上）：来一波
+    if (ri >= 0 && m.messed !== key && m.done !== key && v?.jobs) {
+      m.messed = key;
+      tune(p, `${p}.mess`, WAVE[p]);
+      m.crowd = -1;
+    }
+    // 员工：总监接手时让开；高峰里还没记账就在干
+    const st = staffed(p);
+    const working = ri >= 0 && m.staffPaid !== key && m.done !== key;
+    setOnce(p, 'staff', !st ? 0 : mine || !working ? 1 : 2);
+    if (st && !mine && working && minute - def.rush[ri][0] >= STAFF_AFTER) {
+      m.staffPaid = key;
+      m.done = key;
+      staffShift(g, p, STAFF_SCORE);
+    }
+    // 等着的人
+    const today = g.st<{ today: Record<string, number> }>('s1').today[p] ?? 0;
+    const waiting = mine || (ri >= 0 && m.done !== key && today < def.cap);
+    const pr = v?.visible ? v.jobs?.probe?.() : undefined;
+    const left = pr && Number.isFinite(pr._left) ? pr._left : 1;
+    let crowd = m.crowd === 3 ? 3 : 0;
+    if (waiting && left > 0) crowd = 1;
+    else if (ri >= 0 && m.done === key) crowd = 2;
+    setOnce(p, 'crowd', crowd);
+    const since = mine && shift ? shift.rushStart : ri >= 0 ? def.rush[ri][0] : minute;
+    const late = crowd === 1 && minute - since > WAIT_OK;
+    setOnce(p, 'impatient', late ? 1 : 0);
+    // 沙漏：餐车的单自己挂冷热的泡（见 tickOrders），不另挂
+    if (crowd === 1 && p !== 'food') {
+      let at: THREE.Object3D | THREE.Vector3 | null = jobsOf(p)?.markAt?.() ?? null;
+      if (!at) {
+        let a = waitVec.get(p);
+        if (!a) {
+          a = new THREE.Vector3(...VIEWS[p].waitAt);
+          waitVec.set(p, a);
+        }
+        at = a;
+      }
+      mark(`js:${p}`, at, 'jb-hourglass', late ? 'loss' : 'plain');
+    } else mark(`js:${p}`, null);
+  };
+
+  /** 餐车：每张挂着的单一个泡（冒热气的杯子 / 带冰块的杯子），等久了泡变红 */
+  const orderKeys = new Set<string>();
+  const tickOrders = () => {
+    const os = isOpen('food') && view('food')?.visible ? (jobsOf('food')?.orders?.() ?? []) : [];
+    const late = mem.food.impatient === 1;
+    const now = new Set<string>();
+    os.slice(0, 3).forEach((o, i) => {
+      const k = `js:order${i}`;
+      now.add(k);
+      mark(k, o.obj, o.kind === 'hot' ? 'jb-hot' : 'jb-cold', late ? 'loss' : 'plain');
+    });
+    for (const k of orderKeys) if (!now.has(k)) mark(k, null);
+    orderKeys.clear();
+    for (const k of now) orderKeys.add(k);
+  };
+
+  /** 现在每项的数：场景的 probe（"叫得出名字"那一项演出自己数） */
+  const dimsNow = (p: ServicePost): { dims: Record<string, number>; pr: Record<string, number> } => {
+    const def = POSTS_SERVICE[p];
+    const pr = view(p)?.jobs?.probe?.() ?? {};
+    const dims: Record<string, number> = {};
+    for (const d of def?.dims ?? []) {
+      if (d.id === 'names') dims.names = names.tries ? names.right / names.tries : 1;
+      else dims[d.id] = Math.max(0, Math.min(1, pr[d.id] ?? 0));
+    }
+    return { dims, pr };
+  };
+
+  const tryStart = () => {
+    if (active(g)) return;
+    const me = host.director.position;
+    for (const p of OPEN_SERVICE_POSTS) {
+      const def = POSTS_SERVICE[p];
+      const v = view(p);
+      if (!def || !v?.visible || !v.jobs?.probe) continue;
+      if (!VIEWS[p].inside(me.x, me.z)) continue;
+      if (!canStart(g, p).ok) continue;
+      const ri = rushIdx(def, g.s.clock.minute);
+      if (mem[p].done === rushKey(ri)) continue;
+      if ((v.jobs.probe()._work ?? 0) < 1) continue;
+      const takeOver = staffed(p);
+      if (!startShift(g, p)) continue;
+      names.tries = 0;
+      names.right = 0;
+      shift = {
+        post: p,
+        lastSample: g.s.clock.minute,
+        probeT: 0,
+        dims: {},
+        rush: rushKey(ri),
+        rushStart: def.rush[ri][0],
+        seen: {},
+      };
+      kit.float(host.director, takeOver ? TXT.takeOver : TXT.start, 'plain', VIEWS[p].icon);
+      if (takeOver) setOnce(p, 'staff', 1);
+      kit.bar({ icon: VIEWS[p].icon, progress: 0 });
+      return;
     }
   };
-  const minute = () => g.s.clock.minute;
-  /** 现在在第几个高峰（-1 = 不在） */
-  const winOf = (p: PostId) => {
-    const def = POST_DEFS[p];
-    if (!def || !inRush(def, minute())) return -1;
-    return def.rush.findIndex(([a, b]) => minute() >= a && minute() < b);
-  };
-  const rushOf = (p: PostId) => winOf(p) >= 0;
-  /** 一个高峰只顶一班（第几天、第几个高峰）：记下顶过的（你或员工） */
-  const winKey = (p: PostId, wi = winOf(p)) => `${g.s.clock.day}:${p}:${wi}`;
-  const doneWin = new Set<string>();
-  const shiftOf = (p: PostId) => (active(g)?.post === p ? 1 : 0);
-  host.onRegion((id) => {
-    const p = postOfScene.get(id);
-    if (!p) return;
-    for (const k of [...sent.keys()]) if (k.startsWith(`${p}|`)) sent.delete(k);
-    rewardTunes(p, true);
-    tuneScene(p, `${p}.staff`, staffed(p) ? 1 : 0, true);
-    tuneScene(p, `${p}.rush`, rushOf(p) ? 1 : 0, true);
-    tuneScene(p, `${p}.day`, g.s.clock.day, true);
-    tuneScene(p, `${p}.shift`, shiftOf(p), true);
-  });
-  const probeOf = (p: PostId): Record<string, number> | null => {
-    const rv = host.region(sceneOf(p));
-    if (!rv?.visible || !rv.jobs?.probe) return null;
-    return rv.jobs.probe();
-  };
-  const ringVec = (p: PostId) => new THREE.Vector3(...POST_AT[p].ring);
-  const dirDist = (p: PostId) => {
-    const [x, z] = POST_AT[p].at;
-    const d = host.director.position;
-    return Math.hypot(d.x - x, d.z - z);
+
+  /** 干完了：剩下的时段按干完的样子补满，最后一份交给 S1（收班那一刻占六成） */
+  const finish = (p: ServicePost, dims: Record<string, number>, elapsed: number) => {
+    const def = POSTS_SERVICE[p];
+    if (!active(g) || !def || !shift) return;
+    for (let i = fillOnFinish(elapsed, def.len, true); i > 0; i--) sample(g, dims);
+    mem[p].done = shift.rush;
+    endShift(g, dims);
   };
 
-  // ── 岗位上人不抢动作键（第 2 轮评判：签到位上连按 30 下开了 17 次人物卡） ──
-  let muted = false;
-  host.cast?.mute(() => muted);
-
-  // ── 一班：开始 ──
-  const startableNow = (p: PostId) => rushOf(p) && !doneWin.has(winKey(p)) && canStart(g, p).ok;
-  /** 这一班开始时各样活的件数（计件 = 收班时的减开始时的）、这一班到哪个钟点收（高峰结束）、在哪个高峰 */
-  let startCounts: Partial<Record<ChoreKind, number>> = {};
-  let endAt = 0;
-  let runWin = '';
-  const tryStart = (p: PostId) => {
-    if (!startableNow(p)) return false;
-    const def = POST_DEFS[p];
-    const wi = winOf(p);
-    runWin = winKey(p, wi);
-    doneWin.add(runWin);
-    startCounts = {};
-    for (const c of def?.chores ?? []) startCounts[c] = s2().count[c] ?? 0;
-    endAt = def?.rush[wi]?.[1] ?? minute() + (def?.len ?? 90);
-    return startShift(g, p);
-  };
-  g.on('s1/shift-start', (ev) => {
+  g.on('s1/shift-due', (ev) => {
     const p = ev.data?.post as PostId;
-    if (!mine.has(p)) return;
-    kit.float(host.director, TXT.onShift, 'plain', POST_AT[p].icon);
-    kit.ring(`jb:${p}`, null);
-    tuneScene(p, `${p}.shift`, 1, true);
-    sampleT = 0;
-    lastDims = {};
+    if (!shift || shift.post !== p) return;
+    mem[shift.post].done = shift.rush;
+    endShift(g, dimsNow(shift.post).dims);
   });
-  // 作废（干不到 3 件）：这个高峰还能再开
+  // 没干活（S1 作废）：条收起。不写"没干活"：等的人还在等
   g.on('s1/shift-void', (ev) => {
     const p = ev.data?.post as PostId;
-    if (!mine.has(p)) return;
+    if (!isServicePost(p)) return;
     kit.bar(null);
-    kit.ring('jb:order', null);
-    tuneScene(p, `${p}.shift`, 0, true);
-    doneWin.delete(runWin);
+    shift = null;
   });
 
-  // ── 活：浮动 +1；高峰里第一件活 = 上岗 ──
+  const tickShift = (dt: number) => {
+    const run = active(g);
+    if (!shift || !run || run.post !== shift.post) return;
+    const p = shift.post;
+    const def = POSTS_SERVICE[p];
+    if (!def) return;
+    // 人物卡开着：这一班的钟停走
+    if (document.querySelector('.pxs-shade:not([hidden]) .pxs-card')) holdShiftClock(g, (dt * host.day.speed) / 60);
+    shift.probeT -= dt;
+    if (shift.probeT > 0) return;
+    shift.probeT = 0.5;
+    const elapsed = g.s.clock.minute - run.at;
+    const { dims, pr } = dimsNow(p);
+    shift.dims = dims;
+    // 条上只有岗位和时间：做得怎么样看队伍和人的脸色，不报分（review-2 第 0 条）
+    kit.bar({ icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) });
+    // 第一次吃亏（场景里的人当场有反应；日志记规律）
+    if (p === 'desk') {
+      if ((pr._quit ?? 0) > 0) tip('desk.quit');
+      if ((dims.water ?? 1) < 1) tip('desk.dry');
+      if ((pr._wet ?? 0) > 0) tip('desk.towel');
+    }
+    if (p === 'food') {
+      if ((pr._wrong ?? 0) > 0) tip('food.wrong');
+      if ((pr._cold ?? 0) > 0) tip('food.cold');
+    }
+    if (p === 'pickle' && (dims.net ?? 0) >= 0.95 && (dims.balls ?? 0) < 0.5) tip('pickle.order');
+    while (g.s.clock.minute - shift.lastSample >= SAMPLE_MIN) {
+      shift.lastSample += SAMPLE_MIN;
+      sample(g, dims);
+    }
+    if (isWaveDone(p, dims, pr, tierOf(p))) finish(p, dims, elapsed);
+  };
+
+  const showCard = async (game: Game, p: ServicePost, res: ShiftResult) => {
+    const def = POSTS_SERVICE[p];
+    if (!def) return;
+    // 等一下再出卡：收班那一下手指多半还按在动作键上，别一出来就被点掉
+    await new Promise((r) => setTimeout(r, 900));
+    const trainable = canTrain(game, p);
+    // 主角是一位客人的一句话（讲发生了什么）；星放小：总的和每项的都是一格小图标 + 小星
+    const line = guestLine(p, res.stars, res.dims);
+    const who = jobsOf(p)?.guest?.() ?? null;
+    const pick = await kit.card({
+      icon: VIEWS[p].icon,
+      title: line,
+      who: who && host.cast?.idOf(who) ? who : undefined,
+      rows: [
+        { icon: VIEWS[p].icon, stars: res.stars },
+        ...def.dims
+          .filter((d) => d.id in res.dims)
+          .map((d) => ({ icon: d.icon, stars: Math.max(0, Math.min(3, Math.round((res.dims[d.id] ?? 0) * 3))) })),
+      ],
+      coins: res.coins,
+      buttons: trainable
+        ? [
+            { id: 'train', label: TXT.train, icon: 'roster', gives: [{ icon: 'coin', value: -TRAIN_FEE }] },
+            { id: 'ok', label: TXT.ok, primary: true },
+          ]
+        : undefined,
+    });
+    if (pick === 'train' && train(game, p)) {
+      kit.stamp('roster', TXT.staffOn);
+      sync(p);
+    }
+  };
+
+  g.on('s1/shift-end', (ev) => {
+    const res = ev.data as unknown as ShiftResult;
+    if (!isServicePost(res.post)) return;
+    const p = res.post;
+    kit.bar(null);
+    if (shift?.post === p) mem[p].done = shift.rush;
+    shift = null;
+    sync(p);
+    void showCard(g, p, res);
+  });
+
+  // 熟练：每个单位冒 +1；到档盖章（kit 自己排队）、换参数
   g.on('core/chore', (ev) => {
     const kind = ev.data?.kind as ChoreKind;
     const icon = CHORE_ICON[kind];
     if (!icon) return;
-    const def = SERVICE_POSTS.map((p) => POST_DEFS[p]).find(
-      (d) => d?.chores.includes(kind) && (kind !== 'water.refill' || dirDist(d.post) < AWAY_M),
-    );
-    if (!def) return;
-    const n = (ev.data?.n as number) ?? 1;
-    kit.float(host.director, `+${n}`, 'gain', icon);
-    if (!active(g)) tryStart(def.post);
+    // 换水桶两个岗位都有：只在服务岗位附近冒
+    const me = host.director.position;
+    if (kind === 'water.refill' && !SERVICE_POSTS.some((p) => VIEWS[p].inside(me.x, me.z))) return;
+    kit.float(host.director, '+1', 'gain', icon);
   });
-
-  // ── 熟练：解锁的徽章、场景跟着变 ──
   g.on('s2/unlock', (ev) => {
     const kind = ev.data?.chore as ChoreKind;
-    const rw = ev.data?.reward as { id: string; name: string; icon: string } | null;
-    const def = SERVICE_POSTS.map((p) => POST_DEFS[p]).find((d) => d?.chores.includes(kind));
-    if (!def || !rw) return;
-    kit.stamp(rw.icon, rw.name);
-    for (const [k, v] of SERVICE_TUNES[rw.id] ?? []) tuneScene(def.post, k, v, true);
+    const rw = ev.data?.reward as { icon: string; name: string } | null;
+    const p = SERVICE_POSTS.find((q) => POSTS_SERVICE[q]?.chores.includes(kind));
+    if (!p) return;
+    if (rw) kit.stamp(rw.icon, rw.name);
+    applyTunes(p);
   });
   g.on('s2/trained', (ev) => {
     const p = ev.data?.post as PostId;
-    if (!mine.has(p)) return;
-    kit.stamp('roster', TXT.trained);
-    tuneScene(p, `${p}.staff`, 1, true);
+    if (isServicePost(p)) sync(p);
   });
 
-  // ── 一班：到点（引擎的 len）前自己收，交上收班那一刻的样子；收班 → 计件 → 结果卡 ──
-  const sampleNow = (p: PostId) => {
-    const def = POST_DEFS[p];
-    if (!def) return {};
-    const pr = probeOf(p);
-    const away = !pr || dirDist(p) > AWAY_M;
-    const dims: Record<string, number> = {};
-    for (const d of def.dims) {
-      const v = away ? 0.2 : pr?.[d.id];
-      if (v !== undefined && Number.isFinite(v)) dims[d.id] = v;
+  // ── 叫得出名字（前台第 2 档）：见过的会员再来，签到前认一认 ──
+  const names = { tries: 0, right: 0 };
+  /** 总监亲手签过到的会员（演员表 id）：只有见过的才认得（存在本机，换天不忘） */
+  const SEEN_KEY = 'td.jobsB.seen';
+  const seen = new Set<string>(
+    (() => {
+      try {
+        return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[];
+      } catch {
+        return [];
+      }
+    })(),
+  );
+  if (host.params.get('gamereset') === '1') seen.clear();
+  const saveSeen = () => {
+    try {
+      localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-200)));
+    } catch {
+      /* 存不了就算了 */
     }
-    return dims;
   };
-  g.on('s1/shift-due', (ev) => {
-    const p = ev.data?.post as PostId;
-    if (mine.has(p)) endShift(g, sampleNow(p));
-  });
-  g.on('s1/shift-end', (ev) => {
-    const p = ev.data?.post as PostId;
-    if (!mine.has(p)) return;
-    kit.bar(null);
-    kit.ring('jb:order', null);
-    tuneScene(p, `${p}.shift`, 0, true);
-    const def = POST_DEFS[p];
-    if (!def) return;
-    const stars = ev.data?.stars as number;
-    // 计件：这一班里亲手干完的
-    const pieces: Partial<Record<ChoreKind, number>> = {};
-    for (const c of def.chores) pieces[c] = (s2().count[c] ?? 0) - (startCounts[c] ?? s2().count[c] ?? 0);
-    const pc = pieceCoins(pieces, stars);
-    payPieces(g, p, pieces, stars);
-    const dims = (ev.data?.dims ?? {}) as Record<string, number>;
-    const rows: KitRow[] = def.dims
-      .filter((d) => d.id in dims)
-      .map((d) => ({ icon: d.icon, stars: Math.max(0, Math.min(3, Math.round(dims[d.id] * 3))) }));
-    const mc = mainChore(p);
-    rows.push({ icon: CHORE_ICON[mc ?? 'desk.checkin'] ?? 'coin', text: TXT.pieces(pc.n), value: pc.coins });
-    const gaveUp = probeOf(p)?.gaveUp ?? 0;
-    if (gaveUp > 0) rows.push({ icon: 'cup', text: `${TXT.gaveUp} ${gaveUp}` });
-    // 熟练到哪：主活的件数 / 下一档
-    if (mc) {
-      const n = s2().count[mc] ?? 0;
-      const next = TIERS.find((t) => n < t);
-      rows.push({ icon: CHORE_ICON[mc] ?? 'racket', text: next ? `${n}/${next}` : `${n}` });
+  const recognize = (obj: THREE.Object3D): Promise<boolean> | null => {
+    const cast = host.cast;
+    const id = cast?.idOf(obj) ?? null;
+    if (!cast || !id) return null;
+    if (!seen.has(id)) {
+      seen.add(id);
+      saveSeen();
+      return null;
     }
-    const can = canTrain(g, p);
-    void kit
+    const me = cast.person(id);
+    if (!me) return null;
+    // 诱饵：附近的人里长得最像的那个（同肤色、同发色、同发型、同衣服色各算一分）
+    let best: { id: string; s: number } | null = null;
+    for (const b of cast.bound()) {
+      if (b.id === id || b.kind === 'director') continue;
+      const q = cast.person(b.id);
+      if (!q) continue;
+      const a = me.look;
+      const c = q.look;
+      const s =
+        (a.skin === c.skin ? 2 : 0) +
+        (a.hair === c.hair ? 1 : 0) +
+        (a.hairStyle === c.hairStyle ? 1 : 0) +
+        (a.shirt === c.shirt ? 1 : 0) +
+        (a.hat === c.hat ? 0.5 : 0) +
+        rng() * 0.3;
+      if (!best || s > best.s) best = { id: b.id, s };
+    }
+    if (!best) return null;
+    const decoy = cast.person(best.id);
+    if (!decoy) return null;
+    const opts = [
+      { id, p: me },
+      { id: best.id, p: decoy },
+    ];
+    if (rng() < 0.5) opts.reverse();
+    for (const o of opts) faceIcon(o.id, o.p.look, o.p.age);
+    return kit
       .card({
-        icon: POST_AT[p].icon,
-        title: TXT.name[p],
-        stars,
-        rows,
-        coins: (ev.data?.coins as number) + pc.coins,
-        buttons: can
-          ? [
-              { id: 'train', label: TXT.train, icon: 'roster', primary: true, gives: [{ icon: 'coin', value: -300 }] },
-              { id: 'ok', label: TXT.ok },
-            ]
-          : undefined,
-        sec: can ? undefined : 7,
+        icon: 'jb-desk',
+        buttons: opts.map((o) => ({ id: o.id, label: o.p.nameZh || o.p.name, icon: `jb-face-${o.id}` })),
       })
-      .then((id) => {
-        if (id === 'train') train(g, p);
+      .then((pick) => {
+        const ok = pick === id;
+        names.tries++;
+        if (ok) names.right++;
+        cast.nudge(id, ok ? 0.4 : -0.3, ok ? '总监叫出了我的名字' : '总监把我认成了别人');
+        tip(ok ? 'desk.namesOk' : 'desk.names');
+        return ok;
       });
-  });
-
-  // ── 每步：高峰的提示环、走到岗位上 = 上岗、高峰结束收班、员工顶的班、没人管 ──
-  const wasRush = new Map<PostId, number>();
-  let sampleT = 0;
-  let lastDims: Record<string, number> = {};
-  let tickT = 0;
-  const rushEnded = (p: PostId, wi: number) => {
-    const key = winKey(p, wi);
-    if (doneWin.has(key)) return;
-    doneWin.add(key);
-    if (staffed(p)) {
-      // 员工顶了这个高峰（S2：pay × (0.4 + 0.6 × 0.55)，比你 ★★★ 少，扣了工资还是正的）
-      staffShift(g, p, 0.55);
-    } else missedRush(g, p, probeOf(p)?.left ?? 4);
   };
-  host.onStep((dt) => {
-    tickT -= dt;
-    sampleT -= dt;
-    if (tickT > 0) return;
-    tickT = 0.25;
-    let run = active(g);
-    // 一班 = 整个高峰：高峰结束就收班（来晚了也一样）
-    if (run && mine.has(run.post) && endAt > 0 && minute() >= endAt) {
-      endShift(g, sampleNow(run.post));
-      run = active(g);
-    }
-    let mute = false;
-    for (const p of SERVICE_POSTS) {
-      const wi = winOf(p);
-      const rush = wi >= 0;
-      tuneScene(p, `${p}.rush`, rush ? 1 : 0);
-      tuneScene(p, `${p}.staff`, staffed(p) ? 1 : 0);
-      tuneScene(p, `${p}.day`, g.s.clock.day);
-      const startable = startableNow(p);
-      // 高峰开始：上方一行
-      const was = wasRush.get(p) ?? -1;
-      if (rush && was < 0 && startable)
-        hud.pop(minute() < 14 * 60 ? TXT.rush[p] : TXT.rushEve[p], POST_AT[p].icon as never, 2.4);
-      // 高峰结束：没顶的 → 员工顶 / 没人管
-      if (!rush && was >= 0 && run?.post !== p) rushEnded(p, was);
-      wasRush.set(p, wi);
-      // 岗位门口的倒计时环：高峰还剩多少
-      if (startable && run?.post !== p) {
-        const w = POST_DEFS[p]?.rush[wi];
-        const left = w ? (w[1] - minute()) / (w[1] - w[0]) : 0;
-        kit.ring(`jb:${p}`, ringVec(p), left, 'clock', left < 0.3 ? 'gold' : 'cream');
-      } else kit.ring(`jb:${p}`, null);
-      const pr = probeOf(p);
-      // 安静区：站在岗位上（柜台里、塔可车里……，高峰过了也一样：收班那一下别把动作键让给"和 X 说话"），
-      // 或者一班里在岗位范围里（去毛巾车、换水桶、去窗口取咖啡也算）
-      if ((pr && (pr.here ?? 0) >= 1) || (run?.post === p && dirDist(p) < POST_AT[p].r)) mute = true;
-      // 走到岗位上 = 上岗
-      if (startable && !run && pr && (pr.here ?? 0) >= 1) tryStart(p);
-    }
-    muted = mute;
-    // 一班里：采样 + 条
-    const cur = active(g);
-    if (!cur || !mine.has(cur.post)) return;
-    const p = cur.post;
-    const def = POST_DEFS[p];
-    if (!def) return;
-    if (sampleT <= 0) {
-      sampleT = SAMPLE_EVERY;
-      const dims = sampleNow(p);
-      sample(g, dims);
-      lastDims = { ...lastDims, ...dims };
-    }
-    // 餐车的跑腿：客人头上一个倒计时环（快到点变金色）
-    if (p === 'food') {
-      const pr = probeOf('food');
-      if (pr?.order)
-        kit.ring(
-          'jb:order',
-          new THREE.Vector3(pr.orderX, 2.3, pr.orderZ),
-          pr.orderLeft,
-          'cup',
-          pr.orderLeft < 0.35 ? 'gold' : 'cream',
-        );
-      else kit.ring('jb:order', null);
-    }
-    const tier = g.query<(q: PostId) => number>('s2.postTier', () => 0)(p);
-    kit.bar({
-      icon: POST_AT[p].icon,
-      progress: Math.max(0, Math.min(1, (minute() - cur.at) / Math.max(1, endAt - cur.at))),
-      dims: def.dims.filter((d) => (d.fromTier ?? 0) <= tier).map((d) => ({ icon: d.icon, v: lastDims[d.id] ?? 0.6 })),
+
+  // 一班里总监在岗位上：场景里的人不抢动作键、点屏幕不选人
+  host.cast?.mute(() => {
+    const me = host.director.position;
+    if (shift) return VIEWS[shift.post].inside(me.x, me.z);
+    // 高峰里站在岗位上（还没开班：签到前那一下别让给"和 X 说话"）
+    return OPEN_SERVICE_POSTS.some((p) => {
+      const def = POSTS_SERVICE[p];
+      return !!def && rushIdx(def, g.s.clock.minute) >= 0 && VIEWS[p].inside(me.x, me.z);
     });
   });
+
+  // 场景接上（第一次走近）：补上奖励的参数、员工、这个高峰的样子
+  host.onRegion((id) => {
+    const p = POST_OF_REGION[id];
+    if (!p || !isOpen(p)) return;
+    applyTunes(p);
+    if (p === 'desk') jobsOf(p)?.recognize?.(recognize);
+    mem[p].crowd = -1;
+    mem[p].staff = -1;
+    mem[p].impatient = -1;
+    sync(p);
+  });
+
+  let syncT = 0;
+  host.onStep((dt) => {
+    syncT -= dt;
+    if (syncT <= 0) {
+      syncT = 0.25;
+      for (const p of OPEN_SERVICE_POSTS) sync(p);
+      tickOrders();
+      tryStart();
+    }
+    tickShift(dt);
+  });
+
+  // 调试钩子（试玩脚本用）
+  (window as unknown as Record<string, unknown>).__jobsService = {
+    shift: () => shift && { post: shift.post, dims: shift.dims },
+    mem: () => mem,
+    names: () => ({ ...names, seen: seen.size }),
+    say: GUEST_SAY,
+  };
+}
+
+/** 把一个人的肖像（32×32）裁成脸（14×14）登记成图标（卡上按钮用；同一个人只登记一次） */
+const faced = new Set<string>();
+function faceIcon(id: string, look: Parameters<typeof portraitCanvas>[1], age: number) {
+  if (faced.has(id)) return;
+  faced.add(id);
+  const c = portraitCanvas(id, look, age, true);
+  const cx = c.getContext('2d');
+  if (!cx) return;
+  const data = cx.getImageData(0, 0, c.width, c.height).data;
+  const CH = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const keys: Record<string, number> = {};
+  const byColor = new Map<number, string>();
+  const rows: string[] = [];
+  // 头大约在 x 9..23、y 3..17（portrait.ts 的胸像）
+  const X0 = 9;
+  const Y0 = 3;
+  const N = 14;
+  for (let y = Y0; y < Y0 + N; y++) {
+    let r = '';
+    for (let x = X0; x < X0 + N; x++) {
+      const i = (y * c.width + x) * 4;
+      if (data[i + 3] < 128) {
+        r += '.';
+        continue;
+      }
+      const col = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+      let ch = byColor.get(col);
+      if (!ch) {
+        ch = CH[byColor.size % CH.length];
+        byColor.set(col, ch);
+        keys[ch] = col;
+      }
+      r += ch;
+    }
+    rows.push(r);
+  }
+  const sp: Sprite = { rows, keys };
+  registerIcons({ [`jb-face-${id}`]: sp }, { [`jb-face-${id}`]: sp });
 }
 
 /** 这几个岗位用到、ICONS 里还没有的图标（UI 代理以后在 icons.ts 里画了同名的，就用那边的） */
@@ -418,6 +666,45 @@ function registerServiceIcons() {
       '....Tt....',
       '....Tt....',
       '....uu....',
+    ),
+    // 冒热气的杯子（暖色）
+    'jb-hot': S(
+      '..W..W..W...',
+      '...W..W..W..',
+      '..W..W..W...',
+      '............',
+      '.RRRRRRRR...',
+      '.RWWWWWWRRR.',
+      '.RRRRRRRR.R.',
+      '.RRRRRRRR.R.',
+      '.rrrrrrrrRR.',
+      '..rrrrrr....',
+      '.uuuuuuuuu..',
+    ),
+    // 带冰块的杯子（冷色）
+    'jb-cold': S(
+      '..B......B..',
+      '..BWWWWWWB..',
+      '..BWsWWsWB..',
+      '..BbWWWWbB..',
+      '..BbbWsbbB..',
+      '..BbbbbbbB..',
+      '..BbsbbbbB..',
+      '..BbbbbbbB..',
+      '...BbbbbB...',
+      '...nnnnnn...',
+    ),
+    'jb-hourglass': S(
+      'TTTTTTTTTT',
+      '.W......W.',
+      '.WYYYYYYW.',
+      '..WYYYYW..',
+      '...WYYW...',
+      '....WW....',
+      '...W..W...',
+      '..W.YY.W..',
+      '.WYYYYYYW.',
+      'TTTTTTTTTT',
     ),
     clock: S(
       '...WWWWWW...',
@@ -489,17 +776,7 @@ function registerServiceIcons() {
       '.....Ss.....',
       '.....dd.....',
     ),
-    cup: S(
-      '..W.W.....',
-      '...W.W....',
-      '..........',
-      '.TTTTTT...',
-      '.TWWWWTTT.',
-      '.TTTTTT.T.',
-      '.TTTTTTTT.',
-      '.tttttt...',
-      '..uuuu....',
-    ),
+    cup: S('..........', '.TTTTTT...', '.TWWWWTTT.', '.TTTTTT.T.', '.TTTTTTTT.', '.tttttt...', '..uuuu....'),
     bird: S(
       '...nnn......',
       '..nWnnn.....',

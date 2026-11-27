@@ -77,6 +77,9 @@ export function createDeskKit(host: Pick<RegionHost, 'uniforms' | 'params' | 'te
   return { ctxFor, makeAsset, palOpts };
 }
 
+/** 大世界里毛巾车的位置（原来 53.45, 8.7） */
+const CART_WORLD: [number, number] = [53.15, 7.7];
+
 /** 占位的标签："#编号 名字" */
 const phText = (asset: string, id: string) => {
   const sp = NEW_SPECS[asset];
@@ -118,8 +121,10 @@ export function createDeskRegion(host: RegionHost, kit = createDeskKit(host)): D
       const { obj, kind } = makeAsset(s.asset, s.variant ?? 0);
       if (kind === 'placeholder' && !showPh) continue;
       counts[kind]++;
-      const y = s.y ?? terrain.groundAt(s.x, s.z);
-      obj.position.set(s.x, y, s.z);
+      // 大世界（接游戏层）：毛巾车挪到凉棚西北角，让出柜台南边进柜台的口子（第 1 轮评判：按住走不进柜台）
+      const [sx, sz] = host.director && s.id === 'towel-cart' ? CART_WORLD : [s.x, s.z];
+      const y = s.y ?? terrain.groundAt(sx, sz);
+      obj.position.set(sx, y, sz);
       obj.rotation.y = s.rotY ?? 0;
       obj.scale.setScalar(s.s ?? 1);
       obj.name = `slot:${s.id}`;
@@ -177,7 +182,7 @@ export function createDeskRegion(host: RegionHost, kit = createDeskKit(host)): D
       for (const u of updaters) u(dt, t);
     },
     attach(play) {
-      const jobs = attachDeskJobs(play, { scene: parent, ctx: ctxFor(0) });
+      const jobs = attachDeskJobs(play, { scene: parent, ctx: ctxFor(0), world: !!host.director, groundAt });
       // life 用同 id 替换 play.ts 的样板互动点
       if (life) life.attachPlay(play);
       // 游戏层（大脚怪 S 档的顶岗 + 熟练）：probe / tune / onChore

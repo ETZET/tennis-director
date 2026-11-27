@@ -294,7 +294,7 @@ export function createFoodRegion(host: RegionHost, kit = createFoodKit(host)): F
       const bus: FoodBus = { chore: () => {}, trayMax: 4 };
       jobs = registerFoodJobs(play, life, bus);
       // 游戏层（大脚怪 S 档的顶岗 + 熟练）：probe / tune / onChore、跑腿的单
-      return foodGameJobs(play, life, bus);
+      return foodGameJobs(play, life, bus, ctxFor(0));
     },
     counts,
     debug: { own: Object.keys(OWN), reused: Object.keys(REUSED), palOpts: kit.palOpts },

@@ -21,7 +21,7 @@
 //   · 水站空了 → 从员工小门出去拿备用水桶 → 换上。
 import * as THREE from 'three';
 import { buildPicker } from '../clubsite/assets/ball-picker';
-import { coach, DINK_HIT, NEW_PERIOD, RIG_PERIOD, strideOf } from '../clubsite/people';
+import { coach, DINK_HIT, kid, NEW_PERIOD, RIG_PERIOD, strideOf } from '../clubsite/people';
 import { buildStandIn, PADDLE_FACE_Y } from '../clubsite/people/props';
 import type { AssetCtx } from './ctx';
 import {
@@ -155,6 +155,8 @@ export interface PickleGame {
   crankSpeed(): number;
   /** 1 号场开着（在打，或者网绷紧了等人上场） */
   open1(): boolean;
+  /** 这一波（'pickle.mess'）开头场上几个球 */
+  balls0(): number;
 }
 
 export interface LifeEnv {
@@ -1340,6 +1342,10 @@ export function createLife(env: LifeEnv): Life {
     ballBoy: false,
     sideNet: false,
     staff: null as THREE.Object3D | null,
+    /** 员工在干（'pickle.staff' 2）；1 = 站在一边 */
+    staffWork: false,
+    /** 这一波开头场上几个球 */
+    balls0: 0,
   };
   // 开局 1 号场地上那些球（场景本地坐标）：换一天再散一地
   const scatter0: [number, number, number][] = [];
@@ -1375,11 +1381,66 @@ export function createLife(env: LifeEnv): Life {
       if (!reopening) spawn(reopen());
     }
   };
+  // 熟练的奖励在场景里看得见（简单几何，美术代理以后统一重画；清单在 docs/lab/2026-11-26-stier/jobs-service.md）
+  const rewardMesh = (geo: THREE.BufferGeometry, key: Parameters<AssetCtx['mat']>[0], x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, ctx.mat(key));
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    return m;
+  };
+  // 排队叫号牌：西门里一块立牌（号码牌挂在钩子上）
+  const numBoard = new THREE.Group();
+  numBoard.name = 'pickle:rackBoard';
+  numBoard.add(rewardMesh(new THREE.BoxGeometry(0.08, 1.3, 0.08), 'timber', 0, 0.65, 0));
+  numBoard.add(rewardMesh(new THREE.BoxGeometry(0.7, 0.5, 0.05), 'clothWhite', 0, 1.25, 0));
+  for (let i = 0; i < 3; i++) numBoard.add(rewardMesh(new THREE.BoxGeometry(0.14, 0.18, 0.02), 'signBoard', -0.2 + i * 0.2, 1.22, 0.04));
+  numBoard.position.set(37.0, ground(37.0, 3.9), 3.9);
+  numBoard.visible = false;
+  // 挡球网：1 号场西端后面一道低网
+  const sideNet = new THREE.Group();
+  sideNet.name = 'pickle:sideNet';
+  const NW = PK.W + 1.0;
+  sideNet.add(rewardMesh(new THREE.BoxGeometry(0.04, 1.1, NW), 'clothWhite', 0, 0.75, 0));
+  for (const dz of [-NW / 2, 0, NW / 2]) sideNet.add(rewardMesh(new THREE.BoxGeometry(0.07, 1.3, 0.07), 'ironwork', 0, 0.65, dz));
+  sideNet.position.set(COURT1.x - PK.L / 2 - 0.9, ground(COURT1.x - PK.L / 2 - 0.9, COURT1.z), COURT1.z);
+  sideNet.visible = false;
+  for (const o of [numBoard, sideNet]) {
+    ctx.mats.prepare(o);
+    scene.add(o);
+  }
+  // 球童：1 号场北边蹲着一个孩子（球童来帮忙）
+  let ballKid: THREE.Object3D | null = null;
+  const setBallKid = (on: boolean) => {
+    if (on && !ballKid) {
+      ballKid = kid(ctx as never);
+      ballKid.name = 'pickle:ballKid';
+      ballKid.position.set(COURT1.x + 1.5, ground(COURT1.x + 1.5, COURT1.z - PK.W / 2 - 0.5), COURT1.z - PK.W / 2 - 0.5);
+      ballKid.userData.pose?.('bkCrouch');
+      scene.add(ballKid);
+    } else if (!on && ballKid) {
+      ballKid.removeFromParent();
+      ballKid = null;
+    }
+  };
+
+  /** 高峰的一波（'pickle.mess'）：网松到停用、1 号场又是一地球、伞收起来 */
+  const mess = () => {
+    setUmbrella(0);
+    if (scatter && scatter0.length) {
+      const k = (ctl.ballBoy ? 0.5 : 1) * (ctl.sideNet ? 0.5 : 1);
+      scatter.userData.setBalls?.(scatter0.slice(0, Math.max(1, Math.round(scatter0.length * k))));
+    }
+    ctl.balls0 = (scatter?.userData.count?.() as number | undefined) ?? 0;
+    tension = 0.3;
+    net1?.userData.setTension?.(tension);
+    court1.running = false;
+    if (!reopening) spawn(reopen());
+  };
   const stepGame = (dt: number) => {
     if (!ctl.on) return;
     // 网慢慢松（棘轮绞盘松得慢一半）：松到 0.65 停用，等人摇紧
     if (court1.running && tension > 0) {
-      tension = Math.max(0, tension - dt / (ctl.ratchet ? 300 : 150));
+      tension = Math.max(0, tension - dt / (ctl.ratchet ? 800 : 400));
       net1?.userData.setTension?.(tension);
       if (tension < 0.65) {
         court1.running = false;
@@ -1389,7 +1450,10 @@ export function createLife(env: LifeEnv): Life {
     }
     // 员工：网松了自己去摇（总监手里拿着摇把在绞盘边就让给他）
     const sf = ctl.staff;
-    if (sf) {
+    if (sf && !ctl.staffWork) {
+      sf.userData.pose?.('idle', 0);
+      sf.userData.update?.(dt);
+    } else if (sf) {
       const dirNear = Math.hypot(directorObj.position.x - winch.x, directorObj.position.z - winch.z) < 1.4;
       if (tension < 1 && !dirNear) {
         tension = Math.min(1, tension + dt / 12);
@@ -1398,22 +1462,37 @@ export function createLife(env: LifeEnv): Life {
       } else sf.userData.pose?.('idle', 0);
       sf.userData.update?.(dt);
     }
+    ballKid?.userData.update?.(dt);
   };
   const game: PickleGame = {
     tune(key, v) {
       ctl.on = true;
       if (key === 'pickle.rush') ctl.rush = !!v;
+      else if (key === 'pickle.mess') mess();
       else if (key === 'pickle.day') {
         if (ctl.day && v > ctl.day) newDay();
         ctl.day = v;
       } else if (key === 'pickle.crankSpeed') {
         ctl.crank = v;
         ctl.ratchet = v >= 3;
-      } else if (key === 'pickle.rackBoard') ctl.rackBoard = !!v;
-      else if (key === 'pickle.pickerWidth') ctl.pickerW = v;
-      else if (key === 'pickle.ballBoy') ctl.ballBoy = !!v;
-      else if (key === 'pickle.sideNet') ctl.sideNet = !!v;
+        // 快摇把 / 棘轮绞盘：摇把看得出大一号
+        crankObj.scale.setScalar(v >= 3 ? 1.4 : v > 1 ? 1.2 : 1);
+      } else if (key === 'pickle.rackBoard') {
+        ctl.rackBoard = !!v;
+        numBoard.visible = !!v;
+      } else if (key === 'pickle.pickerWidth') {
+        ctl.pickerW = v;
+        // 宽口捡球器：笼子横着宽
+        pickerObj.scale.set(v, 1, 1);
+      } else if (key === 'pickle.ballBoy') {
+        ctl.ballBoy = !!v;
+        setBallKid(!!v);
+      } else if (key === 'pickle.sideNet') {
+        ctl.sideNet = !!v;
+        sideNet.visible = !!v;
+      }
       else if (key === 'pickle.staff') {
+        ctl.staffWork = v === 2;
         if (v && !ctl.staff) {
           const o = coach(ctx as never);
           o.name = 'pickle:staff';
@@ -1431,6 +1510,7 @@ export function createLife(env: LifeEnv): Life {
     },
     crankSpeed: () => ctl.crank,
     open1: () => court1.running || tension >= 1,
+    balls0: () => ctl.balls0,
   };
 
   const jobs: Jobs = {

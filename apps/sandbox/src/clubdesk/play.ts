@@ -116,6 +116,9 @@ export interface DeskPlayEnv {
   /** 区域的根（独立页面 = scene）：按 slot:<id> 找摆件 */
   scene: THREE.Object3D;
   ctx: AssetCtx;
+  /** 大世界（clubwalk，接游戏层）：画站位、地垫 */
+  world?: boolean;
+  groundAt?: (x: number, z: number) => number;
 }
 
 /** 独立页面的开局（main.ts 的 mountPlay） */
@@ -141,6 +144,8 @@ export function deskNav(scene: THREE.Object3D): RegionNav {
     // 柜台两段、凉棚南边西柱
     COUNTER.east,
     COUNTER.south,
+    // 柜台南沿外面一条斜的（东头离柜台远、西头贴着）：顶着柜台往北走的人顺着它滑到西边的口子（毛巾车和柜台之间）
+    { a: [57.0, 10.3], b: [55.35, 9.85], r: 0.1 },
     { x: 52.6, z: 9.0, r: 0.2 },
     // 东墙的壁柱
     ...wallPiers(),
@@ -212,56 +217,69 @@ export function attachDeskJobs(play: Play, env: DeskPlayEnv): RegionJobs {
   }
 
   addDemos(play, scene, ctx);
+  // 站位和地垫（只在大世界画：独立页面照原来）
+  if (env.world) scene.add(buildStation(ctx, env.groundAt ?? (() => 0)));
   return { step: () => {} };
 }
 
 /**
- * 游戏层的接口（clubwalk/game/jobs-service.ts）：probe = here（总监在柜台转角里）+ wait / supplies / names（posts-service 的 deskDims）；
- * tune / onChore 交给 life.game（来人按游戏钟、员工、扫码枪、签到机、毛巾架）。
+ * 游戏层的接口（clubwalk/game/jobs-service.ts）：probe = 这一波的 served / towel / water（posts-service 的 deskDims）+
+ * _work（总监站在柜台转角里）+ _left（这一波还没办完的人）；tune / onChore 交给 life.game。
+ * 站位按住走得进去：柜台南边、毛巾车和柜台之间是进柜台的口子（大世界里毛巾车挪开了，scene.ts），柜台南沿外面一条斜的
+ * 挡路把顶着柜台往北走的人顺到口子那边；接待位地上画一块站位（attachDeskJobs）。
  */
-export function deskGameJobs(play: Play, life: DeskLife, base: RegionJobs): RegionJobs {
+export function deskGameJobs(
+  play: Play,
+  life: DeskLife,
+  base: RegionJobs,
+): RegionJobs & {
+  markAt(): THREE.Object3D | null;
+  guest(): THREE.Object3D | null;
+  recognize(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
+} {
   play.addBlocker(() => life.game.obstacles());
-  // 进柜台 / 出柜台（第 2 轮评判：按住走进不了柜台、进去出不来）：柜台南头外面一按就跨进去，柜台里拿 / 放键一按就出来
-  const inside = (x: number, z: number) => x > 52.8 && x < COUNTER.east.x0 && z > 7.9 && z < COUNTER.south.z0 + 0.1;
-  const FRONT: readonly [number, number] = [57.3, 10.05];
-  const frontAt = new THREE.Vector3(56.85, 1.0, 9.75);
-  play.add({
-    id: 'desk-enter',
-    at: () => frontAt,
-    radius: 1.4,
-    stand: () => FRONT,
-    priority: 3,
-    label: (s) => (inside(s.x, s.z) ? '' : '进柜台'),
-    canUse: (s) => !inside(s.x, s.z),
-    autoUse: true,
-    onUse: (p) =>
-      p.busy({
-        name: 'enter',
-        dur: 0.35,
-        pose: 'pickup',
-        end: () => p.teleport(SPOTS.deskStand[0], SPOTS.deskStand[1], 1.25),
-      }),
-  });
-  const standAt = new THREE.Vector3(SPOTS.deskStand[0], 1.0, SPOTS.deskStand[1]);
-  play.add({
-    id: 'desk-exit',
-    at: () => standAt,
-    radius: 1.0,
-    priority: -1,
-    pickLabel: (s) => (inside(s.x, s.z) && !s.held ? '出柜台' : ''),
-    canPickUp: (s) => inside(s.x, s.z) && !s.held,
-    pickBusy: null,
-    onPickUp: (p) => p.teleport(FRONT[0], FRONT[1], 0),
-  });
   return {
+    markAt: () => life.game.tail(),
+    guest: () => life.game.lastGuest() ?? life.game.atCounter(),
+    recognize: (fn) => life.game.setRecognize(fn),
     step: base.step,
     probe: () => {
       const r = life.game.raw();
-      return { here: r.here, left: r.left, served: r.served, ...deskDims({ ...r, towelWaiting: r.towelWaiting > 0 }) };
+      return { _work: r.here, _left: r.wave > 0 ? r.left : Number.NaN, _quit: r.quit, _wet: r.wet, ...deskDims(r) };
     },
     tune: (k, v) => life.game.tune(k, v),
     onChore: (cb) => life.game.onChore((k) => cb(k)),
   };
+}
+
+/** 接待位地上画的站位（浅色的方块 + 两个脚印）和口子里的一块地垫：只是画，不挡路 */
+function buildStation(ctx: AssetCtx, groundAt: (x: number, z: number) => number): THREE.Object3D {
+  const g = new THREE.Group();
+  g.name = 'desk:station';
+  const flat = (w: number, d: number, key: Parameters<AssetCtx['mat']>[0], x: number, z: number, y = 0.012) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.01, d), ctx.mat(key));
+    m.position.set(x, groundAt(x, z) + y, z);
+    m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+  const [sx, sz] = SPOTS.deskStand;
+  // 站位：奶油色的框（四条边）+ 两个脚印
+  const W = 0.78;
+  const T = 0.06;
+  flat(W, T, 'clothWhite', sx, sz - W / 2);
+  flat(W, T, 'clothWhite', sx, sz + W / 2);
+  flat(T, W, 'clothWhite', sx - W / 2, sz);
+  flat(T, W, 'clothWhite', sx + W / 2, sz);
+  flat(0.12, 0.24, 'clothWhite', sx - 0.1, sz + 0.04);
+  flat(0.12, 0.24, 'clothWhite', sx + 0.1, sz - 0.02);
+  // 口子里的地垫（俱乐部蓝，从柜台南边外面一直铺到站位）
+  flat(0.95, 1.5, 'canvasStripe', 54.55, 9.55, 0.008);
+  ctx.mats.prepare(g);
+  g.traverse((c) => {
+    c.castShadow = false;
+  });
+  return g;
 }
 
 /** 卷起来的毛巾（白 + 两道俱乐部蓝），0.32 米长，握在中间 */

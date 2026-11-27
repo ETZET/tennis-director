@@ -36,8 +36,6 @@ const turnTo = (a: number, b: number, k: number) => {
 };
 /** 人的朝向：yaw 0 = 面朝 +z（镜头），atan2(dx, dz) */
 const yawOf = (dx: number, dz: number) => Math.atan2(dx, dz);
-/** 游戏层的高峰里多加的那辆落客车（一轮里的第几秒） */
-const RUSH_EXTRA = 24;
 
 // ── 路线几何：圆角折线 + 按弧长取点 ─────────────────────────────
 interface Path {
@@ -333,10 +331,6 @@ export interface ParkLifeOpts {
   director(): THREE.Object3D | null;
   /** 人说话（玩法模式：play.say 画气泡）；不给 = 只记在 alerts() 里 */
   onSay?(obj: THREE.Object3D, text: string, sec: number): void;
-  /** 游戏层（顶岗 + 熟练）：现在是不是高峰 —— 玩法模式多加的那辆落客、那个取车只在高峰来；不给 = 一直来（原来的样子） */
-  rush?(): boolean;
-  /** 游戏层：总监在顶代客的班 —— 代客退到一边，不接落客的钥匙、不去取车（总监挂到岗亭的钥匙照样去停） */
-  handoff?(): boolean;
 }
 
 export function createParkLife(o: ParkLifeOpts): ParkLife {
@@ -1506,9 +1500,8 @@ export function createParkLife(o: ParkLifeOpts): ParkLife {
   // ── 代客：一个循环，按优先级接活 ──
   function* valetLoop(): Co {
     while (true) {
-      const aside = !!o.handoff?.();
       // 1. 落客：车停在落客点、会员拿着钥匙等
-      if (!aside && arrival && !arrival.handled && arrival.keys === 'member') {
+      if (arrival && !arrival.handled && arrival.keys === 'member') {
         yield* valetDropoff(arrival);
         continue;
       }
@@ -1519,7 +1512,7 @@ export function createParkLife(o: ParkLifeOpts): ParkLife {
       }
       // 3. 取车
       // 取车要用落客点交车：落客点空着才去
-      const pk = bay || aside ? undefined : pickups.find((q) => q.ready);
+      const pk = bay ? undefined : pickups.find((q) => q.ready);
       if (pk) {
         yield* valetFetch(pk);
         continue;
@@ -1975,9 +1968,6 @@ export function createParkLife(o: ParkLifeOpts): ParkLife {
   ];
   // 玩法模式：多一辆落客、多一个取车 —— 代客一个人忙不过来，总监不帮忙会员就得等
   if (o.play) schedule.push([GATE_TIMING.rush[0], arriveDropoff], [GATE_TIMING.rush[1], departValet]);
-  // 游戏层的高峰再多一辆落客（一轮三辆）：代客一个人肯定忙不过来
-  if (o.play && o.rush) schedule.push([RUSH_EXTRA, arriveDropoff]);
-  const rushOnly = new Set<number>(o.play ? [...GATE_TIMING.rush, ...(o.rush ? [RUSH_EXTRA] : [])] : []);
   const fired = new Set<string>();
   spawn(valetLoop());
 
@@ -2032,7 +2022,6 @@ export function createParkLife(o: ParkLifeOpts): ParkLife {
       const key = `${k}:${t}`;
       if (tl >= t && !fired.has(key)) {
         fired.add(key);
-        if (rushOnly.has(t) && o.rush && !o.rush()) continue;
         spawn(f());
       }
     }
