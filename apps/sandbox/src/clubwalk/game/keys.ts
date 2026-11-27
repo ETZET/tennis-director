@@ -427,16 +427,19 @@ export function presentKeys(host: GameHost): void {
       if (near) {
         const done = hostMemberDay(g, dm);
         kit.ring('s3:host', done ? null : host.director, memberDayHosted(g) / MEMBER_DAY_HOST, 'clock');
-        kit.mark('s3:host', null);
+        host.attention.mark('s3:host', null);
         if (done) hud.pop(TXT.hosted, null, 2);
       } else {
         kit.ring('s3:host', null);
         const far = Math.hypot(host.director.position.x - tentF.x, host.director.position.z - tentF.z) > 150;
-        kit.mark('s3:host', far ? null : tentF.at.clone().setY(3.4), 'director', 'loss');
+        host.attention.mark('s3:host', far ? null : tentF.at.clone().setY(3.4), 'director', {
+          tone: 'loss',
+          priority: 10,
+        });
       }
     } else {
       kit.ring('s3:host', null);
-      kit.mark('s3:host', null);
+      host.attention.mark('s3:host', null);
     }
     // 陪戴尔：6 秒，两个人头上一起涨
     if (sitting >= 0) {
@@ -472,8 +475,8 @@ export function presentKeys(host: GameHost): void {
     fac.liquor.setTease(tb);
     fac.coach.setTease(tj);
     const nearF = (f: Facility) => Math.hypot(host.director.position.x - f.x, host.director.position.z - f.z) < 40;
-    kit.mark('s3:tease:bar', tb && nearF(fac.liquor) ? fac.liquor.teaser : null, 'cup', 'plain');
-    kit.mark('s3:tease:jr', tj && nearF(fac.coach) ? fac.coach.teaser : null, 'ball', 'plain');
+    host.attention.mark('s3:tease:bar', tb && nearF(fac.liquor) ? fac.liquor.teaser : null, 'cup');
+    host.attention.mark('s3:tease:jr', tj && nearF(fac.coach) ? fac.coach.teaser : null, 'ball');
     // 清晨的戴尔：6:00 从西边走过来，6:08 坐下；演员表里的戴尔就在旁边时不出替身
     const w = KEY_OF.dale.window;
     const real = host.cast?.objOf('dale');

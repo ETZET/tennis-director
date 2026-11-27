@@ -300,6 +300,18 @@ export interface PersonMem {
   /** 一起打过几局 */
   rallies: number;
   memory: MemoryEntry[];
+  /**
+   * 玩家对他学到的认识（大脚怪 S 档：第一次吃到某种后果时各玩法写入，人物卡第二层一排小图标）。
+   * 同一个图标只记一条（后写的换掉前面的那句）。旧存档没有这个字段。
+   */
+  learned?: LearnedEntry[];
+}
+
+/** 一条认识："爱面子"（图标 + 一句 + 第几天学到的） */
+export interface LearnedEntry {
+  icon: string;
+  text: string;
+  day: number;
 }
 
 export interface CastState {

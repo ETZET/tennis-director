@@ -7,9 +7,21 @@
 //   step() 的循环里 cast?.step(DT)；frame() 里 render 之后 cast?.frame()。
 // 调试：window.__cast（state、open(id)、roster()、nextDay()、bound()…）。
 import * as THREE from 'three';
-import { act, activityOf, CAST, CLOSE, clockText, initState, memOf, OPEN, thought, tick } from '../../clubsite/cast';
+import {
+  act,
+  activityOf,
+  CAST,
+  CLOSE,
+  clockText,
+  initState,
+  learnAbout,
+  memOf,
+  OPEN,
+  thought,
+  tick,
+} from '../../clubsite/cast';
 import { CLOTH, HAIR, SKIN } from '../../clubsite/cast/colors';
-import type { ActionId, ActResult, CastPerson, CastState } from '../../clubsite/cast/types';
+import type { ActionId, ActResult, CastPerson, CastState, LearnedEntry } from '../../clubsite/cast/types';
 import { SCENE_NAME } from '../../clubsite/cast/types';
 import { lang, type Peek, type Who } from '../../clubsite/hud';
 import { createDresser } from '../../clubsite/people/dress';
@@ -99,6 +111,15 @@ export interface CastMount {
    * S7 他想做的事 + 陪他去 / 叫他过来、S5 前科都放这儿，不另弹卡。返回移除函数。按钮按了以后卡会重画。
    */
   cardRow(fn: CardRowFn): () => void;
+  /** 名字：中文界面中文叫法（两三个字），英文界面名（first name）。不认识的 id 原样返回。卡上、日志里写人一律用它，不写他 / 她 */
+  nameOf(id: string): string;
+  /**
+   * 记下玩家对他的一条认识（第一次吃到某种后果时写：learn('hector', 'face', '爱面子')）：存进演员表状态（跟着存档），
+   * 人物卡第二层一排小图标，点了显示那一句。同图标再记 = 换那句。返回是不是第一次学到这个图标
+   */
+  learn(id: string, icon: string, text: string): boolean;
+  /** 学到的认识（早的在前） */
+  learned(id: string): readonly LearnedEntry[];
 }
 
 /** 互动点：总监多近才给人注册（米） */
@@ -663,6 +684,20 @@ export function mountCast(o: MountCastOpts): CastMount {
     cardRow(fn) {
       return addCardRow(fn);
     },
+    nameOf(id) {
+      const p = CAST.get(id);
+      return p ? shortName(p) : id;
+    },
+    learn(id, icon, text) {
+      const r = learnAbout(state, id, icon, text, CAST.get(id));
+      if (r.state !== state) {
+        state = r.state;
+        saveState(state);
+        changed();
+      }
+      return r.fresh;
+    },
+    learned: (id) => memOf(state, id, CAST.get(id)).learned ?? [],
     whoOf(anchor) {
       const b = binder.bound.find((x) => x.obj === anchor);
       const p = b ? CAST.get(b.id) : null;
