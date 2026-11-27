@@ -154,6 +154,8 @@ export function build(ctx: AssetCtx): THREE.Object3D {
   };
 
   let length = 0;
+  /** 放得出去多长（游戏层换了加长水管就改它：setMaxLen） */
+  let maxLen = MAX_LEN;
   const setPath = (pts: (number[] | THREE.Vector3)[]) => {
     const raw = [exit, drop, ...pts.map((q) => (q instanceof THREE.Vector3 ? q.clone() : toV(q)))];
     // 太近的点去掉（Catmull-Rom 在重合点上会打结）
@@ -164,7 +166,7 @@ export function build(ctx: AssetCtx): THREE.Object3D {
     length = tube.length;
     root.userData.length = length;
     // 卷盘上剩的管：越放越细
-    const k = THREE.MathUtils.clamp(length / MAX_LEN, 0, 1);
+    const k = THREE.MathUtils.clamp(length / maxLen, 0, 1);
     const r = COIL_FULL + (COIL_EMPTY - COIL_FULL) * k;
     coil.scale.set(1, r, r);
     if (line.length >= 2) layNozzle(line[line.length - 1], line[line.length - 2]);
@@ -203,12 +205,12 @@ export function build(ctx: AssetCtx): THREE.Object3D {
     ];
     let len = setPath(pts);
     let taut = false;
-    while (len > MAX_LEN && trail.length > 1) {
+    while (len > maxLen && trail.length > 1) {
       trail.shift();
       taut = true;
       len = setPath([...trail, tail.clone()]);
     }
-    return { length: len, taut: taut || len > MAX_LEN };
+    return { length: len, taut: taut || len > maxLen };
   };
   const reelIn = () => {
     trail = [];
@@ -220,6 +222,10 @@ export function build(ctx: AssetCtx): THREE.Object3D {
   root.userData.reelIn = reelIn;
   root.userData.resetPath = resetPath;
   root.userData.MAX_LEN = MAX_LEN;
+  root.userData.setMaxLen = (v: number) => {
+    maxLen = v;
+    root.userData.MAX_LEN = v;
+  };
   root.userData.nozzle = nozzle;
   root.userData.crank = crank;
   root.userData.setCrank = setCrank;
