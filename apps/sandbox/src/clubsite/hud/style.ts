@@ -50,6 +50,8 @@ export const HUD_CSS = `
 .pxh-acts { margin-right: calc(var(--s) * 6px); }
 /* 没活的槽位不占地方：有活的靠右排（动作键永远最右） */
 .pxh-act.empty { display: none; }
+/* 刚空出来的格子：再占 0.7 秒的位置、吞掉点击（看不见），免得拇指连按时第二下落到地上把总监点走 */
+.pxh-act.empty.ghost { display: grid; opacity: 0; }
 .pxh-act .pxh-icon { position: relative; }
 .pxh-mood.read { visibility: hidden; transition: visibility 0s 0.32s; }
 .pxh-use.on .pxh-icon { animation: pxh-bob 0.36s steps(2, end) infinite; }

@@ -190,11 +190,23 @@ export function plazaNav(scene: THREE.Object3D): RegionNav {
 }
 
 /** 第二步：总监的活（互动点 + 工具），life 建好之后 */
-export function registerPlazaJobs(play: Play, life: PlazaLife) {
+export function registerPlazaJobs(
+  play: Play,
+  life: PlazaLife,
+  make?: (asset: string, variant: number) => THREE.Object3D,
+) {
   const L = life.play;
   const cart = L.cart;
   const wp = (o: THREE.Object3D, dy = 0) => o.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, dy, 0));
   const heldId = () => play.held()?.id ?? '';
+  // ── 游戏层（大脚怪 S1 顶岗 / S2 熟练；docs/lab/2026-11-26-stier/jobs-grounds.md）──
+  const choreFns: ((kind: string, n?: number) => void)[] = [];
+  const chore = (kind: string) => {
+    for (const f of choreFns) f(kind, 1);
+  };
+  /** 换了工具：捞得快（skimK）、扫得快（sweepK） */
+  let skimK = 1;
+  let sweepK = 1;
 
   // 会员、孩子、家长、摊主当挡路圆；保洁车（没在推的时候）也是
   play.addBlocker(() => life.people());
@@ -346,8 +358,9 @@ export function registerPlazaJobs(play: Play, life: PlazaLife) {
     },
     onHold: (dt) => {
       if (!skim) return false;
-      if (skim.job.tick(dt)) {
+      if (skim.job.tick(dt * skimK)) {
         skim = null;
+        chore('plaza.leaf');
         return false;
       }
       return true;
@@ -386,8 +399,9 @@ export function registerPlazaJobs(play: Play, life: PlazaLife) {
     },
     onHold: (dt) => {
       if (!sweep) return false;
-      if (sweep.job.tick(dt)) {
+      if (sweep.job.tick(dt * sweepK)) {
         sweep = null;
+        chore('plaza.leaf');
         return false;
       }
       return true;
@@ -426,6 +440,7 @@ export function registerPlazaJobs(play: Play, life: PlazaLife) {
           },
           end: () => {
             job.tick(1);
+            chore('plaza.flower');
             p.toast('浇好了');
           },
         });
@@ -433,12 +448,56 @@ export function registerPlazaJobs(play: Play, life: PlazaLife) {
     });
   }
 
+  // 员工（教出来的）：站在保洁车边上
+  const staff = make?.('coach', 1) ?? null;
+  if (staff) {
+    staff.name = 'plaza:staff';
+    staff.userData.setProp?.('broom');
+    staff.visible = false;
+    play.scene.add(staff);
+  }
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const inZone = () => {
+    const p = play.director.position;
+    return p.x > 28 && p.x < 60 && p.z > -40 && p.z < -6;
+  };
+
   // ── 顶栏 + 提示 ──
   let statT = 0;
   let warned = false;
   return {
+    /** 游戏层（S1）：water 池里干净、seats 长椅上坐着人、birds 鸟回来了；_work = 拿着保洁车上的工具 */
+    probe(): Record<string, number> {
+      const st = life.state;
+      return {
+        water: clamp01(1 - L.leaves('water').length / 4),
+        seats: clamp01(st.seated / 3),
+        birds: st.birdsAway ? 0 : 1,
+        _work: inZone() && ['net', 'broom', 'can', 'cart-push'].includes(heldId()) ? 1 : 0,
+      };
+    },
+    /** 游戏层（S2）：plaza.skimK、plaza.sweepK、plaza.mess（一阵风：掉几片叶子）、plaza.staff */
+    tune(key: string, v: number) {
+      if (key === 'plaza.skimK') skimK = v;
+      else if (key === 'plaza.sweepK') sweepK = v;
+      else if (key === 'plaza.mess' && v) for (let i = 0; i < 4; i++) life.dropLeaf();
+      else if (key === 'plaza.staff' && staff) {
+        staff.visible = v > 0;
+        const c = L.cartPos();
+        staff.position.set(c.x + 1.1, c.y, c.z + 0.4);
+        staff.rotation.y = -Math.PI / 2;
+      }
+    },
+    /** plaza.leaf（捞起 / 扫起一片）、plaza.flower（浇一盆） */
+    onChore(cb: (kind: string, n?: number) => void) {
+      choreFns.push(cb);
+    },
     /** 每步（play.update 之后） */
     update(dt: number) {
+      if (staff?.visible) {
+        staff.userData.pose?.('idle');
+        staff.userData.update?.(dt);
+      }
       // 车放下了（拿/放键"放下 保洁车"）→ 推把挂回车上，车停在原地
       if (push.where !== 'held' && push.where !== 'away') {
         push.stow(cart);

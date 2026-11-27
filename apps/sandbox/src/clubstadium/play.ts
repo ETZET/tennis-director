@@ -77,6 +77,12 @@ export function staticBlocked(objs: Map<string, THREE.Object3D>): Shape[] {
 
 export interface StadiumPlay {
   update(dt: number): void;
+  /** 游戏层（S1）：lines 底线好的比例、sand 场边沙堆吹掉多少、stands 看台杯子收了多少；_work = 拿着吹叶机 / 划线车 */
+  probe(): Record<string, number>;
+  /** 游戏层（S2）：stadium.lineW、stadium.markerSpeed、stadium.staff */
+  tune(key: string, v: number): void;
+  /** stadium.line（补 3 段线）、stadium.sand（吹沙 2 秒）、stadium.cups（收 4 个杯子） */
+  onChore(cb: (kind: string, n?: number) => void): void;
 }
 
 export function setupStadiumPlay(o: {
@@ -85,10 +91,22 @@ export function setupStadiumPlay(o: {
   life: StadiumLife;
   ctx: AssetCtx;
   scene: THREE.Object3D;
+  /** 建一个资产（员工）：scene.ts 的 makeAsset */
+  make?(asset: string, variant: number): THREE.Object3D;
 }): StadiumPlay {
   const { play, objs, life, ctx, scene } = o;
   const D = play.director;
   const rnd = ctx.rng('stadium-play');
+  // ── 游戏层（大脚怪 S1 顶岗 / S2 熟练；docs/lab/2026-11-26-stier/jobs-grounds.md）──
+  const choreFns: ((kind: string, n?: number) => void)[] = [];
+  const chore = (kind: string, n = 1) => {
+    if (n > 0) for (const f of choreFns) f(kind, n);
+  };
+  /** 划线车出漆嘴宽几倍（换了宽嘴划线车）；补了几段线、吹了几秒沙、收了几个杯子（攒够一个单位报一次） */
+  let lineW = 1;
+  let segAcc = 0;
+  let sandT = 0;
+  let cupAcc = 0;
   D.userData.setProp?.(null);
 
   // 走动的人（球员、球童、裁判、长廊上的会员）当挡路圆
@@ -212,15 +230,32 @@ export function setupStadiumPlay(o: {
     const p = nozzle();
     if (D.position.y > 0.6) {
       const got = life.blowCups(D.position.x, D.position.y, D.position.z, dt);
+      cupAcc += got;
+      if (cupAcc >= 4) {
+        chore('stadium.cups', Math.floor(cupAcc / 4));
+        cupAcc %= 4;
+      }
       if (got && now - cupSay > 1.2) {
         cupSay = now;
         play.say(D, `收了 ${got} 个杯子`, 1.0);
       }
       return;
     }
+    let onSand = false;
     for (const d of life.drifts) {
       const dd = Math.hypot(d.obj.position.x - p.x, d.obj.position.z - p.z);
-      if (dd < 2.2) d.obj.userData.blow?.(dt, Math.min(1, (1 - dd / 2.2) * 1.6));
+      if (dd < 2.2) {
+        d.obj.userData.blow?.(dt, Math.min(1, (1 - dd / 2.2) * 1.6));
+        if (((d.obj.userData.amount as number) ?? 0) > 0.02) onSand = true;
+      }
+    }
+    // 对着沙堆吹满 2 秒算一个单位
+    if (onSand) {
+      sandT += dt;
+      if (sandT >= 2) {
+        sandT -= 2;
+        chore('stadium.sand');
+      }
     }
   };
 
@@ -382,7 +417,19 @@ export function setupStadiumPlay(o: {
       const tip = cart.localToWorld(tipLocal.clone());
       if (tip.distanceTo(lastTip) > 0.05) {
         lastTip.copy(tip);
-        const n = life.paintAt(tip.x, tip.z);
+        let n = life.paintAt(tip.x, tip.z);
+        // 宽嘴划线车：出漆嘴两边也补（推歪一点也补得上）
+        if (lineW > 1) {
+          const y = D.rotation.y;
+          const w = 0.3 * (lineW - 1);
+          n += life.paintAt(tip.x + Math.cos(y) * w, tip.z - Math.sin(y) * w);
+          n += life.paintAt(tip.x - Math.cos(y) * w, tip.z + Math.sin(y) * w);
+        }
+        segAcc += n;
+        if (segAcc >= 3) {
+          chore('stadium.line', Math.floor(segAcc / 3));
+          segAcc %= 3;
+        }
         if (n && now - paintSay > 2.5) {
           paintSay = now;
           play.say(D, '补线', 0.9);
@@ -419,5 +466,47 @@ export function setupStadiumPlay(o: {
     }
   };
   showStats();
-  return { update };
+  // 员工（教出来的）：站在工具角；看台上的杯子他慢慢收（比总监慢）
+  const staff = (o.make?.('coach', 1) ?? null) as THREE.Object3D | null;
+  if (staff) {
+    staff.name = 'stadium:staff';
+    staff.userData.setProp?.('blower');
+    staff.visible = false;
+    scene.add(staff);
+  }
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const ZONE = { x0: -26, x1: 26, z0: -40, z1: -8 };
+  return {
+    update: (dt: number) => {
+      update(dt);
+      if (staff?.visible) {
+        staff.userData.pose?.('idle');
+        staff.userData.update?.(dt);
+      }
+    },
+    probe: () => {
+      const amt =
+        life.drifts.reduce((a, d) => a + ((d.obj.userData.amount as number) ?? 0), 0) / Math.max(1, life.drifts.length);
+      const inZone =
+        D.position.x > ZONE.x0 && D.position.x < ZONE.x1 && D.position.z > ZONE.z0 && D.position.z < ZONE.z1;
+      return {
+        lines: life.lineGood(),
+        sand: clamp01(1 - amt * 1.2),
+        stands: clamp01(1 - life.state.cups / 24),
+        _work: inZone && (blower.where === 'held' || marker.where === 'held') ? 1 : 0,
+      };
+    },
+    tune: (key: string, v: number) => {
+      if (key === 'stadium.lineW') lineW = v;
+      else if (key === 'stadium.markerSpeed' && v > 0) (marker.spec as { carrySpeed?: number }).carrySpeed = v;
+      else if (key === 'stadium.staff' && staff) {
+        staff.visible = v > 0;
+        staff.position.set(rack.position.x + 1.2, 0, rack.position.z + 0.6);
+        staff.rotation.y = Math.PI / 2;
+      }
+    },
+    onChore: (cb: (kind: string, n?: number) => void) => {
+      choreFns.push(cb);
+    },
+  };
 }
