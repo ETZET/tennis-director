@@ -8,7 +8,6 @@ import * as THREE from 'three';
 import {
   AD_DAYS,
   AD_FEE,
-  adNext,
   adRunning,
   barOpenToday,
   dawnWithDale,
@@ -17,7 +16,6 @@ import {
   has,
   holdMemberDay,
   hostMemberDay,
-  INCOME,
   isWeekday,
   KEY_OF,
   KEYS,
@@ -34,7 +32,7 @@ import {
   PHOTO_WIN,
   photoNow,
   placeAd,
-  progress,
+  readyToPick,
   wanted,
 } from '../../clubsite/game/s3-keys';
 import type { GameHost } from './host';
@@ -70,9 +68,11 @@ const TXT = {
   days: (n: number) => `${n} 天`,
   photo: '拍照',
   photoDone: '拍好了 · 带给总编',
-  photoWhen: '要黄昏的喷泉 · 17–19:30',
+  photoWhen: '要黄昏的喷泉',
   dale: '陪戴尔坐坐',
   daleSat: '戴尔讲了 1994 年那场球',
+  /** 好感还不够时走近长椅：戴尔只点个头 */
+  daleNod: '早。你忙你的吧',
   barOff: '今晚吧台不开',
   host: '在帐篷主持 1 小时',
   hostAway: '会员日没人主持',
@@ -116,7 +116,6 @@ const TOWN_SPOT: Partial<Record<KeyId, string>> = {
   referee: 'town.cityhall',
   editor: 'town.paper',
   coach: 'town.school_coach',
-  kid: 'town.kid',
 };
 
 export function presentKeys(host: GameHost): void {
@@ -152,13 +151,11 @@ export function presentKeys(host: GameHost): void {
 
   const favorOf = (who: string) => host.cast?.favor(who) ?? 0;
 
-  // ── 锁着的东西：点它 = 一张卡讲要哪把钥匙、换来什么 ──
+  // ── 锁着的东西：点它 = 一张卡讲要哪种钥匙、它打开什么（一句人话，不写数、不写进度：review-2 第 0 条）──
   const lockCard = (def: KeyDef) => {
-    const p = progress(g, def.id, def.favor ? favorOf(def.favor.who) : undefined);
     const rows = [
       { icon: KIND_ICON[def.kind], text: def.how },
       { icon: 's3-gain', text: def.gain },
-      ...(p.of > 1 ? [{ icon: 's3-ring', text: `${p.done}/${p.of}` }] : []),
       ...(def.town && !host.hasTown ? [{ icon: 's3-town', text: TXT.town }] : []),
     ];
     void kit.card({ icon: 's3-lock', title: def.lock, rows, sec: 4 });
@@ -216,6 +213,7 @@ export function presentKeys(host: GameHost): void {
   host.scene.add(bench.root);
   const daleHead = new THREE.Vector3();
   let sitting = -1;
+  let daleNod = 0;
   const daleSeated = () => {
     const w = KEY_OF.dale.window;
     const m = g.s.clock.minute;
@@ -236,27 +234,15 @@ export function presentKeys(host: GameHost): void {
     },
   });
 
-  // ── 广告：越登越不灵 ──
+  // ── 广告：越登越不灵（卡上不写每天多来多少、新不新鲜：来的人多了少了，玩家自己看） ──
   async function adFlow() {
-    const each = adNext(g);
     const btn = await kit.card({
       icon: 's3-news',
       title: TXT.ad,
-      rows: [
-        { icon: 's3-hours', text: TXT.days(AD_DAYS) },
-        { icon: 's3-gain', text: `每天 +${each}` },
-      ],
+      rows: [{ icon: 's3-hours', text: TXT.days(AD_DAYS) }],
       buttons: [
         { id: 'no', label: '算了' },
-        {
-          id: 'go',
-          label: '登',
-          primary: true,
-          gives: [
-            { icon: 'coin', value: -AD_FEE },
-            { icon: 'risk', value: each < INCOME.ad ? '不新鲜' : '新' },
-          ],
-        },
+        { id: 'go', label: '登', primary: true, gives: [{ icon: 'coin', value: -AD_FEE }] },
       ],
     });
     if (btn !== 'go') return;
@@ -269,20 +255,17 @@ export function presentKeys(host: GameHost): void {
     }
   }
 
-  // ── 会员日：总监上午在帐篷主持一个钟头；来多少人看天气、看有没有登广告 ──
+  // ── 会员日：总监上午在帐篷主持一个钟头；来多少人看天气、看有没有登广告 ——
+  //    卡上不估来多少人、不提示天气和广告（天色、来的人少，玩家自己看）；那晚吧台不开是定死的事，写一句、不写钱。
   const weatherK = () => MEMBER_DAY_WEATHER[host.day.current] ?? 1;
+  /** 今天会员日开张时的天（收盘时据此让莉莉说破"会员日要看天"） */
+  let mdOpened: { day: number; k: number } | null = null;
   async function memberFlow() {
     const k = weatherK();
-    const est = Math.round(((INCOME.memberDay + (adRunning(g) ? INCOME.memberDayAd : 0)) * k) / 10) * 10;
     const btn = await kit.card({
       icon: 's3-tent',
       title: TXT.memberDay,
-      rows: [
-        { icon: 's3-hours', text: TXT.host },
-        { icon: 's3-gain', text: `来的人 ≈ +${est}`, value: k < 1 ? '天不好' : undefined },
-        ...(adRunning(g) ? [] : [{ icon: 's3-news', text: '没登广告，来的人少' }]),
-        ...(has(g, 'liquor') ? [{ icon: 's3-bar', text: TXT.barOff, value: `少挣 ${INCOME.liquor}` }] : []),
-      ],
+      rows: [{ icon: 's3-hours', text: TXT.host }, ...(has(g, 'liquor') ? [{ icon: 's3-bar', text: TXT.barOff }] : [])],
       buttons: [
         { id: 'no', label: '算了' },
         {
@@ -293,7 +276,6 @@ export function presentKeys(host: GameHost): void {
             { icon: 'coin', value: -MEMBER_DAY_FEE },
             { icon: 'clock', value: '1小时' },
             { icon: 'director', value: '主持' },
-            { icon: 'risk', value: k < 1 ? '会亏' : '看天' },
           ],
         },
       ],
@@ -303,6 +285,7 @@ export function presentKeys(host: GameHost): void {
     if (!r.ok)
       hud.pop(r.reason === 'cash' ? TXT.cash : r.reason === 'late' ? TXT.late : TXT.soon(memberDayNext(g)), null, 2.2);
     else {
+      mdOpened = { day: g.s.clock.day, k };
       tentF.setParty(true);
       tentF.pop();
       kit.float(tentF.at.clone().setY(3), `-${MEMBER_DAY_FEE}`, 'loss');
@@ -363,9 +346,12 @@ export function presentKeys(host: GameHost): void {
   };
 
   // ── 钥匙串 ──
+  //    "去哪拿"的箭头只给明说过的事（证书的窗口、托付的事、俱乐部里锁着的东西）；该靠发现的（清晨长椅上的戴尔、公园对墙的孩子）
+  //    不给箭头，只有传闻（review-2 第 0 条"探索不给箭头"）
   const ring = mountRing(host, {
     favor: favorOf,
     whereToGet(def) {
+      if (def.id === 'dale' || def.id === 'kid') return null;
       const town = TOWN_SPOT[def.id];
       if (def.id === 'editor' && wanted(g, 'photo')) return PHOTO; // 下一步：黄昏去喷泉边拍照
       if (town)
@@ -374,11 +360,6 @@ export function presentKeys(host: GameHost): void {
             ? (host.anchor('town.sports') ?? host.anchor(town))
             : host.anchor(town)
           : null;
-      if (def.favor) {
-        if (favorOf(def.favor.who) >= def.favor.at) return DALE_STAND;
-        const o = host.cast?.objOf(def.favor.who);
-        if (o) return [o.position.x, o.position.z];
-      }
       return fac[def.id].stand;
     },
   });
@@ -452,7 +433,10 @@ export function presentKeys(host: GameHost): void {
         kit.ring('s3:dale:a', null);
         kit.ring('s3:dale:b', null);
         const r = dawnWithDale(g, favorOf('dale'));
-        if (r.ok) hud.pop(TXT.daleSat, null, 2.4);
+        if (r.ok) {
+          hud.pop(TXT.daleSat, null, 2.4);
+          host.cast?.learn('dale', 'bench', '天刚亮爱在长椅上坐着');
+        }
       }
     }
     acc += dt;
@@ -484,6 +468,20 @@ export function presentKeys(host: GameHost): void {
     const dawn = !!w && m >= w[0] && m < w[1] && !has(g, 'dale') && !realNear;
     bench.root.visible = dawn || sitting >= 0;
     if (dawn) bench.set(Math.min(1, (m - (w?.[0] ?? 0)) / 8));
+    // 还不够熟就走近长椅：戴尔只点个头说一句（不写差多少好感；人物卡上记下"熟了才肯多聊"）
+    if (
+      dawn &&
+      sitting < 0 &&
+      daleSeated() &&
+      favorOf('dale') < (KEY_OF.dale.favor?.at ?? 8) &&
+      daleNod !== g.s.clock.day &&
+      Math.hypot(host.director.position.x - DALE_BENCH[0], host.director.position.z - DALE_BENCH[1]) < 4
+    ) {
+      daleNod = g.s.clock.day;
+      // 游戏模式里 play.say 的气泡不画（.play-bubbles 被像素 HUD 盖掉）：用上方那行字，带他的名字
+      hud.pop(`${host.cast?.nameOf('dale') ?? 'Dale'}：${TXT.daleNod}`, null, 3.2);
+      host.cast?.learn('dale', 'heart', '熟了才肯多聊');
+    }
     showMachine();
   });
   let t = 0;
@@ -499,6 +497,40 @@ export function presentKeys(host: GameHost): void {
     if (userCourt.visible) (userCourt.userData.update as (dt: number) => void)(dt);
     ring.frame();
   });
+
+  // ── 会员日收盘：第一次碰上坏天 / 没主持满，前台的莉莉记下这条规律（人物卡第二层；日志那句"因为……"由纯层写） ──
+  g.on('core/day-end', () => {
+    if (!mdOpened || mdOpened.day !== g.s.clock.day) return;
+    if (mdOpened.k < 1) host.cast?.learn('lily', 'rain', '会员日碰上坏天，人来得少');
+    if (memberDayHosted(g) < MEMBER_DAY_HOST) host.cast?.learn('lily', 'director', '会员日总监得在帐篷');
+    mdOpened = null;
+  });
+
+  // ── 今天的传闻（INTEG host.rumors）：一句人话、不写数、不指路；挑一条跟现在的处境有关的 ──
+  const nm = (id: string) => host.cast?.nameOf(id) ?? id;
+  const tellRumor = () => {
+    const day = g.s.clock.day;
+    const lines: { line: string; who?: string }[] = [];
+    if (!has(g, 'dale')) lines.push({ line: `${nm('dale')}天不亮就到球场了`, who: 'dale' });
+    else lines.push({ line: '老记分牌那儿总有人站着看' });
+    if (host.hasTown) {
+      if (!has(g, 'kid')) lines.push({ line: '公园有个孩子天天对墙打' });
+      if (wanted(g, 'photo')) lines.push({ line: '总编还惦记那张喷泉照片' });
+      if (wanted(g, 'balls')) lines.push({ line: '学校那边孩子们没球打了' });
+      if (readyToPick(g).length) lines.push({ line: '市政厅说你的证办好了' });
+    }
+    if (!has(g, 'liquor')) lines.push({ line: '傍晚老有会员想喝一杯' });
+    else if (barOpenToday(g)) lines.push({ line: '昨晚日落吧挺热闹' });
+    if (has(g, 'memberday') && !memberDayToday(g) && memberDayNext(g) <= day)
+      lines.push({ line: '会员们问哪天办会员日', who: 'lily' });
+    if (has(g, 'coach') && isWeekday(day)) lines.push({ line: '青训角的孩子又多了一个' });
+    if (has(g, 'grounds') && !machineToday(g)) lines.push({ line: '有会员问发球机在哪' });
+    const r = g.rng('s3:rumor');
+    const pick = lines[Math.floor(r() * lines.length)];
+    if (pick) host.rumors.offer({ f: 's3', line: pick.line, who: pick.who });
+  };
+  tellRumor(); // 开局那天没有天亮事件，挂上时报一次
+  g.on('core/dawn', tellRumor);
 
   // 调试钩子（场景脚本用）
   (window as unknown as Record<string, unknown>).__keys = {

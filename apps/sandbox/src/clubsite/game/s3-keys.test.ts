@@ -136,7 +136,9 @@ describe('S3 钥匙', () => {
       g.s.today.filter((l) => l.key.startsWith('away.')).every((l) => l.amount === 0 && l.text.includes('总监在镇上')),
     ).toBe(true);
     expect(evs).toHaveLength(1);
-    expect(g.s.log.some((l) => l.key.startsWith('away.') && l.text.includes('少挣'))).toBe(true);
+    expect(g.s.log.some((l) => l.key.startsWith('away.') && l.text.includes('没人顶') && !/\d/.test(l.text))).toBe(
+      true,
+    );
   });
 
   it('认识谁（镇上）：见面托事 → 黄昏才拍得到 → 交了 → 隔天再去 = 认识', () => {
