@@ -53,6 +53,8 @@ const TXT = {
   staffOn: '员工上岗',
 };
 
+const TXT_POST: Record<ServicePost, string> = { desk: '前台', food: '餐车', pickle: '匹克球场', valet: '代客' };
+
 /** 等过这么多游戏分钟（从高峰开始算）：跺脚、沙漏变红 */
 const WAIT_OK = 30;
 
@@ -239,6 +241,7 @@ export function presentJobsService(host: GameHost): void {
     }
     m.missed = key;
     missedRush(g, p);
+    remember(p, jobsOf(p)?.markAt?.() ?? jobsOf(p)?.guest?.() ?? null, 'missed');
     setOnce(p, 'crowd', 3);
   };
 
@@ -453,6 +456,11 @@ export function presentJobsService(host: GameHost): void {
     const res = ev.data as unknown as ShiftResult;
     if (!isServicePost(res.post)) return;
     const p = res.post;
+    // 第二天的后果：做得很好 / 很差，那位客人第二天来找总监说一句
+    if (res.stars === 3 || res.stars === 1) {
+      const worst = Object.entries(res.dims).sort((a, b) => a[1] - b[1])[0]?.[0] ?? 'served';
+      remember(p, jobsOf(p)?.guest?.() ?? null, res.stars === 3 ? 'good' : worst);
+    }
     bar(null);
     if (shift?.post === p) mem[p].done = shift.rush;
     shift = null;
@@ -579,6 +587,67 @@ export function presentJobsService(host: GameHost): void {
     mem[p].staff = -1;
     mem[p].impatient = -1;
     sync(p);
+  });
+
+  // ── 第二天的后果（走来访队列）：昨天那位客人来找总监说一句；好感悄悄变、人物卡上记一条认识 ──
+  const tomorrow = new Map<ServicePost, { who: string; what: string; day: number }>();
+  function remember(p: ServicePost, obj: THREE.Object3D | THREE.Vector3 | null, what: string) {
+    const id = obj && 'isObject3D' in obj ? (host.cast?.idOf(obj) ?? null) : null;
+    if (!id) return;
+    tomorrow.set(p, { who: id, what, day: g.s.clock.day });
+  }
+  const NEXT_SAY: Record<ServicePost, Record<string, string>> = {
+    desk: {
+      good: '昨天一进门就办好了，今天我把球友也叫来了',
+      served: '昨天排到最后，还是我自己签的名',
+      towel: '昨天没拿到毛巾，湿着打了一场',
+      water: '昨天水桶是空的，渴了一下午',
+      names: '你昨天把我认成别人了',
+      missed: '昨天早上前台一个人都没有',
+    },
+    food: {
+      good: '昨天那杯来得正是时候',
+      served: '我昨天要的那杯一直没来',
+      temp: '昨天那杯端来都温了',
+      tidy: '昨天桌上全是别人的盘子',
+      missed: '昨天午饭想喝点什么都没人管',
+    },
+    pickle: {
+      good: '昨天那网绷得真好，打得痛快',
+      net: '昨天那网软塌塌的，球都不过',
+      balls: '昨天场上一地球，差点崴了脚',
+      shade: '昨天看台晒得坐不住',
+      missed: '昨天匹克球场一直没人收拾，我们白等了',
+    },
+    valet: { good: '谢谢', missed: '昨天门口堵了好久' },
+  };
+  g.on('core/dawn', () => {
+    for (const [p, t] of tomorrow) {
+      if (t.day !== g.s.clock.day - 1) continue;
+      const line = NEXT_SAY[p][t.what] ?? NEXT_SAY[p].missed;
+      const good = t.what === 'good';
+      host.visits.push({
+        id: `s1svc:${p}:${t.who}`,
+        who: t.who,
+        f: 's1',
+        icon: good ? 'heart' : VIEWS[p].icon,
+        expires: 240,
+        open: () => {
+          const cast = host.cast;
+          if (cast) {
+            cast.nudge(t.who, good ? 0.4 : -0.4, line);
+            cast.learn(t.who, VIEWS[p].icon, good ? `记得你${TXT_POST[p]}办得好` : `在意${TXT_POST[p]}：${line}`);
+          }
+          void kit.card({
+            icon: VIEWS[p].icon,
+            who: t.who,
+            title: line,
+            buttons: [{ id: 'ok', label: TXT.ok, primary: true }],
+          });
+        },
+      });
+    }
+    tomorrow.clear();
   });
 
   // 今天的传闻（一句人话，不带数字、不指路）：天亮时报一条，挂上时报一次
