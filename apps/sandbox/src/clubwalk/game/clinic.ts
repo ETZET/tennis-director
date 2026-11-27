@@ -12,14 +12,15 @@
 //   设施故障：发球机、记分牌、喷雾泵坏了，旁边橙锥桶 + 头顶红圆牌；走过去"修" → 看一眼（两种毛病看着一样）→ 细看（花三秒）或直接修
 //   → 三个修法转盘 → 修对了小黑板上记一条；修错了还坏着、冒烟，零件要等半小时。
 //
-// 公共设施（INTEG 在做）：host.attention / host.visits / cast.learn 有就用，没有就退回自己画（kit.mark、上方一行、人在穿线窗口等你）。
+// 公共设施（INTEG，integ.md）：头顶标记走 host.attention，第二天来道谢走 host.visits，对人的认识用 cast.learn，名字用 cast.nameOf，
+// 天亮时报一条传闻（host.rumors）。
 import * as THREE from 'three';
 import { SLOTS as COURT_SLOTS, PUMP } from '../../clubcourts/layout';
 import { DOORS } from '../../clubhouse/layout';
 import { CAST } from '../../clubsite/cast';
 import { CLOTH, HAIR, SKIN } from '../../clubsite/cast/colors';
 import * as S6 from '../../clubsite/game/s6-clinic';
-import type { KitCard, KitRow, Tone, Who } from '../../clubsite/hud';
+import type { KitRow, Tone, Who } from '../../clubsite/hud';
 import type { Anchor } from '../../clubsite/play';
 import { CLUBHOUSE } from '../../clubsite/world';
 import { type ChartCell, mountChart } from './clinic-chart';
@@ -86,7 +87,6 @@ const TXT = {
     physio: '去看理疗',
     hand: '交给戴尔',
   } as Record<string, string>,
-  remX: (r: string) => `上回开过：${r}`,
   rx: '开方',
   handRow: '占戴尔一节课',
   think: '再想想',
@@ -170,13 +170,13 @@ const HALL: [number, number][] = [
   [-56.2, -22.8],
 ];
 const ROOM: [number, number][] = [[-56.9, -23.4], [-56.9, -25.1], [-56.6, -27.8], WAIT];
+/** 开对了的人第二天（他不在场景里时）来道谢：站在穿线间门口的商店街上，和窗口排队的错开一点 */
+const THANK: [number, number] = [-55.4, -22.4];
 /** 拍子架（放拍子；找不到架子时用） */
 const RACK: [number, number, number] = [-54.8, 1.2, -29.6];
 /** 小黑板：挂在穿线间东墙上（拍子架和试挥垫之间），板面朝西；总监站在它西边看 */
 const BOARD: [number, number, number] = [-54.14, 1.35, -32.3];
 const BOARD_STAND: [number, number] = [-55.35, -32.3];
-/** 开对了的人第二天来道谢：站在穿线间门口的商店街上（和窗口排队的错开一点） */
-const THANK: [number, number] = [-55.4, -22.4];
 
 const machineSlot = COURT_SLOTS.find((s) => s.id === 'ball-machine');
 const boardSlot = COURT_SLOTS.find((s) => s.id === 'scoreboard');
@@ -195,9 +195,13 @@ const whoOf = (id: string): Who | null => {
   const p = CAST.get(id);
   if (!p) return null;
   const lk = p.look;
-  return { name: p.name.split(' ')[0], hair: HAIR[lk.hair][1], skin: SKIN[lk.skin][0], shirt: CLOTH[lk.shirt][0] };
+  return {
+    name: p.nameZh ?? p.name.split(' ')[0],
+    hair: HAIR[lk.hair][1],
+    skin: SKIN[lk.skin][0],
+    shirt: CLOTH[lk.shirt][0],
+  };
 };
-const nameZh = (id: string) => CAST.get(id)?.nameZh ?? id;
 const spotOf = (id: string): Spot => {
   const p = CAST.get(id);
   const h = p?.homes.find((x) => S6.TENNIS_SCENES.includes(x.scene));
@@ -216,25 +220,13 @@ interface Walker {
   limp?: boolean;
 }
 
-/**
- * INTEG 正在做的公共设施（review-2 第四节）：有就用，没有就退回自己画。形状照 README 第四节的说法，宽松地接。
- *   attention.mark：头顶标记走注意力预算；visits.push：有人来找总监（一次一个）；cast.learn：人物卡上攒下的认识
- */
-interface IntegHost {
-  attention?: { mark(key: string, at: Anchor | null, icon?: string, tone?: Tone): void };
-  visits?: { push(v: { who: string; f: string; card?: KitCard; line?: string }): unknown };
-}
-type LearnCast = { learn?: (id: string, icon: string, text: string) => void };
-
 export function presentClinic(host: GameHost): void {
   registerClinicIcons();
   const { game: g, play, hud, kit } = host;
-  const integ = host as GameHost & IntegHost;
-  /** 头顶标记：有注意力预算走预算，没有自己画 */
-  const mark = (key: string, at: Anchor | null, icon?: string, tone?: Tone) =>
-    integ.attention ? integ.attention.mark(key, at, icon, tone) : kit.mark(key, at, icon, tone);
-  const learnCast = (id: string, icon: string, text: string) =>
-    (host.cast as (typeof host.cast & LearnCast) | null)?.learn?.(id, icon, text);
+  /** 头顶标记走注意力预算（托付 / 要你回应 = 10；修东西、门口排队的 5） */
+  const mark = (key: string, at: Anchor | null, icon?: string, tone?: Tone, priority = 10) =>
+    host.attention.mark(key, at, icon, { tone, priority });
+  const nameZh = (id: string) => host.cast?.nameOf(id) ?? CAST.get(id)?.nameZh ?? id;
   const ck = createClinicKit(host);
   const fx = ck ? createClinicFx(ck) : null;
   const chart = mountChart(() => void openChartCard());
@@ -260,7 +252,6 @@ export function presentClinic(host: GameHost): void {
   let faultKey = '';
   const puffs: (THREE.Object3D & { userData: { age: number } })[] = [];
   const fresh = new Set<string>();
-  const liked = new Set<string>();
   const made = new Map<string, THREE.Object3D>();
   const once = (k: string, mk: () => THREE.Object3D) => {
     let o = made.get(k);
@@ -579,7 +570,7 @@ export function presentClinic(host: GameHost): void {
     try {
       const opts = S6.REMEDIES.map((r) =>
         v.repeat && v.prev === r
-          ? { id: r, icon: `s6-${r}-x`, label: TXT.remX(TXT.rem[r]) }
+          ? { id: r, icon: `s6-${r}-x`, label: TXT.rem[r] }
           : { id: r, icon: REMEDY_ICON[r], label: TXT.rem[r] },
       );
       if (S6.canHandoff(g)) opts.push({ id: 'hand' as S6.Remedy, icon: 's6-dale', label: TXT.rem.hand });
@@ -651,51 +642,18 @@ export function presentClinic(host: GameHost): void {
     });
   }
 
-  // ── 开对了的人第二天来道谢（有来访队列走队列；没有就站在穿线间门口等你路过） ──
-  const thanks: string[] = [];
-  let thanker: THREE.Object3D | null = null;
-  let thankerWho = '';
-  let thankerBlock: (() => void) | null = null;
+  // ── 开对了的人第二天来找总监道谢（来访队列：他在哪就在哪等，走过去点他） ──
+  const thankers = new Map<string, THREE.Object3D>();
+  function sendThankerAway(who: string) {
+    const o = thankers.get(who);
+    if (!o) return;
+    thankers.delete(who);
+    later(2.5, () => walk(o, fromNearest(o, [...HALL].reverse()), () => remove(o)));
+  }
   function thankLine(who: string) {
     const c = [...st().history].reverse().find((h) => h.who === who);
     const kase = c ? S6.CASE_BY_ID[c.case] : null;
     return TXT.better(kase ? TXT.sym[kase.symptom] : '');
-  }
-  function thankCard(who: string): KitCard {
-    return { icon: 's6-thumb', who, title: nameZh(who), rows: [{ icon: 's6-thumb', text: thankLine(who) }], sec: 5 };
-  }
-  function spawnThanker() {
-    if (thanker || !thanks.length || !ck) return;
-    const who = thanks[0];
-    const o = ck.person(who, 'thank');
-    if (!o) return;
-    const [x, z] = HALL[0];
-    o.position.set(x, 0, z);
-    scene.add(o);
-    thanker = o;
-    thankerWho = who;
-    thankerBlock = play.blockPerson(o, 0.3);
-    walk(o, [...HALL.slice(1, 3), THANK], () => {
-      o.rotation.y = Math.PI;
-      o.userData.pose?.('idle', 0);
-    });
-  }
-  function thankerDone() {
-    const o = thanker;
-    thanks.shift();
-    thanker = null;
-    thankerWho = '';
-    thankerBlock?.();
-    thankerBlock = null;
-    mark('s6:th', null);
-    if (o) walk(o, fromNearest(o, [...HALL].reverse()), () => remove(o));
-  }
-  function meetThanker() {
-    if (!thanker) return;
-    const who = thankerWho;
-    say(thankLine(who), 's6-thumb', 3, whoOf(who));
-    void kit.card(thankCard(who));
-    thankerDone();
   }
 
   // ── 互动点（每个点一个自己的向量：play 会拿着 at() 的返回值；priority ≥ 1，比演员表里的人优先） ──
@@ -704,7 +662,6 @@ export function presentClinic(host: GameHost): void {
   const vCt = new THREE.Vector3();
   const vFix = new THREE.Vector3();
   const vBd = new THREE.Vector3();
-  const vTh = new THREE.Vector3();
   play.add({
     id: 's6:pt',
     at: () => (win ? headPt(win, vPt) : vPt.set(WAIT[0], -50, WAIT[1])),
@@ -754,14 +711,6 @@ export function presentClinic(host: GameHost): void {
     stand: () => BOARD_STAND,
     label: () => (indoors() && onFirst() && boardObj ? TXT.board : ''),
     onUse: () => void openBoard(),
-  });
-  play.add({
-    id: 's6:th',
-    at: () => (thanker ? headPt(thanker, vTh) : vTh.set(THANK[0], -50, THANK[1])),
-    radius: 2.2,
-    priority: 3,
-    label: () => (thanker && !walking(thanker) ? TXT.talk : ''),
-    onUse: () => meetThanker(),
   });
   play.add({
     id: 's6:ct',
@@ -891,7 +840,7 @@ export function presentClinic(host: GameHost): void {
   function syncFault() {
     const f = S6.fault(g);
     // 头顶红圆牌：能修 = 扳手；修错了零件在路上 = 钟
-    if (f) mark('s6:fault', thingPos(f.thing), S6.fixWait(g) > 0 ? 'clock' : 'wrench', 'loss');
+    if (f) mark('s6:fault', thingPos(f.thing), S6.fixWait(g) > 0 ? 'clock' : 'wrench', 'loss', 5);
     else mark('s6:fault', null);
     const key = f ? `${f.thing}:${f.cause}` : '';
     if (key === faultKey) return;
@@ -932,19 +881,7 @@ export function presentClinic(host: GameHost): void {
     const who = ev.data?.who as string;
     if (ev.data?.repeat || ev.data?.queued) return;
     const c = S6.CASE_BY_ID[ev.data?.case as string];
-    if (integ.visits && c)
-      integ.visits.push({
-        who,
-        f: 's6',
-        line: TXT.arrive(nameZh(who)),
-        card: {
-          icon: `s6-${c.symptom}`,
-          who,
-          title: nameZh(who),
-          rows: [{ icon: 'racket', text: TXT.sym[c.symptom] }],
-        },
-      });
-    else say(TXT.arrive(nameZh(who)), 'racket', 3);
+    if (c) say(TXT.arrive(nameZh(who)), 'racket', 3);
   });
   g.on('s6/queue', (ev) => say(TXT.queue(nameZh(ev.data?.who as string)), 'clock', 3));
   g.on('s6/advice', (ev) => {
@@ -954,9 +891,47 @@ export function presentClinic(host: GameHost): void {
     const who = ev.data?.who as string;
     const c = S6.CASE_BY_ID[ev.data?.case as string];
     host.cast?.nudge(who, ev.data?.favor as number, `穿线台开的方子管用，${c ? TXT.sym[c.symptom] : ''}好了`);
-    // 他来找总监说一句（来访队列；没有就站在穿线间门口等你路过）
-    if (integ.visits) integ.visits.push({ who, f: 's6', line: thankLine(who), card: thankCard(who) });
-    else if (!thanks.includes(who)) thanks.push(who);
+    // 他来找总监说一句（来访队列）。他今天在俱乐部（演员表里对得上）就在他在的地方等你；
+    // 对不上（不在场景里）就自己走到穿线间门口的商店街上等——开对的人总能见着
+    let stand: THREE.Object3D | null = null;
+    if (!host.cast?.objOf(who) && ck) {
+      const o = ck.person(who, 'thank');
+      if (o) {
+        const [x, z] = HALL[0];
+        o.position.set(x, 0, z);
+        scene.add(o);
+        stand = o;
+        thankers.set(who, o);
+        walk(o, [...HALL.slice(1, 3), THANK], () => {
+          o.rotation.y = Math.PI;
+          o.userData.pose?.('idle', 0);
+        });
+      }
+    }
+    host.visits.push({
+      id: `s6:thanks:${who}`,
+      who: stand ?? who,
+      f: 's6',
+      icon: 's6-thumb',
+      expires: 8 * 60,
+      open: () => {
+        say(thankLine(who), 's6-thumb', 3, whoOf(who));
+        void kit.card({
+          icon: 's6-thumb',
+          who,
+          title: nameZh(who),
+          rows: [{ icon: 's6-thumb', text: thankLine(who) }],
+          sec: 5,
+        });
+        sendThankerAway(who);
+      },
+    });
+  });
+  g.on('core/dawn', () => {
+    for (const who of [...thankers.keys()]) {
+      host.visits.cancel(`s6:thanks:${who}`);
+      sendThankerAway(who);
+    }
   });
   g.on('s6/dale', (ev) => {
     const who = ev.data?.who as string;
@@ -970,7 +945,7 @@ export function presentClinic(host: GameHost): void {
       const from = ev.data?.from === 'dale' ? 'dale' : 'teodora';
       say(kase.lesson, REMEDY_ICON[kase.cure], 4, whoOf(from));
       const who = ev.data?.who as string;
-      if (who) learnCast(who, `s6-${kase.symptom}`, kase.cause);
+      if (who) host.cast?.learn(who, `s6-${kase.symptom}`, kase.cause);
       return;
     }
     const f = S6.FAULTS.find((d) => `f:${d.thing}:${d.cause}` === ev.data?.fault);
@@ -1010,11 +985,22 @@ export function presentClinic(host: GameHost): void {
     const t = ev.data?.thing as S6.FaultThing;
     say(`${TXT.thing[t]}坏了`, 'wrench', 3);
   });
-  g.on('core/dawn', () => {
-    // 昨天没来道谢的就算了（新的一天只等今天的）
-    if (thanker) thankerDone();
-    thanks.length = 0;
-  });
+
+  // ── 今天的传闻（天亮时报一条，一句人话、不带数）：今天有人要见分晓，场上的人会先嘀咕 ──
+  const tellRumor = () => {
+    const s = st();
+    const day = g.s.clock.day;
+    const o = s.outcomes.find((x) => x.day <= day && x.right !== null);
+    if (!o) return;
+    const kase = S6.CASE_BY_ID[o.case];
+    if (!kase) return;
+    const line = o.right
+      ? `${nameZh(o.who)}说这两天打得挺顺`
+      : `${nameZh(o.who)}的${TXT.sym[kase.symptom]}好像更厉害了`;
+    host.rumors.offer({ f: 's6', line, who: o.who });
+  };
+  tellRumor();
+  g.on('core/dawn', tellRumor);
 
   // ── 安静区：总监在穿线间、在场边看他、在坏了的东西旁边时，场景里的人不抢动作键、点屏幕不选人 ──
   const near = (o: THREE.Object3D | null, r: number) => {
@@ -1027,7 +1013,6 @@ export function presentClinic(host: GameHost): void {
     const p = play.state();
     if ((s.visit || s.waiting) && p.x > -58.2 && p.x < -53.4 && p.z > -33 && p.z < -21.6 && p.y < 2) return true;
     if (s.visit?.where === 'court' && near(court, 7)) return true;
-    if (thanker && near(thanker, 3)) return true;
     const f = s.fault;
     if (f) {
       const [x, z] = THING_AT[f.thing];
@@ -1087,7 +1072,7 @@ export function presentClinic(host: GameHost): void {
     if (queued && w) {
       const left = Math.max(0, w.until - (g.s.clock.day * 1440 + g.s.clock.minute));
       kit.ring('s6:q', queued, left / S6.QUEUE_PATIENCE, undefined, 'gold');
-      mark('s6:q', queued, 'clock', 'loss');
+      mark('s6:q', queued, 'clock', 'loss', 5);
     }
     // 头顶小圆牌：在穿线间等你的（金，症状图标）、在场上等你看挥拍的（奶油，眼睛）
     if (v && win && v.where === 'window' && !v.seen.includes('ask'))
@@ -1109,25 +1094,6 @@ export function presentClinic(host: GameHost): void {
       const p = play.state();
       if (indoors() || Math.hypot(p.x - court.position.x, p.z - court.position.z) > 30) dropCourt();
     }
-    // 开对了的人：今天在场上碰见他，头顶一个点赞（不飘好感的数）
-    for (const id of s.betterToday) {
-      const o = host.cast?.objOf(id) ?? null;
-      if (o) {
-        mark(`s6:like:${id}`, o, 's6-thumb', 'gain');
-        liked.add(id);
-      } else mark(`s6:like:${id}`, null);
-    }
-    for (const id of liked)
-      if (!s.betterToday.includes(id)) {
-        liked.delete(id);
-        mark(`s6:like:${id}`, null);
-      }
-    // 来道谢的（没有来访队列时）：穿线台开着的时候来，到 17 点没碰上就走了
-    const mNow = g.s.clock.minute;
-    if (!thanker && thanks.length && mNow >= S6.OPEN && mNow < S6.LAST_IN) spawnThanker();
-    if (thanker && mNow >= S6.LAST_IN) thankerDone();
-    if (thanker && !walking(thanker)) mark('s6:th', thanker, 's6-thumb', 'gain');
-    else mark('s6:th', null);
     syncBoard();
     // 走路（更疼的人一瘸一拐、走得慢）
     for (let i = walkers.length - 1; i >= 0; i--) {
@@ -1166,12 +1132,12 @@ export function presentClinic(host: GameHost): void {
     }
     // 显隐：会所里的只在总监在会所一层时画；外面的只在总监在外面时画
     const inn = indoors();
-    for (const o of [win, queued, thanker])
+    for (const o of [win, queued, ...thankers.values()])
       if (o) o.visible = inn && onFirst() && insideHouse(o.position.x, o.position.z);
     if (boardObj) boardObj.visible = inn && onFirst();
-    // 送走的人（走在路上，已经不是 win / queued / thanker）
+    // 送走的人（走在路上，已经不是 win / queued）
     for (const wk of walkers)
-      if (wk.obj !== win && wk.obj !== queued && wk.obj !== thanker)
+      if (wk.obj !== win && wk.obj !== queued && ![...thankers.values()].includes(wk.obj))
         wk.obj.visible = inn && onFirst() && insideHouse(wk.obj.position.x, wk.obj.position.z);
     if (racket) racket.visible = inn && onFirst();
     if (court) court.visible = !inn;
