@@ -4,7 +4,7 @@
 // 契约：事件 s6/advice { who, case, right }、s6/comeback { who }、s6/fix { thing, right }
 // 另外发：s6/arrive { who, case, repeat }、s6/queue { who }（你走开时又来一位，在窗口等）、s6/probe { who, probe }、s6/court { who }、
 //        s6/better { who, favor }、s6/handoff { who }、s6/dale { who, case }（戴尔第二天的回话）、s6/left { who, favor, queued? }、
-//        s6/tier { tier }、s6/fault { thing }、s6/fault-look { thing, cause, deep }
+//        s6/tier { tier }、s6/lesson { case, from }（学到一条经验）、s6/fault { thing }、s6/fault-look { thing, cause, deep }
 // 查询：s6.visit()、s6.waiting()、s6.boost(who)、s6.fault()
 //
 // 好感在演员表里（clubwalk/cast，不在游戏状态里）：这里只算"该变多少"放进事件的 data.favor / data.gossip，演出层收到事件调 cast.nudge。
@@ -111,8 +111,10 @@ export interface S6State {
   right: number;
   wrong: number;
   handed: number;
-  /** 看过几次拍子（前几次特奥多拉会帮着点一句） */
+  /** 看过几次拍子 */
   looks: number;
+  /** 攒下的经验（病例 id，按学到的先后）：穿线台的本子上看得到 */
+  lessons: string[];
   /** 熟练档（开对 3 个 → 1，开对 7 个 → 2） */
   tier: number;
   recent: string[];
@@ -153,10 +155,12 @@ export const FIX_GAIN = 20;
 export const BOTCH_COST = 40;
 export const BOTCH_WAIT = 30;
 export const DOWN_COST = 30;
+/**
+ * 查一样大概花总监多少游戏分钟（演出里的时间，对照测试和文档用）：说话 2、看拍子 3、看挥拍 = 会所到球场走个来回约 95 米 × 2 + 看 3 秒 ≈ 60
+ */
+export const PROBE_MIN: Record<Probe, number> = { ask: 2, racket: 3, swing: 60 };
 /** 熟练：开对几个升一档 */
 export const TIER_AT = [3, 7];
-/** 前几次看拍子特奥多拉帮着点一句 */
-export const TEACH_LOOKS = 3;
 /** 熟练档 2：穿线费 ×1.5 */
 export const feeOf = (remedy: Remedy, tier: number) => Math.round(FEE[remedy] * (tier >= 2 ? 1.5 : 1));
 
@@ -192,6 +196,7 @@ function initState(): S6State {
     wrong: 0,
     handed: 0,
     looks: 0,
+    lessons: [],
     tier: 0,
     recent: [],
     seq: 0,
@@ -567,6 +572,17 @@ export function fixFault(g: Game, fix: FixId): FixResult | null {
   return { thing: f.thing, right, cash, botched: f.botched };
 }
 
+/** 见分晓以后学到一条经验（学过的不重复记）→ 事件 s6/lesson { case, from } */
+function learn(g: Game, s: S6State, c: CaseDef, from: 'teodora' | 'dale') {
+  if (s.lessons.includes(c.id)) return;
+  s.lessons.push(c.id);
+  g.emit({ f: 's6', type: 'lesson', data: { case: c.id, from } });
+}
+/** 本子上的经验（新的在前） */
+export function lessons(g: Game): CaseDef[] {
+  return [...st(g).lessons].reverse().map((id) => CASE_BY_ID[id]).filter((c): c is CaseDef => !!c);
+}
+
 // ── 时间 ────────────────────────────────────────────────────────────────────────
 
 function gossipOf(who: string): string[] {
@@ -585,6 +601,7 @@ function settleOutcomes(g: Game, s: S6State) {
       s.outcomes = s.outcomes.filter((x) => x !== o);
       g.log({ f: 's6', key: 'dale', text: `戴尔：${nameOf(o.who)}是${c.cause}，${REM_TEXT[c.cure]}就好` });
       g.emit({ f: 's6', type: 'dale', data: { who: o.who, case: o.case } });
+      learn(g, s, c, 'dale');
       continue;
     }
     if (o.right) {
@@ -603,6 +620,7 @@ function settleOutcomes(g: Game, s: S6State) {
         cash: BOOST_FEE,
       });
       g.emit({ f: 's6', type: 'better', data: { who: o.who, case: o.case, favor } });
+      learn(g, s, c, 'teodora');
       const tier = TIER_AT.filter((n) => s.right >= n).length;
       if (tier > s.tier) {
         s.tier = tier;
@@ -616,6 +634,7 @@ function settleOutcomes(g: Game, s: S6State) {
     s.outcomes = s.outcomes.filter((x) => x !== o);
     s.wrong += 1;
     const gossip = gossipOf(o.who);
+    learn(g, s, c, 'teodora');
     if (o.fee) g.earn('s6', 'refund', `${nameOf(o.who)}回来更疼，退钱`, -o.fee);
     g.repDelta(-1);
     if (o.repeat) {

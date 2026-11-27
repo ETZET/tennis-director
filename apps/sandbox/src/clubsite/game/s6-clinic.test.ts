@@ -19,13 +19,16 @@ import {
   HAND_COST,
   handoff,
   lbsMark,
+  lessons,
   lookFault,
+  PROBE_MIN,
   PROBES,
   patientPool,
   prescribe,
   probe,
   probeKey,
   REMEDIES,
+  type Probe,
   type S6State,
   spawnVisit,
   toCourt,
@@ -57,14 +60,13 @@ describe('S6 病例表', () => {
     expect(new Set(elbow)).toEqual(new Set(['lower', 'grip', 'lesson', 'physio']));
     for (const c of CASES) expect(REMEDIES).toContain(c.cure);
   });
-  it('任意两样查法合起来一定分得出来', () => {
-    for (const [sym, cs] of bySym())
-      for (const a of PROBES)
-        for (const b of PROBES) {
-          if (a >= b) continue;
-          const keys = cs.map((c) => `${probeKey(c, a)}#${probeKey(c, b)}`);
-          expect(new Set(keys).size, `${sym} ${a}+${b}`).toBe(cs.length);
-        }
+  it('看拍子 + 看挥拍一定分得出来；问 + 看拍子（不用走）每个症状都剩一对分不开的', () => {
+    for (const [sym, cs] of bySym()) {
+      const full = cs.map((c) => `${probeKey(c, 'racket')}#${probeKey(c, 'swing')}`);
+      expect(new Set(full).size, `${sym} racket+swing`).toBe(cs.length);
+      const cheap = cs.map((c) => `${probeKey(c, 'ask')}#${probeKey(c, 'racket')}`);
+      expect(new Set(cheap).size, `${sym} ask+racket`).toBe(cs.length - 1);
+    }
   });
   it('只查一样永远分不全：每一样查法在每个症状里都至少有两个病例看着一样', () => {
     for (const [sym, cs] of bySym())
@@ -87,7 +89,7 @@ describe('S6 病例表', () => {
     expect(FEE.physio).toBe(0);
     expect(FEE.lesson).toBe(60);
   });
-  it('candidates：查到的线索越多，剩下的可能越少，两样就剩一个', () => {
+  it('candidates：真伤了的陷阱，问和看拍子都分不开，看了挥拍才剩一个', () => {
     const { g } = mk();
     g.setClock(1, 9 * 60);
     spawnVisit(g, { who: 'harold', case: 'elbow-hurt' });
@@ -100,6 +102,8 @@ describe('S6 病例表', () => {
         .sort(),
     ).toEqual(['elbow-hurt', 'elbow-tight']);
     probe(g, 'ask');
+    expect(candidates(v()).length).toBe(2);
+    probe(g, 'swing');
     expect(candidates(v()).map((c) => c.id)).toEqual(['elbow-hurt']);
     expect(lbsMark(v().facts.lbs)).toBe('high');
   });
@@ -172,6 +176,9 @@ describe('S6 穿线台', () => {
     expect(evs.find((e) => e.type === 'better')?.data).toMatchObject({ who: 'harold', favor: FAVOR.better });
     expect(s().right).toBe(1);
     expect(s().betterToday).toContain('harold');
+    // 学到一条经验，记在本子上；同一条不重复记
+    expect(evs.find((e) => e.type === 'lesson')?.data).toMatchObject({ case: 'elbow-tight', from: 'teodora' });
+    expect(lessons(g).map((c) => c.id)).toEqual(['elbow-tight']);
     expect(g.s.today.some((l) => l.key === 'better' && l.amount === BOOST_FEE)).toBe(true);
     expect(g.query<(w: string) => boolean>('s6.boost')('harold')).toBe(true);
     expect(g.s.log.some((l) => l.key === 'better' && l.who === 'harold')).toBe(true);
@@ -247,6 +254,7 @@ describe('S6 穿线台', () => {
     g.setClock(2, 12 * 60);
     expect(evs.find((e) => e.type === 'dale')?.data).toMatchObject({ who: 'harold', case: 'buzz-frame' });
     expect(g.s.log.some((l) => l.key === 'dale' && l.text.includes('拍框'))).toBe(true);
+    expect(evs.find((e) => e.type === 'lesson')?.data).toMatchObject({ case: 'buzz-frame', from: 'dale' });
     expect(s().right).toBe(0);
   });
 
@@ -292,6 +300,71 @@ describe('S6 穿线台', () => {
     const g2 = createGame(5, FEATURES, JSON.parse(g.save()));
     expect(visit(g2)).toEqual(visit(g));
     expect(g2.query<() => unknown>('s6.visit', () => 'none')()).toEqual(visit(g));
+  });
+});
+
+describe('S6 打法对照（第二节第 3 条）：三种查法各看 20 个病人', () => {
+  /** 一个机器人：每天来一位，按 probes 查，在剩下的可能里随手挑一个开；复诊时三样都查 */
+  const run = (probes: Probe[], seed = 3) => {
+    const g = createGame(seed, FEATURES);
+    const s = g.st<S6State>('s6');
+    s.next = { day: 999, minute: 0 };
+    s.nextFault = { day: 999, minute: 0 };
+    const pool = patientPool();
+    let favor = 0;
+    let minutes = 0;
+    let lost = 0;
+    g.on('*', (e) => {
+      if (e.f !== 's6') return;
+      if (e.type === 'advice' || e.type === 'better') favor += e.data?.favor as number;
+      if (e.type === 'comeback') {
+        favor += (e.data?.favor as number) + (e.data?.gossip as string[]).length * FAVOR.gossip;
+        if (e.data?.giveUp) lost++;
+      }
+    });
+    const treat = (ps: Probe[]) => {
+      const v = visit(g);
+      if (!v) return;
+      for (const p of ps) {
+        probe(g, p);
+        minutes += PROBE_MIN[p];
+      }
+      const left = candidates(v);
+      const pickOne = left[Math.floor(g.rng('bot')() * left.length) % left.length];
+      prescribe(g, pickOne.cure);
+    };
+    const cash0 = g.s.cash;
+    for (let i = 0; i < 24; i++) {
+      const d = i + 1;
+      g.setClock(d, 9 * 60);
+      if (i < 20) {
+        spawnVisit(g, { who: pool[i % pool.length], case: CASES[(i * 5) % CASES.length].id });
+        treat(probes);
+      }
+      g.setClock(d, 16 * 60);
+      if (visit(g)?.repeat) treat(['ask', 'racket', 'swing']);
+      g.setClock(d, 23 * 60);
+    }
+    return { right: s.right, wrong: s.wrong, cash: g.s.cash - cash0, favor: Math.round(favor * 10) / 10, minutes, lost };
+  };
+  it('不查 < 只问 < 问 + 看拍子 < 看拍子 + 看挥拍（开对的、钱、好感都分得出高低）；但走一趟花的时间多一倍以上', () => {
+    const guess = run([]);
+    const ask = run(['ask']);
+    const cheap = run(['ask', 'racket']);
+    const full = run(['ask', 'racket', 'swing']);
+    // 表（写进 clinic.md）
+    console.log(JSON.stringify({ guess, ask, cheap, full }));
+    expect(full.wrong).toBe(0);
+    expect(guess.wrong).toBeGreaterThan(cheap.wrong);
+    expect(cheap.wrong).toBeGreaterThan(0);
+    expect(full.cash).toBeGreaterThan(cheap.cash);
+    expect(cheap.cash).toBeGreaterThan(guess.cash);
+    expect(full.favor).toBeGreaterThan(cheap.favor);
+    expect(cheap.favor).toBeGreaterThan(guess.favor);
+    // 代价：查全要走一趟，20 个病人下来花的时间是不走的两倍以上（不走的还含复诊补查的时间）
+    expect(full.minutes).toBeGreaterThan(cheap.minutes * 2);
+    // 不走也不是白给：钱能拿到查全的六成以上（所以"走不走"是真的取舍）
+    expect(cheap.cash / full.cash).toBeGreaterThan(0.6);
   });
 });
 

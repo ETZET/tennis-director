@@ -1,7 +1,8 @@
 // S6 的病例表和故障表（纯数据）。子代理 CLINIC。
-// 设计（docs/lab/2026-11-26-stier/clinic.md，第 2 版）：同一个症状几种原因，每种原因一个对的方子。三种查法（问、看拍子、看挥拍）
-// 每一种都只能把候选分成两堆（单看一样永远剩两个），任意两样合起来一定分得出来（单测守着）。所以"问 + 看拍子"（不用走）和
-// "看挥拍"（要走一趟）各有用处，不是哪一样通吃。陷阱：真伤了的人拍子也偏紧，和"线太紧"看着一模一样。
+// 设计（docs/lab/2026-11-26-stier/clinic.md，第 3 版）：同一个症状几种原因，每种原因一个对的方子。三种查法（问、看拍子、看挥拍）
+// 单看一样永远分不全；"问 + 看拍子"（不用走）每个症状里都剩一对分不开的（一半多的病例要蒙），"看拍子 + 看挥拍"（要走一趟）一定分得出来
+// （单测守着）。陷阱：真伤了的人拍子和"线太紧"的一模一样、问出来也一样，只有看他挥拍才分得开。
+// 每个病例带一条"经验"（lesson）：见分晓以后特奥多拉 / 戴尔说的一句，记在穿线台的本子上（S6 的状态里），玩家下次凭它判断。
 
 /** 症状（会员说的） */
 export type Symptom = 'elbow' | 'long' | 'buzz' | 'snap';
@@ -13,7 +14,7 @@ export type Probe = 'ask' | 'racket' | 'swing';
 export const PROBES: readonly Probe[] = ['ask', 'racket', 'swing'];
 
 /** 问他：他说的那句（演出层按 id 挑字） */
-export type AskClue = 'week' | 'month' | 'recent' | 'always' | 'sudden' | 'while' | 'practice' | 'fresh';
+export type AskClue = 'week' | 'month' | 'recent' | 'sudden' | 'while' | 'practice' | 'fresh';
 /** 看他挥拍：看到的样子 */
 export type SwingClue = 'shake' | 'clench' | 'float' | 'brush' | 'ok' | 'frame';
 
@@ -54,6 +55,8 @@ export interface CaseDef {
   racket: RacketFacts;
   /** 真正的原因（一句，复诊卡、戴尔第二天的回话、日志用） */
   cause: string;
+  /** 经验（≤ 14 字，见分晓以后记在本子上）：看到什么 → 多半是什么 */
+  lesson: string;
 }
 
 const R = (
@@ -81,6 +84,7 @@ export const CASES: readonly CaseDef[] = [
     swing: 'shake',
     racket: R(63, 'poly', 'new'),
     cause: '线穿得太紧，震到手肘',
+    lesson: '线紧又甩手腕，降磅',
   },
   {
     id: 'elbow-grip',
@@ -90,6 +94,7 @@ export const CASES: readonly CaseDef[] = [
     swing: 'clench',
     racket: R(54, 'multi', 'new', { grip: 'small' }),
     cause: '握把小了一号，越握越紧',
+    lesson: '指节发白，多半握把小',
   },
   {
     id: 'elbow-wrist',
@@ -99,26 +104,29 @@ export const CASES: readonly CaseDef[] = [
     swing: 'shake',
     racket: R(55, 'poly', 'old'),
     cause: '单反全靠手腕甩，动作的毛病',
+    lesson: '线不紧还甩腕，是动作',
   },
   // 陷阱：真伤了的拍子也偏紧，和"线太紧"看着一样；对的是不收钱的理疗
   {
     id: 'elbow-hurt',
     symptom: 'elbow',
     cure: 'physio',
-    ask: 'month',
+    ask: 'week',
     swing: 'clench',
     racket: R(60, 'poly', 'new'),
     cause: '肌腱伤了，拍子帮不上',
+    lesson: '指节发白线又紧，是伤',
   },
   // ── 球老出底线（三种）：问只分出"一直这样"，拍子只分出"线松了"，挥拍只分出"挥得猛" ──
   {
     id: 'long-dead',
     symptom: 'long',
     cure: 'raise',
-    ask: 'recent',
+    ask: 'while',
     swing: 'float',
     racket: R(44, 'multi', 'fray'),
     cause: '线松了、起毛，球弹出去没准',
+    lesson: '线松起毛，球就飘',
   },
   {
     id: 'long-soft',
@@ -128,15 +136,17 @@ export const CASES: readonly CaseDef[] = [
     swing: 'brush',
     racket: R(52, 'multi', 'new'),
     cause: '挥得猛还用软线，球压不住',
+    lesson: '拍头快配软线，压不住',
   },
   {
     id: 'long-open',
     symptom: 'long',
     cure: 'lesson',
-    ask: 'always',
+    ask: 'recent',
     swing: 'float',
     racket: R(53, 'multi', 'new'),
     cause: '拍面打开托着打，动作的毛病',
+    lesson: '线没毛病还飘，是动作',
   },
   // ── 拍子震手（三种）：问只分出"突然"，拍子只分出"硬线打死了"，挥拍只分出"打框" ──
   {
@@ -147,6 +157,7 @@ export const CASES: readonly CaseDef[] = [
     swing: 'ok',
     racket: R(55, 'multi', 'new', { damp: false }),
     cause: '避震器掉了',
+    lesson: '挥得顺、避震器没了',
   },
   {
     id: 'buzz-dead',
@@ -156,16 +167,18 @@ export const CASES: readonly CaseDef[] = [
     swing: 'ok',
     racket: R(49, 'poly', 'old'),
     cause: '硬线打死了，又硬又震',
+    lesson: '硬线旧了，又硬又震',
   },
   // 避震器也掉了（不相干）：只看拍子会开成"加避震器"
   {
     id: 'buzz-frame',
     symptom: 'buzz',
     cure: 'lesson',
-    ask: 'while',
+    ask: 'sudden',
     swing: 'frame',
     racket: R(55, 'multi', 'new', { damp: false }),
     cause: '老打在拍框上，不是拍子的事',
+    lesson: '擦框的人换什么都震',
   },
   // ── 线老断（三种）：问只分出"刚穿就断"，拍子只分出"断在中间"，挥拍只分出"打框" ──
   {
@@ -176,6 +189,7 @@ export const CASES: readonly CaseDef[] = [
     swing: 'brush',
     racket: R(53, 'multi', 'snapMid'),
     cause: '刷上旋太猛，软线磨断了',
+    lesson: '断在中间，是磨断的',
   },
   {
     id: 'snap-tight',
@@ -185,15 +199,17 @@ export const CASES: readonly CaseDef[] = [
     swing: 'brush',
     racket: R(64, 'poly', 'snapEdge'),
     cause: '穿得太紧，线在边上崩了',
+    lesson: '拍头快线又紧，边上崩',
   },
   {
     id: 'snap-frame',
     symptom: 'snap',
     cure: 'lesson',
-    ask: 'practice',
+    ask: 'fresh',
     swing: 'frame',
     racket: R(61, 'poly', 'snapEdge'),
     cause: '老打在拍框边上，线磨断的',
+    lesson: '擦框的人线断在边上',
   },
 ];
 
