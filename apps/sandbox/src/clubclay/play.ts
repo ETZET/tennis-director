@@ -502,6 +502,7 @@ export function setupClayPlay(o: {
     if (statAcc > 0.5) {
       statAcc = 0;
       showStats();
+      syncPuddles();
     }
     crew.update(dt);
   };
@@ -520,13 +521,97 @@ export function setupClayPlay(o: {
     return { n, p };
   };
   let puddleWas = 0;
+  // 积水看得见：积水的格子上一片亮的水（反光），不写字
+  const PUD_N = 24;
+  const pudMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.95, 0.02, 0.6),
+    ctx.mat('jug' as never, { noShadowReceive: true, bands: [-2, -1] }),
+    PUD_N,
+  );
+  const glintMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.36, 0.02, 0.09),
+    ctx.mat('foam', { noShadowReceive: true, bands: [-2, -1] }),
+    PUD_N,
+  );
+  for (const m of [pudMesh, glintMesh]) {
+    m.castShadow = false;
+    m.frustumCulled = false;
+    m.name = 'clay:puddles';
+    scene.add(m);
+  }
+  const showPuddles = () => {
+    let n = 0;
+    for (let k = 0; k < soak.length && n < PUD_N; k++) {
+      if (soak[k] <= PUDDLE) continue;
+      const x = FAR_RECT.x0 + (k % SX) + 0.5;
+      const z = FAR_RECT.z0 + Math.floor(k / SX) + 0.5;
+      pudMesh.setMatrixAt(n, m4.makeTranslation(x, 0.02, z));
+      glintMesh.setMatrixAt(n, m4.makeTranslation(x - 0.15, 0.035, z - 0.12));
+      n++;
+    }
+    for (let i = n; i < PUD_N; i++) {
+      pudMesh.setMatrixAt(i, zero);
+      glintMesh.setMatrixAt(i, zero);
+    }
+    pudMesh.instanceMatrix.needsUpdate = true;
+    glintMesh.instanceMatrix.needsUpdate = true;
+  };
+  showPuddles();
+  const syncPuddles = (n = backPuddle().p) => {
+    if (n === puddleWas) return;
+    puddleWas = n;
+    crew.puddles(n);
+    showPuddles();
+  };
+  /** 这一样到线了：后场剩下的零碎一下子收齐（0 拖平 · 1 线 · 2 湿），闪一下，门外的会员点头 */
+  const settle = (which: number) => {
+    const st = far.state as {
+      nx: number;
+      nz: number;
+      cx: number;
+      cz: number;
+      hw: number;
+      hd: number;
+      dust: Float32Array;
+      wet: Float32Array;
+      scuff: Float32Array;
+      tape: Float32Array[];
+      lines: { kind: string; c: number; a0: number; a1: number }[];
+      dirtyGrid: boolean;
+      dirtyTape: boolean;
+    };
+    if (which === 1) {
+      st.lines.forEach((l, li) => {
+        const m = Math.ceil((l.a1 - l.a0) / 0.18) + 1;
+        for (let k = 0; k < m; k++) {
+          const along = l.a0 + k * 0.18;
+          if (inBack(l.kind === 'x' ? l.c : along, l.kind === 'x' ? along : l.c)) st.tape[li][k] = 0;
+        }
+      });
+      st.dirtyTape = true;
+    } else {
+      for (let j = 0; j < st.nz; j++)
+        for (let i = 0; i < st.nx; i++) {
+          const x = -st.hw + (i + 0.5) * st.cx;
+          const z = -st.hd + (j + 0.5) * st.cz;
+          if (!inBack(x, z)) continue;
+          const k = j * st.nx + i;
+          if (which === 0) {
+            st.dust[k] = 0;
+            st.scuff[k] = 0;
+          } else st.wet[k] = Math.max(st.wet[k], 0.8);
+        }
+      st.dirtyGrid = true;
+    }
+    crew.flash();
+    crew.react(1);
+  };
   const probe = (): Record<string, number> => {
     const b = backStats(far.state as never);
     const pd = backPuddle();
     // 积水：一格积水扣一成（后场 ≈ 55 格；拐弯处站着多浇一两格还过得去，站着不动浇就不行）
     const puddle = Math.max(0, 1 - pd.p * 0.1);
-    if (pd.p > puddleWas) play.say(D, '积水了', 1.4);
-    puddleWas = pd.p;
+    syncPuddles(pd.p);
     const work = matItem.where === 'held' || brushItem.where === 'held' || hoseItem.where === 'held';
     return {
       smooth: b.smooth,
@@ -575,6 +660,7 @@ export function setupClayPlay(o: {
           // 上一场收工时水管卷回去了：喷头挂在卷盘下面
           if (hoseItem.where !== 'held') reelIn();
           soak.fill(0);
+          showPuddles();
           dragDist = 0;
           for (const k of Object.keys(lineWas)) delete lineWas[k];
           report();
@@ -585,6 +671,12 @@ export function setupClayPlay(o: {
         break;
       case 'clay.staff':
         crew.staff(v as 0 | 1 | 2);
+        break;
+      case 'clay.settle':
+        settle(v);
+        break;
+      case 'clay.react':
+        crew.react(v);
         break;
       case 'clay.impatient':
         crew.impatient(v > 0);

@@ -44,8 +44,23 @@ const TXT = {
   train: `教一个人 −${TRAIN_FEE}`,
   ok: '好',
   staffOn: '员工上岗',
-  ready: '✓',
-  idle: '没干活',
+};
+
+/** 结果卡上会员的一句话（事后的反馈：讲发生了什么，不讲差多少分）。按最差的那一项挑；都好 = 夸 */
+const SAY: Record<string, string> = {
+  smooth: '底线这儿坑坑洼洼的',
+  lines: '线看不清啊',
+  damp: '太干了，一跑就起尘',
+  puddle: '底线后面一滩水',
+  wait: '等了好一阵',
+  ok: '还行，能打',
+  great: '今天这场子真舒服',
+};
+/** 第一次摸对 / 第一次吃亏：日志里一句"因为……"（只记一次），门外的会员说一句（场景的 react 3 / 4 / 5） */
+const TIPS: Record<string, { text: string; react: number }> = {
+  order: { text: '因为先拖平、再扫线，线一遍就干净了', react: 3 },
+  cover: { text: '因为扫完线又拖了一遍，线又被土盖住了', react: 4 },
+  puddle: { text: '因为水管对着一处浇太久，底线后面积了水', react: 5 },
 };
 
 interface PostView {
@@ -161,6 +176,8 @@ interface Shift {
   rush: number;
   /** 这个高峰几点开始（会员几点到门口：等了多久从这里算） */
   rushStart: number;
+  /** 这一班里线最好到过多少（之后掉下去 = 扫完又被拖垫盖了） */
+  linesMax: number;
 }
 
 export function presentJobsGrounds(host: GameHost): void {
@@ -205,6 +222,10 @@ export function presentJobsGrounds(host: GameHost): void {
     tune(p, `${p}.${key}`, v);
   };
   const waitMark = new Map<GroundPost, THREE.Vector3>();
+  /** 头顶标记走注意力预算（INTEG 的 host.attention，出来以后自动用它）；现在先直接画 */
+  type Mark = (key: string, at: THREE.Vector3 | null, icon?: string, tone?: 'loss' | 'plain') => void;
+  const attention = (host as unknown as { attention?: { mark: Mark } }).attention;
+  const mark: Mark = (key, at, icon, tone) => (attention?.mark ?? kit.mark)(key, at, icon, tone);
 
   /** 一个高峰过去了：没人顶 → 约场的人走掉 + 日志 */
   const endRush = (p: GroundPost, key: number) => {
@@ -275,8 +296,8 @@ export function presentJobsGrounds(host: GameHost): void {
         a = new THREE.Vector3(VIEWS[p].waitAt[0], 0.3, VIEWS[p].waitAt[1]);
         waitMark.set(p, a);
       }
-      kit.mark(`jg:${p}`, a, 'hourglass', late ? 'loss' : 'plain');
-    } else kit.mark(`jg:${p}`, null);
+      mark(`jg:${p}`, a, 'hourglass', late ? 'loss' : 'plain');
+    } else mark(`jg:${p}`, null);
   };
 
   /** 现在每项的数：场景的 probe + "会员等了多久"（从高峰开始算） */
@@ -294,11 +315,10 @@ export function presentJobsGrounds(host: GameHost): void {
     const def = POSTS_GROUNDS[p];
     if (!def) return;
     const tier = tierOf(p);
-    kit.bar({
-      icon: VIEWS[p].icon,
-      progress: Math.min(1, elapsed / def.len),
-      dims: def.dims.filter((d) => (d.fromTier ?? 0) <= tier).map((d) => ({ icon: d.icon, v: dims[d.id] ?? 0 })),
-    });
+    // 条上只有岗位和时间：做得怎么样看场子和门外的人，不报分（review-2 第 0 条）
+    void tier;
+    void dims;
+    kit.bar({ icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) });
   };
 
   const tryStart = () => {
@@ -324,6 +344,7 @@ export function presentJobsGrounds(host: GameHost): void {
         okDims: new Set(),
         rush: rushKey(ri),
         rushStart: def.rush[ri][0],
+        linesMax: 0,
       };
       kit.float(host.director, takeOver ? TXT.takeOver : TXT.start, 'plain', VIEWS[p].icon);
       if (takeOver) setOnce(p, 'staff', 'staff', 0);
@@ -334,6 +355,17 @@ export function presentJobsGrounds(host: GameHost): void {
       return;
     }
   };
+
+  /** 第一次摸对 / 吃亏：日志一句"因为……"（存档里有就不再说），门外的会员说一句 */
+  const tip = (p: GroundPost, id: string) => {
+    const key = `tip.${p}.${id}`;
+    const t = TIPS[id];
+    if (!t || g.s.log.some((l) => l.key === key) || tipped.has(key)) return;
+    tipped.add(key);
+    g.log({ f: 's1', key, text: t.text });
+    tune(p, `${p}.react`, t.react);
+  };
+  const tipped = new Set<string>();
 
   /** 干完了：剩下的时段按干完的样子补满，最后一份交给 S1（收班那一刻占六成） */
   const finish = (p: GroundPost, dims: Record<string, number>, elapsed: number) => {
@@ -357,7 +389,8 @@ export function presentJobsGrounds(host: GameHost): void {
     if (!isGround(p)) return;
     kit.bar(null);
     shift = null;
-    kit.float(host.director, TXT.idle, 'loss');
+    // 不写"没干活"：门外的会员白等了
+    tune(p, `${p}.react`, 6);
   });
 
   const tickShift = (dt: number) => {
@@ -375,15 +408,25 @@ export function presentJobsGrounds(host: GameHost): void {
     const dims = dimsNow(p);
     shift.dims = dims;
     showBar(p, elapsed, dims);
-    // 一项刚到线：头上冒个勾
+    // 一项刚到线：不冒勾。场景把这一块收齐、闪一下，门外的会员点头（tune settle）
     const tier = tierOf(p);
+    const SETTLE = ['smooth', 'lines', 'damp'];
     for (const d of def.dims) {
-      if ((d.fromTier ?? 0) > tier || d.id === 'wait') continue;
+      const si = SETTLE.indexOf(d.id);
+      if (si < 0) continue;
       const ok = (dims[d.id] ?? 0) >= (READY[p][d.id] ?? 0.85);
-      if (ok && !shift.okDims.has(d.id)) kit.float(host.director, TXT.ready, 'gain', d.icon);
+      if (ok && !shift.okDims.has(d.id)) {
+        tune(p, `${p}.settle`, si);
+        // 第一次摸对：先拖平、后扫线
+        if (d.id === 'lines' && shift.okDims.has('smooth')) tip(p, 'order');
+      }
       if (ok) shift.okDims.add(d.id);
       else shift.okDims.delete(d.id);
     }
+    // 第一次吃亏：扫过的线又被拖垫盖了；水浇在一处积了水
+    shift.linesMax = Math.max(shift.linesMax, dims.lines ?? 0);
+    if (shift.linesMax > 0.5 && (dims.lines ?? 0) < shift.linesMax - 0.3) tip(p, 'cover');
+    if ((dims.puddle ?? 1) < 0.85) tip(p, 'puddle');
     while (g.s.clock.minute - shift.lastSample >= SAMPLE_MIN) {
       shift.lastSample += SAMPLE_MIN;
       sample(g, dims);
@@ -395,12 +438,20 @@ export function presentJobsGrounds(host: GameHost): void {
     const def = POSTS_GROUNDS[p];
     if (!def) return;
     const trainable = canTrain(game, p);
+    // 主角是等场子的会员的一句话；星放小：总的和每项的都是一格小图标 + 小星
+    const worst = Object.entries(res.dims).sort((a, b) => a[1] - b[1])[0];
+    const line = res.stars === 3 ? SAY.great : worst && worst[1] < 0.75 ? (SAY[worst[0]] ?? SAY.ok) : SAY.ok;
+    const member = host.scene.getObjectByName('crew:member0');
     const pick = await kit.card({
       icon: VIEWS[p].icon,
-      stars: res.stars,
-      rows: def.dims
-        .filter((d) => d.id in res.dims)
-        .map((d) => ({ icon: d.icon, stars: Math.max(0, Math.min(3, Math.round((res.dims[d.id] ?? 0) * 3))) })),
+      title: line,
+      who: member?.visible ? member : undefined,
+      rows: [
+        { icon: VIEWS[p].icon, stars: res.stars },
+        ...def.dims
+          .filter((d) => d.id in res.dims)
+          .map((d) => ({ icon: d.icon, stars: Math.max(0, Math.min(3, Math.round((res.dims[d.id] ?? 0) * 3))) })),
+      ],
       coins: res.coins,
       buttons: trainable
         ? [

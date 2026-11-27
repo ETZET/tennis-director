@@ -48,6 +48,15 @@ export interface ClayCrew {
   sprinklers(n: number): void;
   /** 等久了：门外的会员跺脚、来回走 */
   impatient(on: boolean): void;
+  /**
+   * 门外等的会员的反应（不写字：HUD 只画心情泡，点了才看整句）：1 点头（这一样弄好了）· 2 皱眉 ·
+   * 3 / 4 / 5 一句经验（先拖后扫 / 扫完又拖把线盖了 / 水浇在一处积了水）· 6 白等了
+   */
+  react(kind: number): void;
+  /** 后场有几格积水（进场的会员皱眉、站位往里挪） */
+  puddles(n: number): void;
+  /** 这一样弄好了：后场上闪一下（一阵小土星 / 水星） */
+  flash(): void;
   /** 拖垫压过 (x, z)（世界）宽 w 米：后场散着的球被推走 */
   sweepBalls(x: number, z: number, w: number): void;
   /** 喷灌按定时转一阵 */
@@ -199,6 +208,32 @@ export function createClayCrew(o: {
   const say = (w: { obj: THREE.Object3D }, key: string, text: string | null) =>
     text ? play.bubble(`crew:${key}`, w.obj, text, 2.2) : play.bubble(`crew:${key}`, null);
 
+  let puddleN = 0;
+  const REACT: Record<number, string> = {
+    1: '漂亮',
+    2: '哎呀',
+    3: '先拖后扫，对路',
+    4: '哎呀，线又盖上了',
+    5: '哎呀，水别对着一处浇',
+    6: '哎呀，白等了',
+  };
+  const react = (kind: number) => {
+    const m = members[kind === 1 ? 1 : 0];
+    if (!m.obj.visible || !REACT[kind]) return;
+    // 探头看一眼场子
+    m.obj.rotation.y = -Math.PI / 2;
+    play.say(m.obj, REACT[kind], kind >= 3 ? 2.6 : 1.4);
+  };
+  /** 一阵小星：后场上随机十几处往上蹦一下 */
+  const flash = () => {
+    for (let k = 0; k < 16; k++) {
+      const d = drops[dropNext];
+      dropNext = (dropNext + 1) % DROPS;
+      d.on = true;
+      d.p.set(FAR.x + BACK.x0 + rnd() * (BACK.x1 - BACK.x0), 0.1, FAR.z + BACK.z0 + rnd() * (BACK.z1 - BACK.z0));
+      d.v.set((rnd() - 0.5) * 0.6, 2.6 + rnd() * 1.2, (rnd() - 0.5) * 0.6);
+    }
+  };
   const crowd = (c: Crowd) => {
     if (c === state.crowd) return;
     const was = state.crowd;
@@ -232,7 +267,12 @@ export function createClayCrew(o: {
     say(members[1], 'm1', null);
     if (c === 3 && members[0].obj.visible) play.say(members[0].obj, '哎呀，不等了', 2);
     if (c !== 1) impatient = false;
-    if (c === 2) play.say(members[1].obj, '好了！', 1.6);
+    if (c === 2) {
+      // 后场有积水：皱眉，底线后的那个人往里站
+      if (puddleN > 0) play.say(members[0].obj, '哎呀，底线这儿一滩', 2.2);
+      else play.say(members[1].obj, '好了！', 1.6);
+      members[0].spot = W(DIM.L / 2 + 0.7 - (puddleN > 0 ? 2.6 : 0), 1.2);
+    }
   };
 
   const staff = (s: 0 | 1 | 2) => {
@@ -457,6 +497,11 @@ export function createClayCrew(o: {
     sprinklers,
     spray,
     mess,
+    react,
+    flash,
+    puddles: (n) => {
+      puddleN = n;
+    },
     impatient: (on) => {
       impatient = on;
     },
