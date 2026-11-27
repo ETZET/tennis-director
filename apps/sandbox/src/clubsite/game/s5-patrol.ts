@@ -120,6 +120,8 @@ export interface After {
   done?: boolean;
   /** 演出层见到他时演过了 */
   shown?: boolean;
+  /** 是排队的人（因为总监放过了别人而退订） */
+  queue?: boolean;
 }
 
 export interface S5State {
@@ -165,6 +167,9 @@ const D_FAKE = -1.5;
 const CANCEL_BELOW = 4;
 /** 放过以后好感到这个、又爱交朋友 / 舍得花钱的人第二天带朋友来 / 买课 */
 const BRING_AT = 6;
+/** 排队的会员被你的"放过"气到好感低于这个 → 明天退订（不来了） */
+const QUEUE_CANCEL_BELOW = 3;
+const QUEUE_CANCEL = 40;
 
 // ── 查询（纯） ──
 
@@ -542,32 +547,34 @@ function tieEffects(who: string, skip: Set<string>, line: string): Effect[] {
   return out;
 }
 
-export interface Preview {
-  ticket: { favor: number; cancel: number };
-  pass: { favor: number; bring: number; bringKind: 'bring' | 'lesson' | null; queue: number; rep: number };
+/**
+ * 他这个人的"风险"（只看他是谁、好感多少，不看他今天有没有违规 —— 不泄露查证的答案）：
+ *   cancel = 假如给他开一张单（一项），明天他会退掉订场的钱；bring = 假如放过他，明天他带来的生意
+ */
+export function riskOf(id: string, favor = 5): { cancel: number; bring: number; bringKind: 'bring' | 'lesson' | null } {
+  const st0 = stakeOf(id);
+  const dT = -r1((D_TICKET + D_TICKET_ITEM) * traitK(id));
+  const cancel = st0.cancel && (favor + dT < CANCEL_BELOW || touchy(id)) ? st0.cancel : 0;
+  const bring = st0.bring && favor + D_SPARED >= BRING_AT ? st0.bring : 0;
+  return { cancel, bring, bringKind: bring ? st0.bringKind : null };
 }
-/** 开单 / 放过各会怎样（演出层画在按钮上；照这个算，结果和真的一样） */
-export function preview(g: Game, gid: string, who: string, ctx: PatrolCtx = {}): Preview {
-  const gd = groupDay(g, gid);
-  const fav = ctx.favor?.(who) ?? 5;
-  const now = g.s.clock.minute;
-  const mine = gd ? unlocked(st(g).stage).filter((v) => liable(gd, v, now).includes(who)).length : 0;
-  const dT = -r1((D_TICKET + D_TICKET_ITEM * Math.max(1, mine)) * traitK(who));
-  const st0 = stakeOf(who);
-  const cancel = st0.cancel && (fav + dT < CANCEL_BELOW || touchy(who)) ? st0.cancel : 0;
-  const items = gd ? unlocked(st(g).stage).filter((v) => liable(gd, v, now).length > 0) : [];
-  const off = gd ? new Set(items.flatMap((v) => liable(gd, v, now))) : new Set<string>();
-  const queue = items.length ? (ctx.witnesses?.length ?? 0) : 0;
-  const bring = off.has(who) && st0.bring && fav + D_SPARED >= BRING_AT ? st0.bring : 0;
+
+export interface Preview {
+  /** 开单：罚款的范围（按阶段能开的项）、他每项掉多少好感 */
+  ticket: { feeMin: number; feeMax: number; favorPerItem: number };
+  /** 放过（假如他们真违规）：违规的人 +、排队的人 −、声望、排队的人里明天会退场的钱 */
+  pass: { favor: number; queue: number; rep: number; queueCancel: number };
+}
+/** 两个键上的代价：一律按"假如违规"算，干净的组和违规的组看起来一样 */
+export function preview(g: Game, _gid: string, ctx: PatrolCtx = {}): Preview {
+  const un = unlocked(st(g).stage);
+  const fees = un.map((v) => FEE[v]);
+  const w = ctx.witnesses ?? [];
+  let queueCancel = 0;
+  for (const id of w) if (isMember(id) && (ctx.favor?.(id) ?? 5) + D_QUEUE < QUEUE_CANCEL_BELOW) queueCancel += QUEUE_CANCEL;
   return {
-    ticket: { favor: dT, cancel },
-    pass: {
-      favor: off.has(who) ? D_SPARED : 0,
-      bring,
-      bringKind: bring ? st0.bringKind : null,
-      queue,
-      rep: queue ? -1 : 0,
-    },
+    ticket: { feeMin: Math.min(...fees), feeMax: Math.max(...fees), favorPerItem: -D_TICKET_ITEM },
+    pass: { favor: D_SPARED, queue: w.length, rep: w.length ? -1 : 0, queueCancel },
   };
 }
 
@@ -719,6 +726,8 @@ export interface PassResult {
   /** 明天他带来的生意 */
   bring: number;
   bringKind: 'bring' | 'lesson' | null;
+  /** 排队的人里明天退订的 */
+  queueCancel: string[];
 }
 
 /** 放过这组：真有违规 → 违规的人好感 +（欠你人情，好感够高的明天带生意来）；排队等这片场的人好感 −、声望 −1；明天更容易再犯 */
@@ -734,6 +743,7 @@ export function pass(g: Game, gid: string, who: string, ctx: PatrolCtx = {}): Pa
     rep: 0,
     bring: 0,
     bringKind: null,
+    queueCancel: [],
   };
   if (!gd || gd.verdict || !gd.members.length) return no;
   const now = g.s.clock.minute;
@@ -750,6 +760,13 @@ export function pass(g: Game, gid: string, who: string, ctx: PatrolCtx = {}): Pa
     effects.push({ who: w, delta: D_QUEUE, line: '总监放过了违规的人，不公平', why: 'witness' });
   const rep = witnesses.length ? -1 : 0;
   if (rep) g.repDelta(rep);
+  // 排队的会员被气到底：明天不来了（退订）
+  const queueCancel: string[] = [];
+  for (const id of witnesses)
+    if (isMember(id) && (ctx.favor?.(id) ?? 5) + D_QUEUE < QUEUE_CANCEL_BELOW) {
+      queueCancel.push(id);
+      s.after.push({ who: id, day: s.day + 1, kind: 'cancel', amount: QUEUE_CANCEL, queue: true });
+    }
   // 实打实的回报：好感够高、爱交朋友 / 舍得花钱的人明天带生意来（只算点的这个人）
   const focus = offenders.includes(who) ? who : offenders[0];
   let bring = 0;
@@ -789,7 +806,7 @@ export function pass(g: Game, gid: string, who: string, ctx: PatrolCtx = {}): Pa
     });
   }
   g.emit({ f: 's5', type: 'pass', data: { group: gid, who: focus ?? who, items } });
-  return { ok: true, items, effects, who: focus ?? who, offenders, rep, bring, bringKind };
+  return { ok: true, items, effects, who: focus ?? who, offenders, rep, bring, bringKind, queueCancel };
 }
 
 function trim(s: S5State) {
@@ -869,7 +886,7 @@ export const S5: FeatureDef<S5State> = {
         g.log({
           f: 's5',
           key: 'cancel',
-          text: `因为昨天被总监罚了，${nm}退掉了今天的订场（−${a.amount}）`,
+          text: `−${a.amount} · ${nm}退掉了今天的订场（因为昨天${a.queue ? '总监放过了占场的人' : '被总监罚了'}）`,
           who: a.who,
           cash: -a.amount,
         });
@@ -879,7 +896,7 @@ export const S5: FeatureDef<S5State> = {
         g.log({
           f: 's5',
           key: a.kind,
-          text: `因为昨天总监放了一马，${nm}今天${what}（+${a.amount}）`,
+          text: `+${a.amount} · ${nm}${what}（因为昨天总监放了一马）`,
           who: a.who,
           cash: a.amount,
         });

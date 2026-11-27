@@ -14,6 +14,7 @@ import {
   pendingMarks,
   preview,
   record,
+  riskOf,
   type S5State,
   seen,
   stakeOf,
@@ -120,8 +121,7 @@ describe('S5 场地巡查', () => {
     expect(stakeOf('hector').cancel).toBe(80);
     const g = game();
     force(g, 'clay', ['nobook'], CLAY);
-    const pv = preview(g, 'clay', 'hector', { favor: fav() });
-    expect(pv.ticket.cancel).toBe(80);
+    expect(riskOf('hector', 5).cancel).toBe(80);
     const r = ticket(g, 'clay', 'hector', ['nobook'], { favor: fav() });
     expect(r.cancel).toBe(80);
     const cash1 = g.s.cash;
@@ -176,12 +176,33 @@ describe('S5 场地巡查', () => {
     expect(r.counts).toBe(true);
   });
 
+  it('预览不泄露答案：干净的组和违规的组两个键一样', () => {
+    const g = game();
+    force(g, 'member', [], MEMBER);
+    force(g, 'pickle', ['nobook'], ['deb', 'curtis', 'tina', 'reg:59']);
+    const ctx = { witnesses: ['reg:24', 'reg:81'], favor: fav() };
+    expect(preview(g, 'member', ctx)).toEqual(preview(g, 'pickle', ctx));
+  });
+
+  it('排队的会员被气到底：明天退订', () => {
+    const g = game();
+    force(g, 'member', ['nobook'], MEMBER);
+    const r = pass(g, 'member', 'marcus', { witnesses: ['reg:24'], favor: fav({ 'reg:24': 2.5 }) });
+    expect(r.queueCancel).toEqual(['reg:24']);
+    const cash1 = g.s.cash;
+    g.setClock(1, 23 * 60);
+    g.setClock(2, 7 * 60);
+    expect(g.s.cash).toBeLessThan(cash1);
+    expect(g.s.log.some((l) => l.key === 'cancel' && l.who === 'reg:24' && l.text.startsWith('−40'))).toBe(true);
+  });
+
   it('放过：他好感 +；排队的人好感 −、声望 −1；好感够高又爱交朋友的明天带朋友来；没违规的放过什么都不变', () => {
     const g = game();
     force(g, 'pickle', ['nobook'], ['deb', 'curtis', 'tina', 'reg:59']);
     const rep0 = g.s.rep;
-    const pv = preview(g, 'pickle', 'deb', { witnesses: ['reg:41', 'reg:42'], favor: fav({ deb: 6 }) });
-    expect(pv.pass).toMatchObject({ queue: 2, rep: -1, bring: 60 });
+    const pv = preview(g, 'pickle', { witnesses: ['reg:41', 'reg:42'], favor: fav() });
+    expect(pv.pass).toMatchObject({ queue: 2, rep: -1 });
+    expect(riskOf('deb', 6).bring).toBe(60);
     const r = pass(g, 'pickle', 'deb', { witnesses: ['reg:41', 'reg:42'], favor: fav({ deb: 6 }) });
     expect(r.items).toEqual(['nobook']);
     expect(r.effects.find((e) => e.who === 'deb')?.delta).toBe(0.4);

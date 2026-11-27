@@ -4,7 +4,7 @@
 import { CLOTH, HAIR, SKIN } from '../../clubsite/cast/colors';
 import type { CastPerson } from '../../clubsite/cast/types';
 import type { Violation } from '../../clubsite/game/s5-patrol';
-import { registerIcons, iconRows as S } from '../../clubsite/hud/icons';
+import { iconSpriteOf, registerIcons, iconRows as S } from '../../clubsite/hud/icons';
 
 registerIcons(
   {
@@ -265,5 +265,49 @@ export function faceIcon(p: CastPerson): string {
     keys: { H: HAIR[lk.hair][1], F: SKIN[lk.skin][0], C: CLOTH[lk.shirt][0] },
   };
   registerIcons({ [id]: face }, { [id]: face });
+  return id;
+}
+
+// ── 平板上每个人那一行的图：小人头 + 一排格子（手环 / 鞋底 / 狗：灰 = 没看，绿 = 没问题，红 = 有问题）+ 风险小图标 ──
+const GLYPH: Record<'band' | 'shoes' | 'dog', string[]> = {
+  band: ['..KKK..', '.K...K.', 'K.WWW.K', 'K.WWW.K', 'K.WWW.K', '.K...K.', '..KKK..'],
+  shoes: ['.......', '...WW..', '..WWWW.', 'WWWWWWW', 'WWWWWWW', 'KKKKKKK', '.......'],
+  dog: ['K.....K', 'KWWWWWK', '.WKWKW.', '.WWWWW.', '.WWKWW.', '..WWW..', '.......'],
+};
+/** 风险：假如开单他明天会退场（红日历）/ 假如放过他明天带生意来（金币） */
+const RISK: Record<'cancel' | 'bring', string[]> = {
+  cancel: ['.S...S.', 'rrrrrrr', 'WRWWWRw', 'WWRWRWw', 'WWWRWWw', 'WWRWRWw', 'wwwwwww'],
+  bring: ['..YYY..', '.YyyyY.', 'YyYYYyY', 'YyYyYyY', 'YyYYYyY', '.YyyyY.', '..YYY..'],
+};
+export type Cell = { kind: 'band' | 'shoes' | 'dog'; state: 'unknown' | 'ok' | 'bad' };
+const CELL_BG = { unknown: 's', ok: 'P', bad: 'R' } as const;
+const rowIcons = new Set<string>();
+/** 一个人那一行的图（按内容登记一次，id 里带着状态） */
+export function rowIcon(p: CastPerson, cells: Cell[], risk: ('cancel' | 'bring')[]): string {
+  const face = faceIcon(p);
+  const key = `${cells.map((c) => `${c.kind[0]}${c.state[0]}`).join('')}|${risk.join(',')}`;
+  const id = `s5-row:${p.id}:${key}`;
+  if (rowIcons.has(id)) return id;
+  rowIcons.add(id);
+  const fs = iconSpriteOf(face);
+  const faceRows = fs.rows.map((r) => r.padEnd(9, '.'));
+  const rows: string[] = [];
+  for (let y = 0; y < 9; y++) {
+    let r = faceRows[y] ?? '.........';
+    for (const c of cells) {
+      const bg = CELL_BG[c.state];
+      const g = GLYPH[c.kind];
+      let cell = '';
+      for (let x = 0; x < 9; x++) {
+        const ch = y >= 1 && y <= 7 && x >= 1 && x <= 7 ? g[y - 1][x - 1] : '.';
+        cell += ch === '.' ? bg : ch;
+      }
+      r += `.${cell}`;
+    }
+    for (const k of risk) r += `..${y >= 1 && y <= 7 ? RISK[k][y - 1] : '.......'}`;
+    rows.push(r);
+  }
+  const sp = { rows, keys: { ...(fs.keys ?? {}) } };
+  registerIcons({ [id]: sp }, { [id]: sp });
   return id;
 }
