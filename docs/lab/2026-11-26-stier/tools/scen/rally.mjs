@@ -32,7 +32,8 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
         if (!e) return '';
         const r = e.getBoundingClientRect();
         const cs = getComputedStyle(e);
-        return r.width && cs.display !== 'none' && cs.visibility !== 'hidden' && !e.hidden ? e.textContent.trim() : '';
+        // 动作键的字画在图标里，写在 aria-label 上；没字时 class 有 empty
+        return r.width && cs.display !== 'none' && !e.classList.contains('empty') ? (e.getAttribute('aria-label') ?? '') : '';
       };
       return { use: t('.pxh-use'), pick: t('.pxh-pick') };
     });
@@ -51,7 +52,7 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
       const inView = s.x > 20 && s.x < 370 && s.y > 120 && s.y < 680;
       if (inView) {
         if (Date.now() - lastTap > 2500) {
-          await touch(s.x, s.y, 60);
+          await tap(s.x, s.y);
           lastTap = Date.now();
         }
         await sleep(300);
@@ -150,11 +151,28 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   const pos0 = await pos();
   log('gate start pos', pos0);
   await setHour(1, 19.95);
-  for (let i = 0; i < 60 && !(await rectOf('.kit-card .kit-pb.pri')); i++) await sleep(300);
+  // 来访队列：会员头上一个标记；手指走到他跟前、按动作键（键上是他的名字）开卡
+  for (let i = 0; i < 40 && !(await R((r) => r.s().phase === 'offer')); i++) await sleep(300);
+  await step(2);
+  await shot('offer-visit');
+  log('integ', await game((G) => (G.integ ? G.integ() : null)).catch(() => null));
+  const askerAt = await game((G) => {
+    const id = window.__rally.s().asker;
+    const o = id && G.host.cast.objOf(id);
+    return o ? [o.position.x, o.position.z, G.host.cast.nameOf(id)] : null;
+  });
+  log('asker at', askerAt);
+  if (askerAt) {
+    const [lb, sec] = await holdTo(askerAt[0], askerAt[1], new RegExp(askerAt[2]), 40000);
+    log(`offer: walked to asker ${sec.toFixed(1)} s, label = ${JSON.stringify(lb)}`);
+    const u = await rectOf('.pxh-use');
+    if (u) await tap(u.x, u.y);
+  }
+  for (let i = 0; i < 40 && !(await rectOf('.kit-card .kit-pb.pri')); i++) await sleep(300);
   await shot('offer');
   log('offer', await R((r) => ({ phase: r.s().phase, asker: r.s().asker })));
   const pri = await rectOf('.kit-card .kit-pb.pri');
-  if (pri) await touch(pri.x, pri.y, 100);
+  if (pri) await tap(pri.x, pri.y);
   await sleep(900);
   await shot('accepted');
   const asker = await R((r) => r.s().asker);
@@ -177,26 +195,34 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
     await shot('practice-rumor');
   } else log('asker not near: practice tomorrow at the gate');
   log('start', await R((r) => ({ phase: r.s().phase, hearingDay: r.s().hearingDay, neighbors: r.s().neighbors, signed: r.s().signed, practiced: r.s().practiced })));
-  // 走到入口（大门里那摞牌子）
+  // 走到入口（大门里那摞牌子）：手指点那摞牌子 = 走过去拿（玩家最自然的做法）；不在画面里就按住往那边走
   const dp = await R((r) => r.depot());
-  const [lb0, secs] = await holdTo(dp[0], dp[2], /拿牌子/, 60000);
-  log(`gate: walk from start to entry = ${secs.toFixed(1)} s, label = ${JSON.stringify(lb0)}`);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 90000 && !(await R((r) => r.s().held))) {
+    const s = await scr(dp[0], dp[2], 0.6);
+    if (s.x > 20 && s.x < 370 && s.y > 120 && s.y < 680) {
+      await tap(s.x, s.y);
+      await sleep(1500);
+    } else await touch(Math.max(20, Math.min(370, s.x)), Math.max(120, Math.min(680, s.y)), 600);
+  }
+  log(`gate: walk from start to entry (tap the stack, signs in hand) = ${((Date.now() - t0) / 1000).toFixed(1)} s, held = ${await R((r) => r.s().held)}`);
   await shot('gate-entry');
-  // 入口的动作键 10 次：走开 4 米（往南），再按住走回来，看动作键是不是"拿牌子"
+  // 入口的动作键 10 次：大门外那个牌位，走开 4 米再按住走回来，看动作键是不是"立牌子"；第 10 次按下去立好
+  const slot = await R((r) => r.slotAt('club.gate'));
   let hits = 0;
   for (let i = 0; i < 10; i++) {
     const p = await pos();
     const away = await scr(p[0] + (i % 2 ? 3 : -3), p[1] + 3);
-    await touch(Math.max(10, Math.min(380, away.x)), Math.max(60, Math.min(700, away.y)), 1100);
+    await touch(Math.max(20, Math.min(370, away.x)), Math.max(120, Math.min(680, away.y)), 1100);
     await sleep(300);
-    const [lb] = await holdTo(dp[0], dp[2], /拿牌子/, 8000);
-    if (/拿牌子/.test(lb.pick || '')) hits++;
+    const [lb] = await holdTo(slot[0], slot[2], /立牌子/, 15000);
+    if (/立牌子/.test(lb.pick || '') || /立牌子/.test(lb.use || '')) hits++;
   }
   log(`gate: entry action key ${hits}/10`);
   const pk = await rectOf('.pxh-pick');
-  if (pk) await touch(pk.x, pk.y, 100);
+  if (pk) await tap(pk.x, pk.y);
   await sleep(800);
-  log('gate: took signs, held =', await R((r) => r.s().held));
+  log('gate: placed', await R((r) => r.s().placed), 'held', await R((r) => r.s().held));
   // 能签名的人跟前连按动作键 30 下：不该误开人物卡
   const target = (await R((r) => r.asks()))
     .filter((a) => a.mode === 'sign' && !a.id.startsWith('town:'))
@@ -209,7 +235,7 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
     await shot('gate-signer');
     for (let i = 0; i < 30; i++) {
       const u = await rectOf('.pxh-use');
-      if (u) await touch(u.x, u.y, 60);
+      if (u) await tap(u.x, u.y);
       await sleep(120);
       if (await castOpen()) {
         misopen++;
@@ -226,7 +252,7 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
           const r = b?.getBoundingClientRect();
           return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
         });
-        if (no) await touch(no.x, no.y, 80);
+        if (no) await tap(no.x, no.y);
         await sleep(500);
       }
     }
@@ -382,6 +408,10 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   log('running', await R((r) => r.running()), await R((r, g) => g.s().clock.minute));
   await sleep(600);
   await shot('hearing-open');
+  if (await waitBeat('walkout', 6000)) {
+    await sleep(900);
+    await shot('walkout');
+  }
   if (await waitBeat('witness:0')) {
     await sleep(1800);
     await shot('witness-1');
@@ -391,10 +421,6 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   if (await waitBeat('witness:1', 9000)) {
     await sleep(2200);
     await shot('witness-2');
-  }
-  if (await waitBeat('walkout', 4000)) {
-    await sleep(900);
-    await shot('walkout');
   }
   if (await waitBeat('vote')) {
     await sides('vote');

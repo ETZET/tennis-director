@@ -88,7 +88,10 @@
     第 2 版的 `parts`、`judge`、`shortfall`、`WEIGHT`、`ABSENT` 删了。
   - 用到 `s7.away(id)`；订阅 `s7/wish-done { who, wish }`。只有山谷开这条线（`setTown(g, host.hasTown)`）。
 - 演出：`clubwalk/game/rally.ts`、`rally-ui.ts`（图标 `s8-*`、签名板、人头标记、人头上的说话气泡、握手卡）、`rally-stage.ts`（3D 布景的口子，新加可选的 `view(hearing)`、`makeNeighbor()`）。
-  - 来访：`host.visits?.push({ who, f: 's8', card })`（返回 Promise<按钮 id>；没有就自己出卡）。头顶标记：`host.attention?.mark(key, at, icon)`（没有就自己画，同屏最多 3 个，最近的）。
+  - 公共设施（integ.md）：起因走来访队列 `host.visits.push({ id: 's8:offer', who, f: 's8', icon, open, expires: 120 })`（附近最近的会员来找；过期了第二天天亮再来）；
+    头顶标记走 `host.attention.mark`（签名的 ! priority 0，牌子堆 / 空牌位 10）；名字一律 `cast.nameOf`；
+    握错一次 `cast.learn(id, 手, '握手得用点力' / '握手要轻一点')`，答应 / 不肯作证也各记一条；
+    传闻 `host.rumors.offer`：集结那天和第二天天亮各一条（「汉娜和杰丝也念叨夜场」/「今晚市政厅开夜场灯的听证会」）。
   - 集结期间总监 3.5 米内有能签名 / 作证的人时 `cast.mute`（"说话"不抢签名键）；开会、握手、问话时也 mute。
   - 人物卡"最近"用 `cast.memories(id)`（证人的交情台词）。好感一律 `cast.nudge`，不飘数。
 - 山谷：`valley/rally/stage.ts`：大厅（掉头摆）、取景框 `view`、会离席的街坊 `makeNeighbor`、牌子、镇上能签名的人、报社的桌子。`valley/main.ts` 没改。
@@ -124,7 +127,7 @@
 | 找证人不给箭头、不显示门槛 | 不标心；肯来的人见了总监转过来招呼、冒心；来找你的人随口提两个名字 |
 | 按钮只写钱，人情不写 | 作证卡只有"算了 / 请来"；公告卡按钮上只写钱；人情在他答应时的话和人物卡里 |
 | 证人台词不用通用句 | S7 陪过的、陪练、`cast.memories`、签名的先后、是不是来找你的；都没有才用身份的理由 |
-| 起因走来访队列、标记走注意力预算 | 可选调用 `host.visits`、`host.attention`，没有就退回自己出卡 / 自己画（最多 3 个） |
+| 起因走来访队列、标记走注意力预算 | 合了 INTEG：`host.visits`、`host.attention`、`cast.nameOf`、`cast.learn`、`host.rumors` |
 | 话筒、晚到入座、签满 ! 消失、说话抢键、横屏镜头 | 话筒重画；开会时路上的人直接坐好；签满后不能再签、! 消失；`cast.mute`；横屏开会时取景框往北收 |
 | 不在身边的人第二天早上在大门口等 | 第二天 6:00 起站在大门里，练完手提名字再走 |
 
@@ -132,7 +135,7 @@
 ## 还差什么（老实写）
 
 - 头上有 ! 的人不会停下来等总监；肯作证的人只转头招呼，不会真的走过来（人在场景演出里走，归 cast / 各场景）。
-- `host.visits`、`host.attention` 的形状是照 review-2 第四节猜的（visits.push 返回 Promise<按钮 id>；attention.mark(key, 点 | null, 图标)），INTEG 合进来以后要对一下。
+- 来访的人原地等（integ 的规矩），所以"八点就关灯"那句是他被点开时才说；他走出演员表的范围就要等他回来。
 - 镇上能签名的只有 6 个人（餐馆 5、报社前台 1）；街上的路人是烘死的。
 - 委员是背对镜头坐的（委员台在门口那边），举手主要靠头上的「同意 ✋」看出来。
 - 原作的"租广告牌"换成了报社登公告（山谷里没有广告牌）。街坊只是长相，不是演员表里的人。
