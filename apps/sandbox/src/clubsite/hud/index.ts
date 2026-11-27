@@ -451,8 +451,10 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     key.width = 1;
     key.height = 1;
     b.append(ring, ic, key);
-    return { b, ic, ring, key, id: '' as IconId | '' };
+    return { b, ic, ring, key, id: '' as IconId | '', ghostT: 0 };
   };
+  /** 刚空出来的动作格再吞点击多久（毫秒） */
+  const GHOST_MS = 700;
   const use = mkAct('pxh-use');
   const pick = mkAct('pxh-pick');
   actRow.append(pick.b, use.b);
@@ -622,7 +624,17 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   let wasPick = '';
   let wasOn = false;
   const setAct = (a: ReturnType<typeof mkAct>, text: string, id: IconId) => {
+    // 有活 → 没活：格子先留 0.7 秒（看不见、吞点击），拇指连按的下一下不会落到地上
+    const wasFull = !a.b.classList.contains('empty');
     a.b.classList.toggle('empty', !text);
+    if (text) {
+      a.b.classList.remove('ghost');
+      clearTimeout(a.ghostT);
+    } else if (wasFull) {
+      a.b.classList.add('ghost');
+      clearTimeout(a.ghostT);
+      a.ghostT = window.setTimeout(() => a.b.classList.remove('ghost'), GHOST_MS);
+    }
     a.b.setAttribute('aria-label', text);
     a.id = text ? id : '';
     // 动作键在墨色小盘上：图标不要奶油贴纸边（只有墨描边），四周留出空，不碰环
