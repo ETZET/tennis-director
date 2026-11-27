@@ -326,6 +326,8 @@ export function registerFoodJobs(play: Play, life: FoodLife, bus: FoodBus = { ch
 export interface FoodJobsExt {
   orders(): readonly { obj: THREE.Object3D; kind: 'hot' | 'cold' }[];
   guest(): THREE.Object3D | null;
+  /** 第二天来找总监的人：座位上随便一位（on = false 不用管） */
+  visitor(on: boolean): THREE.Object3D | null;
 }
 
 export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: AssetCtx): RegionJobs & FoodJobsExt {
@@ -603,6 +605,7 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
     },
     orders: () => open.map((o) => ({ obj: o.who, kind: o.kind })),
     guest: () => lastGuest,
+    visitor: (on) => (on ? (G.seated()[0] ?? null) : null),
     probe: () => {
       const st = life.state;
       const temp = tally.temps.length ? tally.temps.reduce((a, b) => a + b, 0) / tally.temps.length : Number.NaN;

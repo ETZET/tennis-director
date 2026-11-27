@@ -236,16 +236,25 @@ export function deskGameJobs(
   markAt(): THREE.Object3D | null;
   guest(): THREE.Object3D | null;
   recognize(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
+  visitor(on: boolean): THREE.Object3D | null;
 } {
   play.addBlocker(() => life.game.obstacles());
   return {
     markAt: () => life.game.tail(),
     guest: () => life.game.lastGuest() ?? life.game.atCounter(),
     recognize: (fn) => life.game.setRecognize(fn),
+    visitor: (on) => life.game.visitor(on),
     step: base.step,
     probe: () => {
       const r = life.game.raw();
-      return { _work: r.here, _left: r.wave > 0 ? r.left : Number.NaN, _quit: r.quit, _wet: r.wet, ...deskDims(r) };
+      return {
+        _work: r.here,
+        _left: r.wave > 0 ? r.left : Number.NaN,
+        _quit: r.quit,
+        _unmet: r.unmet,
+        _wrong: r.wrong,
+        ...deskDims(r),
+      };
     },
     tune: (k, v) => life.game.tune(k, v),
     onChore: (cb) => life.game.onChore((k) => cb(k)),
@@ -257,24 +266,28 @@ function buildStation(ctx: AssetCtx, groundAt: (x: number, z: number) => number)
   const g = new THREE.Group();
   g.name = 'desk:station';
   const flat = (w: number, d: number, key: Parameters<AssetCtx['mat']>[0], x: number, z: number, y = 0.012) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.01, d), ctx.mat(key));
+    // 不吃影子（凉棚的影子里也看得出来）
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.01, d), ctx.mat(key, { noShadowReceive: true, lightUp: 0.4 }));
     m.position.set(x, groundAt(x, z) + y, z);
     m.receiveShadow = true;
     g.add(m);
     return m;
   };
   const [sx, sz] = SPOTS.deskStand;
-  // 站位：奶油色的框（四条边）+ 两个脚印
+  // 站位：金黄的框（四条边）+ 两个脚印
   const W = 0.78;
   const T = 0.06;
-  flat(W, T, 'clothWhite', sx, sz - W / 2);
-  flat(W, T, 'clothWhite', sx, sz + W / 2);
-  flat(T, W, 'clothWhite', sx - W / 2, sz);
-  flat(T, W, 'clothWhite', sx + W / 2, sz);
-  flat(0.12, 0.24, 'clothWhite', sx - 0.1, sz + 0.04);
-  flat(0.12, 0.24, 'clothWhite', sx + 0.1, sz - 0.02);
+  flat(W, T, 'flowerYellow', sx, sz - W / 2);
+  flat(W, T, 'flowerYellow', sx, sz + W / 2);
+  flat(T, W, 'flowerYellow', sx - W / 2, sz);
+  flat(T, W, 'flowerYellow', sx + W / 2, sz);
+  flat(0.12, 0.24, 'flowerYellow', sx - 0.1, sz + 0.04);
+  flat(0.12, 0.24, 'flowerYellow', sx + 0.1, sz - 0.02);
   // 口子里的地垫（俱乐部蓝，从柜台南边外面一直铺到站位）
-  flat(0.95, 1.5, 'canvasStripe', 54.55, 9.55, 0.008);
+  flat(0.95, 1.5, 'counter', 54.55, 9.55, 0.008);
+  // 地垫两头的黄边（从口子一路指到站位）
+  flat(0.95, 0.06, 'flowerYellow', 54.55, 8.82, 0.01);
+  flat(0.95, 0.06, 'flowerYellow', 54.55, 10.28, 0.01);
   ctx.mats.prepare(g);
   g.traverse((c) => {
     c.castShadow = false;

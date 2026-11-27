@@ -29,10 +29,8 @@ export const POSTS_SERVICE: Partial<Record<PostId, PostDef>> = {
     dims: [
       // 这一波的人里，你亲手签上的（等烦了自己在本子上签了走的不算）
       { id: 'served', icon: 'jb-desk', w: 2 },
-      // 拿到毛巾走的
-      { id: 'towel', icon: 'towel', w: 1 },
-      // 去水站没碰上空桶的（坏事单独一项：1 = 没人碰上）
-      { id: 'water', icon: 'drop', w: 1 },
+      // 要毛巾 / 要水的人里，拿到了的（看他的样子递对东西）
+      { id: 'needs', icon: 'towel', w: 2 },
       // 叫得出名字：老会员到柜台，认对了他是谁（熟练第 2 档起）
       { id: 'names', icon: 'heart', w: 1, fromTier: 2 },
     ],
@@ -153,8 +151,11 @@ export const POSTS_SERVICE: Partial<Record<PostId, PostDef>> = {
 /** 服务岗位（演出按这个顺序） */
 export const SERVICE_POSTS = ['desk', 'food', 'pickle', 'valet'] as const;
 export type ServicePost = (typeof SERVICE_POSTS)[number];
-/** 现在开放的。代客关着：第 2 版来不及照模板重做"一波车"，高峰不触发、不能开班（场景照原来的日常演） */
-export const OPEN_SERVICE_POSTS: readonly ServicePost[] = ['desk', 'food', 'pickle'];
+/**
+ * 现在开放的：前台、餐车。代客关着（"一波车"没做）；匹克球第 3 版关掉：一班要拿摇把摇网、换捡球器推一遍、倒球、撑伞，
+ * 机器人和手指都没能在一班（2 分钟）里做完，玩不通就先不开（场景照原来的日常演，摇网、捡球照样能玩，只是不算一班）
+ */
+export const OPEN_SERVICE_POSTS: readonly ServicePost[] = ['desk', 'food'];
 
 /** 一波有多少（前台 = 人，餐车 = 单）。第 0 档认真做 ≈ 90 秒清完，熟练以后 ≤ 60 秒 */
 export const WAVE: Record<ServicePost, number> = { desk: 10, food: 6, pickle: 1, valet: 6 };
@@ -238,13 +239,12 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 /** a 以内满分，b 以外 0，中间线性 */
 const falloff = (v: number, a: number, b: number) => clamp01(1 - (v - a) / (b - a));
 
-/** 前台这一波：一共几个人、你亲手签上的、拿到毛巾走的、碰上空水桶的 */
-export function deskDims(r: { wave: number; signed: number; towels: number; dry: number }): Record<string, number> {
-  if (r.wave <= 0) return { served: 0, towel: 0, water: 1 };
+/** 前台这一波：一共几个人、你亲手签的、要东西（毛巾 / 水）的、拿到了的 */
+export function deskDims(r: { wave: number; signed: number; needed: number; met: number }): Record<string, number> {
+  if (r.wave <= 0) return { served: 0, needs: 0 };
   return {
     served: clamp01(r.signed / r.wave),
-    towel: clamp01(r.towels / r.wave),
-    water: clamp01(1 - r.dry / Math.max(3, r.wave * 0.5)),
+    needs: r.needed > 0 ? clamp01(r.met / r.needed) : 1,
   };
 }
 
@@ -311,8 +311,7 @@ export function serviceTunes(post: ServicePost, has: (id: string) => boolean): [
 export const GUEST_SAY: Record<ServicePost, Record<string, string>> = {
   desk: {
     served: '排了半天，最后自己签的',
-    towel: '毛巾呢？我湿着去打的',
-    water: '水桶空的，渴了一场',
+    needs: '我要的东西到底没拿到',
     names: '我来了三年了……',
     ok: '还行，进去了',
     great: '一进门就办好了，舒服',

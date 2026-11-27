@@ -1,18 +1,18 @@
-// JOBS-B（服务岗位：前台、餐车、匹克球；代客关着）的试玩脚本：
-//   PORT=5303 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/jobs-service.mjs ~/workspace/tennis-director-refs/stier/jobs-service/round-N
-// 段落（ONLY=finger,desk,food,pickle,unlock,train,day2 只跑其中几段）：
-//   finger  手指门槛（review-2 第二节第 2 条）：开局位置出发，CDP 真触摸按住走到前台站位（不传送），在站位上点动作键签到、
-//           去毛巾车拿毛巾、回来递毛巾 —— 全程手指。量三个数：走到入口的秒数、动作键 10 次里拿到几次、连按 30 下误开人物卡几次。
-//           之后这一波前台由手指干完（同样是触摸），收班出结果卡。
-//   desk    傍晚的前台：机器人（走路用 play.walkTo，按键用 setUse，像一个手快的玩家）干完一波，结果卡
+// JOBS-B（服务岗位：前台、餐车；匹克球、代客关着）的试玩脚本（第 3 版）：
+//   PORT=5303 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/jobs-service.mjs ~/workspace/tennis-director-refs/stier/jobs-service/round-3
+// 第 1 天：
+//   finger  手指门槛（review-2 第二节第 2 条）：开局位置出发，CDP 真触摸按住走到前台站位（不传送），站位上点动作键、连按 30 下数人物卡；
+//           然后这一波用手指干完：看柜台前那位的样子（冒汗 = 毛巾、空水瓶 = 水、背着球拍 = 只签到），拿对东西递过去，台面没了去毛巾车 / 水站补。
 //   food    午饭餐车：机器人看客人头上的泡（热 / 冷）去对的窗口取、端过去
-//   pickle  匹克球：摇网、收球、撑伞
-//   unlock  熟练到第 3 档：场景里多出来的东西（扫码枪、照片板、签到机、大毛巾车、冰毛巾柜、毛巾架；保温灯、冰桶、冷柜）
-//   train   教一个人：结果卡上的按钮；第二天员工在柜台里干得粗（只签到）
-//   day2    第二天早上：员工顶前台，总监走进柜台 = 接手
-// 跳时间、传送只在段与段之间（调试钩子）；finger 一段里手的操作全是触摸。
+//   unlock  熟练到第 3 档：场景里多出来的东西
+//   eve     傍晚前台：故意"乱干"（只按签到、不递东西）→ ★；结果卡上点"教一个人"
+// 收盘：点掉收盘卡，钟一格格走到第 2 天 7:00（不直接改 day.total）。
+// 第 2 天：
+//   day2    员工在柜台里干（只签到，干得粗）的截图 → 昨天 ★ 那位客人站在柜台南边等，点他（真触摸）开卡说那一句 →
+//           总监按住走进柜台 = 接手，这一波认真干完。
+// ONLY=finger,food,unlock,eve,day2 只跑几段。跳时间用调试钩子，手的操作在 finger、day2 两段里都是触摸。
 
-const ONLY = (process.env.ONLY ?? 'finger,desk,food,pickle,unlock,train,day2').split(',');
+const ONLY = (process.env.ONLY ?? 'finger,food,unlock,eve,day2').split(',');
 const STATION = [55.55, 8.6];
 const DESK_LABELS = ['签到', '递毛巾', '等下一位', '放毛巾', '换水桶'];
 
@@ -39,6 +39,35 @@ export default async (api) => {
     game(() =>
       [...document.querySelectorAll('.pxs-shade:not([hidden]) .pxs-card, .cast-card')].some((e) => e.offsetParent !== null),
     );
+  // 页面里的前台机器人：deskPlan 的决定用 API 执行（walkTo / setUse / pick）
+  await game((G, src) => {
+    // biome-ignore lint/security/noGlobalEval: 测试脚本
+    const plan = eval(`(${src})`);
+    G.__jbBot = (mode) => {
+      const P = G.host.play;
+      // 叫得出名字的卡（两张脸）：机器人看答案点那个和柜台前的人同名的（只为了把流程走下去）
+      const btns = [...document.querySelectorAll('.kit-card .kit-pb')].filter((e) => e.offsetParent !== null);
+      if (btns.length >= 2) {
+        const life = G.host.region('clubdesk')?.region?.debug?.life;
+        const who = life?.game.atCounter();
+        const id = who && G.host.cast?.idOf(who);
+        const want = id ? G.host.cast.nameOf(id) : '';
+        const b = btns.find((e) => want && e.textContent.includes(want)) ?? btns[0];
+        b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+        return;
+      }
+      if (P.state().busy || P.pathLeft() > 0) return;
+      const a = plan(G, mode);
+      if (a.do === 'walk') {
+        const w = a.via[a.via.length - 1];
+        P.walkTo(w[0], w[1]);
+      } else if (a.do === 'use') {
+        P.setUse(true);
+        setTimeout(() => P.setUse(false), 80);
+      } else if (a.do === 'pick') P.pick();
+    };
+  }, deskPlan.toString());
   /** 收起卡：人物卡用 cast.close；结果卡（没有按钮的纸卡）点一下卡外面就收 */
   const closeAll = async () => {
     await game((G) => G.host.cast?.close());
@@ -108,20 +137,63 @@ export default async (api) => {
   const useLabel = () => game((G) => G.host.play.ui().use);
   const pickLabel = () => game((G) => G.host.play.ui().pick);
 
+  /** 钟一格格往后走到 h 点（可以 > 24：第二天），每一格都推游戏钟（同 integ.mjs 的 skipTo） */
+  const skipTo = (h) =>
+    game((G, h) => {
+      const D = G.host.day;
+      const d0 = Math.floor(D.total / 24);
+      const target = d0 * 24 + h;
+      let t = D.total;
+      while (t < target - 1e-6) {
+        t = Math.min(target, t + 0.25);
+        D.total = t;
+        const dd = Math.floor(t / 24) + 1;
+        G.game.setClock(dd, (t - (dd - 1) * 24) * 60);
+      }
+    }, h);
+  const integ = () => game((G) => G.integ?.() ?? null);
+  /** 点来访的人（他头顶，真触摸 playwright touchscreen.tap） */
+  const tapVisitor = async () => {
+    for (let k = 0; k < 6; k++) {
+      const v = (await integ())?.visits;
+      if (!v?.active) return false;
+      const p = await game((G) => {
+        const a = G.integ().visits;
+        let o = typeof a.who === 'string' ? G.host.cast.objOf(a.who) : null;
+        if (!o) o = G.host.scene.getObjectByName('slot:__none__');
+        const d = window.__jobsService?.visitorObj?.();
+        o = o ?? d;
+        if (!o) return null;
+        const q = o.getWorldPosition(new G.host.director.position.constructor());
+        q.y += 2.0;
+        return G.host.play.project(q, innerWidth, innerHeight);
+      });
+      if (p) await page.touchscreen.tap(p.x, p.y);
+      await step(0.8);
+      const open = await game(() => [...document.querySelectorAll('.kit-card')].some((e) => e.offsetParent !== null));
+      if (open) return true;
+    }
+    return false;
+  };
+
   await shot('start');
   log('start', await st(), await pos());
 
   if (ONLY.includes('finger')) await finger();
-  if (ONLY.includes('desk')) await desk();
   if (ONLY.includes('food')) await food();
-  if (ONLY.includes('pickle')) await pickle();
   if (ONLY.includes('unlock')) await unlock();
-  if (ONLY.includes('train')) await trainIt();
+  if (ONLY.includes('eve')) await eve();
   await hour(21.97);
   await step(3.5);
   await shot('settle');
   log('lastClose', await game((G) => G.s().lastClose));
-  await closeAll();
+  // 点掉收盘卡（真触摸）
+  for (let k = 0; k < 3; k++) {
+    const open = await game(() => [...document.querySelectorAll('.kit-card, .pxs-kitsettle')].some((e) => e.offsetParent !== null));
+    if (!open) break;
+    await page.touchscreen.tap(30, 300);
+    await step(0.8);
+  }
   if (ONLY.includes('day2')) await day2();
 
   // ── 手指门槛 + 前台早班 ──
@@ -176,61 +248,42 @@ export default async (api) => {
     log('finger shift result', (await st()).last);
     await closeAll();
   }
+  /** 这一波用手指干完：每一步问页面里的 deskPlan 该做什么，走路用按住、按键用点 */
   async function fingerShift() {
     const t0 = Date.now();
-    let towelTrip = 0;
     let mid = false;
+    const acts = {};
     while (Date.now() - t0 < 150000) {
-      const life = await game((G) => {
-        const l = G.host.region('clubdesk')?.region?.debug?.life;
-        const c = G.host.scene.getObjectByName('slot:towel-cart');
-        return l ? { ...l.stats(), cx: c.position.x, cz: c.position.z } : null;
-      });
       const on = await running();
       if (!on && Date.now() - t0 > 5000) break;
-      if (!life) break;
-      if (!mid && Date.now() - t0 > 25000) {
+      if (!mid && Date.now() - t0 > 20000) {
         mid = true;
         await shot('finger-shift-mid');
       }
-      if (life.water < 0.2) {
-        // 从口子出去、到水站东边
-        await holdTo(54.6, 9.6, 10);
-        await holdTo(54.6, 10.9, 10);
-        if ((await useLabel()) === '换水桶') await tapEl('.pxh-use');
-        await step(2);
-        await holdTo(54.6, 9.6, 10);
-        await holdTo(STATION[0], STATION[1], 10);
-        continue;
-      }
-      if (life.towels === 0 && life.cart > 0) {
-        await holdTo(life.cx + 0.95, Math.max(life.cz + 0.05, 8.2), 15, 0.35);
-        if ((await pickLabel()) === '拿毛巾') await tapEl('.pxh-pick');
-        await step(0.6);
-        await holdTo(STATION[0], STATION[1], 15);
-        await step(0.2);
-        if ((await pickLabel()).includes('毛巾')) await tapEl('.pxh-pick');
-        towelTrip++;
-        await step(0.7);
-        continue;
-      }
-      const l = await useLabel();
-      if (l === '签到' || l === '递毛巾') await tapEl('.pxh-use');
-      await step(0.5);
+      const a = await game(deskPlan, 'careful');
+      acts[a.do] = (acts[a.do] ?? 0) + 1;
+      if (a.do === 'walk') {
+        for (const w of a.via) await holdTo(w[0], w[1], 12, w[2] ?? 0.45);
+      } else if (a.do === 'use') await tapEl('.pxh-use');
+      else if (a.do === 'pick') await tapEl('.pxh-pick');
+      await step(a.do === 'wait' ? 0.4 : 0.35);
     }
-    log('finger shift sec', (Date.now() - t0) / 1000, 'towel trips', towelTrip, 'probe', await probe('clubdesk'));
+    log('finger shift sec', (Date.now() - t0) / 1000, 'acts', acts, 'probe', await probe('clubdesk'));
   }
 
-  // ── 傍晚前台：机器人 ──
-  async function desk() {
+  // ── 傍晚前台：故意乱干（只按签到）→ ★；结果卡上点"教一个人" ──
+  async function eve() {
     await tp(57.6, 12.0, Math.PI);
     await hour(17.0);
     await step(3);
-    await shot('desk-eve-rush');
-    await botShift(autoDesk, 150, 'desk-eve-mid');
-    await step(2);
-    await shot('desk-eve-result');
-    log('desk eve result', (await st()).last);
+    await shot('eve-rush');
+    await botShift((G) => G.__jbBot('sloppy'), 150, 'eve-mid');
+    await step(2.2);
+    await shot('eve-result');
+    log('eve result', (await st()).last);
+    const ok = await tapEl('.kit-pb', '教一个人');
+    await step(1.5);
+    log('trained', ok, (await st()).s2.staff);
     await closeAll();
   }
 
@@ -238,8 +291,17 @@ export default async (api) => {
     const t0 = Date.now();
     let seen = false;
     let mid = false;
+    let k = 0;
     while (Date.now() - t0 < maxSec * 1000) {
       await game(fn);
+      if (k++ % 25 === 0)
+        log(
+          'bot',
+          await game((G) => {
+            const s = G.host.play.state();
+            return [s.x.toFixed(1), s.z.toFixed(1), s.held?.id ?? '-', G.host.play.ui().use, G.host.play.ui().pick, G.host.play.pathLeft()];
+          }),
+        );
       await step(0.4);
       if (midShot && !mid && Date.now() - t0 > 25000) {
         mid = true;
@@ -270,30 +332,17 @@ export default async (api) => {
     await closeAll();
   }
 
-  // ── 匹克球 ──
-  async function pickle() {
-    await tp(37.2, 6.9, Math.PI / 2);
-    await hour(18.0);
-    await step(5);
-    await shot('pickle-rush');
-    log('pickle probe', await probe('clubpickle'));
-    await botShift(autoPickle, 150, 'pickle-mid');
-    await step(2);
-    await shot('pickle-result');
-    log('pickle result', (await st()).last, await probe('clubpickle'));
-    await closeAll();
-  }
-
   // ── 熟练：场景里多出来的东西 ──
   async function unlock() {
     await tp(58.6, 13.6, Math.PI);
     await step(2);
     await shot('desk-station-empty');
     await game((G) => {
-      for (const k of ['desk.checkin', 'desk.towel', 'food.serve', 'pickle.net', 'pickle.balls'])
+      for (const k of ['desk.checkin', 'desk.towel', 'food.serve'])
         G.emit({ f: 'core', type: 'chore', data: { kind: k, n: 60 } });
     });
-    await step(8);
+    // 9 枚徽章一枚枚落（kit 排队），等它们落完
+    await step(24);
     await shot('desk-tier3');
     await tp(-30.0, -33.0, Math.PI);
     await step(6);
@@ -301,94 +350,125 @@ export default async (api) => {
     log('unlocked', (await st()).s2.got);
   }
 
-  // ── 教一个人：第 3 档以后的结果卡 ──
-  async function trainIt() {
-    await tp(57.6, 12.0, Math.PI);
-    await game((G) => {
-      G.host.day.total = 24 + 7.0;
-    });
-    await step(3);
-    await botShift(autoDesk, 150);
-    await step(2);
-    await shot('train-card');
-    const ok = await tapEl('.kit-pb', '教一个人');
-    await step(1.5);
-    log('trained', ok, (await st()).s2.staff);
-    await closeAll();
-  }
-
-  // ── 第二天傍晚：员工顶前台（干得粗），总监走进柜台 = 接手 ──
+  // ── 第二天早上：员工在柜台里干；昨天那位客人来找总监；总监走进柜台 = 接手 ──
   async function day2() {
-    await tp(57.6, 12.0, Math.PI);
-    await game((G) => {
-      const d = G.s().clock.day;
-      G.host.day.total = (d - 1) * 24 + 17.05;
-    });
-    await step(14);
+    await tp(57.6, 12.8, Math.PI);
+    await skipTo(24 + 7.0);
+    await step(4);
+    log('day2 clock', (await st()).clock, 'integ visits', (await integ())?.visits);
     await shot('day2-staff');
     log('day2 staff probe', await probe('clubdesk'));
-    const t = await holdTo(STATION[0], STATION[1], 30);
+    // 接手（员工那一班 7:40 记账之前）：按住走进柜台（南边 → 口子 → 站位）
+    const t0 = Date.now();
+    for (const [x, z, r] of [
+      [57.5, 11.4, 0.6],
+      [54.7, 10.5, 0.45],
+      [54.7, 9.7, 0.45],
+      [STATION[0], STATION[1], 0.45],
+    ])
+      await holdTo(x, z, 20, r);
     await step(1.5);
-    log('day2 takeover walk', t, (await st()).run);
+    log('day2 takeover walk', +((Date.now() - t0) / 1000).toFixed(1), (await st()).run);
     await shot('day2-takeover');
-    await botShift(autoDesk, 150);
-    await step(2);
+    await botShift((G) => G.__jbBot('careful'), 150);
+    await step(2.2);
     await shot('day2-result');
+    await closeAll();
+    // 来访（一班里不放行；收了班以后放）：昨天那位客人站在柜台南边等，点他
+    let opened = false;
+    for (let k = 0; k < 25 && !opened; k++) {
+      const v = (await integ())?.visits;
+      if (v?.active) {
+        const mine = String(v.active).startsWith('s1svc:');
+        log('visit active', v.active);
+        if (mine) await shot('day2-visit-mark');
+        const ok = await tapVisitor();
+        if (ok) {
+          await step(0.6);
+          await shot(mine ? 'day2-visit-card' : 'day2-other-visit');
+          await closeAll();
+          opened = mine;
+        }
+      }
+      await step(1);
+    }
+    log('visit opened', opened, (await integ())?.visits);
     log('day2 result', (await st()).last);
   }
+
 };
 
 // ── 机器人（在页面里跑：读场景、走路用 walkTo、按键用 setUse / pick） ──
 
-function autoDesk(G) {
+/**
+ * 前台这一步该做什么（页面里跑）。mode：'careful' 看柜台前那位的样子递对东西、台面没了去补；'sloppy' 只按签到。
+ * 返回 { do: 'walk', via: [[x, z, 到了算的半径?], …] } | { do: 'use' } | { do: 'pick' } | { do: 'wait' }。
+ * "看样子"在这里读的是场景的调试数（life.stats().need），对应画面上的冒汗 / 空水瓶 / 背球拍。
+ */
+function deskPlan(G, mode) {
   const P = G.host.play;
   const life = G.host.region('clubdesk')?.region?.debug?.life;
-  if (!life) return;
+  if (!life) return { do: 'wait' };
   const s = P.state();
-  if (s.busy || P.pathLeft() > 0) return;
+  if (s.busy) return { do: 'wait' };
   const u = P.ui();
   const st = life.stats();
-  const near = (x, z, r = 0.6) => Math.hypot(s.x - x, s.z - z) < r;
   const D = [55.55, 8.6];
-  const tap = () => {
-    P.setUse(true);
-    setTimeout(() => P.setUse(false), 80);
-  };
-  if (s.held?.id?.startsWith('towel-')) {
-    if (near(D[0], D[1]) && u.pick) P.pick();
-    else P.walkTo(D[0], D[1]);
-    return;
+  const GAP = [54.6, 9.6];
+  const inDesk = s.x < 56 && s.z < 9.3 && s.x > 52.5;
+  const near = (x, z, r = 0.55) => Math.hypot(s.x - x, s.z - z) < r;
+  const toDesk = () => ({ do: 'walk', via: inDesk ? [D] : [GAP, D] });
+  const c = G.host.scene.getObjectByName('slot:towel-cart');
+  const CART = [c.position.x + 0.95, Math.max(c.position.z + 0.05, 8.2)];
+  const WATER = [54.6, 10.9];
+  const held = s.held?.id ?? '';
+  if (mode === 'sloppy') {
+    if (held) return { do: 'pick' };
+    if (!near(D[0], D[1])) return toDesk();
+    return u.use === '签到' ? { do: 'use' } : { do: 'wait' };
   }
-  if (st.water < 0.2) {
-    if (u.use === '换水桶') tap();
-    else P.walkTo(54.6, 10.9);
-    return;
+  // 手里一摞毛巾 / 一托盘水：放回柜台
+  if (held.startsWith('towel-') || held.startsWith('cups-')) {
+    if (near(D[0], D[1]) && u.pick) return { do: 'pick' };
+    return toDesk();
   }
-  if (st.towels === 0 && st.cart > 0) {
-    if (u.pick === '拿毛巾') P.pick();
-    else {
-      const c = G.host.scene.getObjectByName('slot:towel-cart');
-      P.walkTo(c.position.x + 0.95, Math.max(c.position.z + 0.05, 8.2));
+  const want = st.need && st.checked && !st.got ? st.need : '';
+  // 手里一条毛巾 / 一杯水
+  if (held.startsWith('tw1-') || held.startsWith('cup1-')) {
+    const kind = held.startsWith('tw1-') ? 'towel' : 'water';
+    if (!near(D[0], D[1])) return toDesk();
+    if (st.need && st.need !== 'none' && !st.got && kind === st.need) return u.use === '递过去' ? { do: 'use' } : { do: 'wait' };
+    // 拿错了：换（放回去 / 换成另一样）
+    return { do: 'pick' };
+  }
+  const stock = (k) => (k === 'towel' ? st.towels : st.cups);
+  const restock = (k) => {
+    if (k === 'towel') {
+      if (u.pick === '拿毛巾' && near(CART[0], CART[1], 0.5)) return { do: 'pick' };
+      return { do: 'walk', via: inDesk ? [CART] : [GAP, CART] };
     }
-    return;
+    if (near(WATER[0], WATER[1], 0.5) && (u.use === '接水' || u.use === '换水桶')) return { do: 'use' };
+    return { do: 'walk', via: inDesk ? [GAP, WATER] : [WATER] };
+  };
+  if (want) {
+    if (stock(want) > 0) {
+      if (!near(D[0], D[1])) return toDesk();
+      return u.pick ? { do: 'pick' } : { do: 'wait' };
+    }
+    return restock(want);
   }
   if (!near(D[0], D[1])) {
-    P.walkTo(D[0], D[1]);
-    return;
+    // 没人等东西的空当：先补货
+    if (st.towels === 0 && st.cart > 0) return restock('towel');
+    if (st.cups === 0) return restock('water');
+    return toDesk();
   }
-  // 叫得出名字的卡：点那个和柜台前的人同名的（机器人作弊看答案，只为了走流程）
-  const btn = [...document.querySelectorAll('.kit-pb')].find((e) => e.offsetParent !== null);
-  if (btn) {
-    const who = life.game.atCounter();
-    const id = who && G.host.cast?.idOf(who);
-    const p = id && G.host.cast.person(id);
-    const want = p && (p.nameZh || p.name);
-    const b = [...document.querySelectorAll('.kit-pb')].find((e) => e.textContent.includes(want)) ?? btn;
-    b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-    return;
+  if (u.use === '签到') return { do: 'use' };
+  if (!st.need) {
+    if (st.towels === 0 && st.cart > 0) return restock('towel');
+    if (st.cups === 0) return restock('water');
   }
-  if (u.use === '签到' || u.use === '递毛巾') tap();
+  return { do: 'wait' };
 }
 
 function autoFood(G) {
@@ -432,89 +512,4 @@ function autoFood(G) {
   const it = P.get(kind === 'hot' ? 'clubfood:food-fetch-hot' : 'clubfood:food-fetch-cold');
   const st = it?.stand?.();
   if (st) P.walkTo(st[0], st[1]);
-}
-
-function autoPickle(G) {
-  const play = G.host.play;
-  const life = G.host.region('clubpickle')?.region?.life;
-  if (!life) return;
-  const J = life.jobs;
-  const s = play.state();
-  if (s.busy) return;
-  const near = (x, z, r = 0.8) => Math.hypot(s.x - x, s.z - z) < r;
-  const tap = () => {
-    play.setUse(true);
-    setTimeout(() => play.setUse(false), 120);
-  };
-  const held = s.held?.id ?? '';
-  const crank = [J.winch.x - 0.45, J.winch.z + 0.5];
-  const GEAR = [51.55, 6.4];
-  const ui = play.ui();
-  const taut = J.tension() >= 0.97;
-  if (!taut && !held && ui.pick === '拿摇把') return play.pick();
-  if (taut && held === 'pk-crank' && ui.pick === '放回摇把') return play.pick();
-  if (taut && !held && J.umbrella() < 1 && ui.use === '撑伞') return tap();
-  if (play.pathLeft()) return;
-  window.__jbPk ??= { sweep: 0 };
-  const M = window.__jbPk;
-  const lanes = [
-    [42.6, -1.2],
-    [42.6, 3.8],
-    [44.0, 3.8],
-    [44.0, -1.2],
-    [45.4, -1.2],
-    [45.4, 3.8],
-    [46.6, 3.8],
-    [46.6, -1.2],
-  ];
-  if (!taut) {
-    if (held === 'pk-picker') {
-      play.drop();
-      return;
-    }
-    if (held !== 'pk-crank') {
-      if (near(GEAR[0], GEAR[1])) play.pick();
-      else play.tapWorld(GEAR[0], GEAR[1]);
-      return;
-    }
-    if (!near(crank[0], crank[1], 0.6)) {
-      play.setUse(false);
-      play.tapWorld(crank[0], crank[1]);
-    } else play.setUse(true);
-    return;
-  }
-  if (held === 'pk-crank') {
-    play.setUse(false);
-    if (near(GEAR[0], GEAR[1])) play.pick();
-    else play.tapWorld(GEAR[0], GEAR[1]);
-    return;
-  }
-  play.setUse(false);
-  if (J.ballsLeft() > 0 || J.pickerCount() > 0) {
-    if (held !== 'pk-picker') {
-      const it = play.item('pk-picker');
-      if (!it) return;
-      if (near(it.obj.position.x, it.obj.position.z, 1.0)) play.pick();
-      else play.tapWorld(it.obj.position.x, it.obj.position.z + 0.6);
-      return;
-    }
-    if (J.ballsLeft() > 0 && M.sweep < lanes.length) {
-      const p = lanes[M.sweep];
-      M.sweep++;
-      play.tapWorld(p[0], p[1]);
-      return;
-    }
-    M.sweep = 0;
-    if (near(45.4, 4.5, 0.9)) tap();
-    else play.tapWorld(45.4, 4.5);
-    return;
-  }
-  if (held === 'pk-picker') {
-    play.drop();
-    return;
-  }
-  if (J.umbrella() < 1) {
-    if (near(47.45, 5.5)) tap();
-    else play.tapWorld(47.45, 5.5);
-  }
 }

@@ -46,8 +46,6 @@ import type { GameHost, RegionView } from './host';
 
 /** 演出里的字（以后进 i18n） */
 const TXT = {
-  start: '上岗',
-  takeOver: '接手',
   train: '教一个人',
   ok: '好',
   staffOn: '员工上岗',
@@ -66,6 +64,8 @@ interface JobsExt {
   guest?(): THREE.Object3D | null;
   /** 餐车：挂着的单（谁、热还是冷） */
   orders?(): readonly { obj: THREE.Object3D; kind: 'hot' | 'cold' }[];
+  /** 第二天来找总监的人（昨天那位不在附近时，场景放一位站着等的） */
+  visitor?(on: boolean): THREE.Object3D | null;
   /** 前台：叫得出名字 */
   recognize?(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
 }
@@ -148,8 +148,8 @@ const ACTION_ICONS: [string, string][] = [
  * 场景里的人当场已经有反应（皱眉、"……"），这里只把规律记下来。
  */
 const TIPS: Record<string, string> = {
-  'desk.dry': '因为水桶空了没人换，签完到的会员喝不上水，皱着眉进场',
-  'desk.towel': '因为台面上没毛巾，签了到的会员等不到，湿着手就走了',
+  'desk.towel': '因为没把他要的东西递过去，他等了一会儿就那样走了 —— 冒汗的要毛巾，拿着空水瓶的要水',
+  'desk.wrong': '因为递错了东西，他看了一眼就没要',
   'desk.quit': '因为柜台前的人等太久没人签，自己在本子上签了名走了',
   'desk.names': '因为认错了人，老会员脸一沉 —— 来过的人记得你有没有记住他',
   'desk.namesOk': '因为叫对了名字，老会员一下子笑开了',
@@ -355,7 +355,6 @@ export function presentJobsService(host: GameHost): void {
         rushStart: def.rush[ri][0],
         seen: {},
       };
-      kit.float(host.director, takeOver ? TXT.takeOver : TXT.start, 'plain', VIEWS[p].icon);
       if (takeOver) setOnce(p, 'staff', 1);
       bar({ icon: VIEWS[p].icon, progress: 0 });
       return;
@@ -404,8 +403,8 @@ export function presentJobsService(host: GameHost): void {
     // 第一次吃亏（场景里的人当场有反应；日志记规律）
     if (p === 'desk') {
       if ((pr._quit ?? 0) > 0) tip('desk.quit');
-      if ((dims.water ?? 1) < 1) tip('desk.dry');
-      if ((pr._wet ?? 0) > 0) tip('desk.towel');
+      if ((pr._unmet ?? 0) > 0) tip('desk.towel');
+      if ((pr._wrong ?? 0) > 0) tip('desk.wrong');
     }
     if (p === 'food') {
       if ((pr._wrong ?? 0) > 0) tip('food.wrong');
@@ -432,12 +431,8 @@ export function presentJobsService(host: GameHost): void {
       icon: VIEWS[p].icon,
       title: line,
       who: who && host.cast?.idOf(who) ? who : undefined,
-      rows: [
-        { icon: VIEWS[p].icon, stars: res.stars },
-        ...def.dims
-          .filter((d) => d.id in res.dims)
-          .map((d) => ({ icon: d.icon, stars: Math.max(0, Math.min(3, Math.round((res.dims[d.id] ?? 0) * 3))) })),
-      ],
+      // 星只留一行三颗小星（每项的星不列）
+      rows: [{ icon: VIEWS[p].icon, stars: res.stars }],
       coins: res.coins,
       buttons: trainable
         ? [
@@ -493,32 +488,14 @@ export function presentJobsService(host: GameHost): void {
 
   // ── 叫得出名字（前台第 2 档）：见过的会员再来，签到前认一认 ──
   const names = { tries: 0, right: 0 };
-  /** 总监亲手签过到的会员（演员表 id）：只有见过的才认得（存在本机，换天不忘） */
-  const SEEN_KEY = 'td.jobsB.seen';
-  const seen = new Set<string>(
-    (() => {
-      try {
-        return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[];
-      } catch {
-        return [];
-      }
-    })(),
-  );
-  if (host.params.get('gamereset') === '1') seen.clear();
-  const saveSeen = () => {
-    try {
-      localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-200)));
-    } catch {
-      /* 存不了就算了 */
-    }
-  };
+  /** 见过的人：总监在柜台给他签过到，就在演员表里记一条认识（人物卡第二层也看得到）；只有见过的才认得 */
+  const SEEN_ICON = 'jb-desk';
   const recognize = (obj: THREE.Object3D): Promise<boolean> | null => {
     const cast = host.cast;
     const id = cast?.idOf(obj) ?? null;
     if (!cast || !id) return null;
-    if (!seen.has(id)) {
-      seen.add(id);
-      saveSeen();
+    if (!cast.learned(id).some((e) => e.icon === SEEN_ICON)) {
+      cast.learn(id, SEEN_ICON, '在前台签过到');
       return null;
     }
     const me = cast.person(id);
@@ -603,7 +580,7 @@ export function presentJobsService(host: GameHost): void {
       towel: '昨天没拿到毛巾，湿着打了一场',
       water: '昨天水桶是空的，渴了一下午',
       names: '你昨天把我认成别人了',
-      missed: '昨天早上前台一个人都没有',
+      missed: '昨天高峰的时候前台一个人都没有',
     },
     food: {
       good: '昨天那杯来得正是时候',
@@ -621,34 +598,48 @@ export function presentJobsService(host: GameHost): void {
     },
     valet: { good: '谢谢', missed: '昨天门口堵了好久' },
   };
+  /** 天亮以后把昨天记下的来访放进队列（场景接上了才放：他得站在那儿） */
+  const due = new Map<ServicePost, { who: string; what: string; day: number }>();
+  let visitorObj: THREE.Object3D | null = null;
   g.on('core/dawn', () => {
-    for (const [p, t] of tomorrow) {
-      if (t.day !== g.s.clock.day - 1) continue;
+    for (const [p, t] of tomorrow) if (t.day === g.s.clock.day - 1) due.set(p, t);
+  });
+  const pushDue = () => {
+    for (const [p, t] of due) {
+      const jobs = jobsOf(p);
+      if (!jobs || !view(p)?.visible) continue;
+      due.delete(p);
       const line = NEXT_SAY[p][t.what] ?? NEXT_SAY[p].missed;
       const good = t.what === 'good';
+      // 场景放一位站着等（昨天那一波里的人；路过的客人在演员表里第二天换了人，所以不按 id 等他自己出现）
+      const obj = jobs.visitor?.(true) ?? null;
+      visitorObj = obj;
+      const who: string | THREE.Object3D = obj ?? t.who;
       host.visits.push({
-        id: `s1svc:${p}:${t.who}`,
-        who: t.who,
+        id: `s1svc:${p}:${g.s.clock.day}`,
+        who,
         f: 's1',
         icon: good ? 'heart' : VIEWS[p].icon,
         expires: 240,
         open: () => {
           const cast = host.cast;
-          if (cast) {
-            cast.nudge(t.who, good ? 0.4 : -0.4, line);
-            cast.learn(t.who, VIEWS[p].icon, good ? `记得你${TXT_POST[p]}办得好` : `在意${TXT_POST[p]}：${line}`);
+          const id = typeof who === 'string' ? who : (cast?.idOf(who) ?? null);
+          if (cast && id) {
+            cast.nudge(id, good ? 0.4 : -0.4, line);
+            cast.learn(id, VIEWS[p].icon, good ? `记得你${TXT_POST[p]}办得好` : `在意${TXT_POST[p]}：${line}`);
           }
-          void kit.card({
-            icon: VIEWS[p].icon,
-            who: t.who,
-            title: line,
-            buttons: [{ id: 'ok', label: TXT.ok, primary: true }],
-          });
+          void kit
+            .card({
+              icon: VIEWS[p].icon,
+              who: id ?? undefined,
+              title: line,
+              buttons: [{ id: 'ok', label: TXT.ok, primary: true }],
+            })
+            .then(() => jobs.visitor?.(false));
         },
       });
     }
-    tomorrow.clear();
-  });
+  };
 
   // 今天的传闻（一句人话，不带数字、不指路）：天亮时报一条，挂上时报一次
   const RUMOR: string[] = [
@@ -669,6 +660,7 @@ export function presentJobsService(host: GameHost): void {
       for (const p of OPEN_SERVICE_POSTS) sync(p);
       tickOrders();
       tryStart();
+      if (due.size) pushDue();
     }
     tickShift(dt);
   });
@@ -677,7 +669,8 @@ export function presentJobsService(host: GameHost): void {
   (window as unknown as Record<string, unknown>).__jobsService = {
     shift: () => shift && { post: shift.post, dims: shift.dims },
     mem: () => mem,
-    names: () => ({ ...names, seen: seen.size }),
+    names: () => ({ ...names }),
+    visitorObj: () => visitorObj,
     say: GUEST_SAY,
   };
 }

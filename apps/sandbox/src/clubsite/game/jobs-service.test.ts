@@ -62,12 +62,11 @@ describe('posts-service 岗位表', () => {
 });
 
 describe('探针算法', () => {
-  it('前台：这一波签完、毛巾、水都好 = 1；没人签、没毛巾、水桶空 = 0', () => {
-    expect(deskDims({ wave: 10, signed: 10, towels: 10, dry: 0 })).toEqual({ served: 1, towel: 1, water: 1 });
-    const bad = deskDims({ wave: 10, signed: 0, towels: 0, dry: 9 });
+  it('前台：这一波签完、要的东西都递对 = 1；没人签、没递东西 = 0', () => {
+    expect(deskDims({ wave: 10, signed: 10, needed: 7, met: 7 })).toEqual({ served: 1, needs: 1 });
+    const bad = deskDims({ wave: 10, signed: 0, needed: 7, met: 0 });
     expect(bad.served).toBe(0);
-    expect(bad.towel).toBe(0);
-    expect(bad.water).toBe(0);
+    expect(bad.needs).toBe(0);
   });
   it('餐车、匹克球：0..1；跑腿越久越不热，保温灯慢一半', () => {
     for (const d of [
@@ -88,7 +87,7 @@ describe('探针算法', () => {
   });
   it('结果卡的一句话：★★★ 夸，不然说最差的那一项', () => {
     expect(guestLine('desk', 3, { served: 1 })).toContain('舒服');
-    expect(guestLine('desk', 1, { served: 1, towel: 0.1, water: 1 })).toContain('毛巾');
+    expect(guestLine('desk', 1, { served: 1, needs: 0.1 })).toContain('没拿到');
   });
   it('没人管的高峰：日志一行，不扣钱、不掉声望（准则 5）', () => {
     const g = createGame(5, FEATURES);
@@ -133,23 +132,23 @@ function deskShift(
 const STYLES = {
   // 熟手：第 2 档的工具（扫码枪、大毛巾车），60 秒清空
   fast: {
-    final: deskDims({ wave: WAVE.desk, signed: 10, towels: 10, dry: 0 }),
+    final: deskDims({ wave: WAVE.desk, signed: 10, needed: 7, met: 7 }),
     work: { 'desk.checkin': 10, 'desk.towel': 10, 'water.refill': 1 } as Partial<Record<ChoreKind, number>>,
     min: 60,
     early: true,
   },
   // 认真干：一个个签、毛巾车来回两三趟、水桶见底就换 → 90 秒左右清空
   careful: {
-    final: deskDims({ wave: WAVE.desk, signed: 10, towels: 9, dry: 0 }),
+    final: deskDims({ wave: WAVE.desk, signed: 10, needed: 7, met: 6 }),
     work: { 'desk.checkin': 10, 'desk.towel': 9, 'water.refill': 1 } as Partial<Record<ChoreKind, number>>,
     min: 90,
     early: true,
   },
   // 站着不动：站在柜台里一下不按（开了班，没干活）
-  idle: { final: deskDims({ wave: WAVE.desk, signed: 0, towels: 0, dry: 0 }), work: {}, min: 120, early: false },
+  idle: { final: deskDims({ wave: WAVE.desk, signed: 0, needed: 7, met: 0 }), work: {}, min: 120, early: false },
   // 乱干：只按签到，不管毛巾和水（台面没毛巾，人湿着走；水桶一杯就空）
   sloppy: {
-    final: deskDims({ wave: WAVE.desk, signed: 10, towels: 0, dry: 9 }),
+    final: deskDims({ wave: WAVE.desk, signed: 10, needed: 7, met: 0 }),
     work: { 'desk.checkin': 10 } as Partial<Record<ChoreKind, number>>,
     min: 75,
     early: true,
@@ -183,8 +182,8 @@ describe('对照：三种打法（前台，4 个游戏日，每天两班）', ()
   it('表（写进 jobs-service.md）', () => {
     expect({ fast, careful, sloppy, idle }).toMatchInlineSnapshot(`
       {
-        "careful": 1280,
-        "fast": 1408,
+        "careful": 896,
+        "fast": 1280,
         "idle": 0,
         "sloppy": 384,
       }
@@ -255,10 +254,10 @@ describe('对照：自己顶前台 vs 教一个员工、自己去顶撞在一起
   it('表（写进 jobs-service.md）', () => {
     expect({ self4, train4, selfFast4, train4good }).toMatchInlineSnapshot(`
       {
-        "self4": 1280,
-        "selfFast4": 1408,
-        "train4": 1043,
-        "train4good": 1463,
+        "self4": 896,
+        "selfFast4": 1280,
+        "train4": 1031,
+        "train4good": 1421,
       }
     `);
   });
