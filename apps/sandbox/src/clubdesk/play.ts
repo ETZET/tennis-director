@@ -203,9 +203,10 @@ export function deskNav(scene: THREE.Object3D): RegionNav {
 export function attachDeskJobs(play: Play, env: DeskPlayEnv): RegionJobs {
   const { scene, ctx } = env;
   const slot = (id: string) => scene.getObjectByName(`slot:${id}`) ?? null;
-  // 站着的人当挡路圆（life 接管这些人以后照样跟着他们走：按世界位置算）
+  // 站着的人当挡路圆（life 接管这些人以后照样跟着他们走：按世界位置算）。排队的会员（member-*）不挡：
+  // 第 2 轮评判——高峰时队伍排满了引导道，总监被人墙挡在柜台外面
   for (const s of SLOTS) {
-    if (s.asset !== 'player') continue;
+    if (s.asset !== 'player' || s.id.startsWith('member-')) continue;
     const o = slot(s.id);
     if (o) play.blockPerson(o, 0.28);
   }
@@ -220,11 +221,43 @@ export function attachDeskJobs(play: Play, env: DeskPlayEnv): RegionJobs {
  */
 export function deskGameJobs(play: Play, life: DeskLife, base: RegionJobs): RegionJobs {
   play.addBlocker(() => life.game.obstacles());
+  // 进柜台 / 出柜台（第 2 轮评判：按住走进不了柜台、进去出不来）：柜台南头外面一按就跨进去，柜台里拿 / 放键一按就出来
+  const inside = (x: number, z: number) => x > 52.8 && x < COUNTER.east.x0 && z > 7.9 && z < COUNTER.south.z0 + 0.1;
+  const FRONT: readonly [number, number] = [57.3, 10.05];
+  const frontAt = new THREE.Vector3(56.85, 1.0, 9.75);
+  play.add({
+    id: 'desk-enter',
+    at: () => frontAt,
+    radius: 1.4,
+    stand: () => FRONT,
+    priority: 3,
+    label: (s) => (inside(s.x, s.z) ? '' : '进柜台'),
+    canUse: (s) => !inside(s.x, s.z),
+    autoUse: true,
+    onUse: (p) =>
+      p.busy({
+        name: 'enter',
+        dur: 0.35,
+        pose: 'pickup',
+        end: () => p.teleport(SPOTS.deskStand[0], SPOTS.deskStand[1], 1.25),
+      }),
+  });
+  const standAt = new THREE.Vector3(SPOTS.deskStand[0], 1.0, SPOTS.deskStand[1]);
+  play.add({
+    id: 'desk-exit',
+    at: () => standAt,
+    radius: 1.0,
+    priority: -1,
+    pickLabel: (s) => (inside(s.x, s.z) && !s.held ? '出柜台' : ''),
+    canPickUp: (s) => inside(s.x, s.z) && !s.held,
+    pickBusy: null,
+    onPickUp: (p) => p.teleport(FRONT[0], FRONT[1], 0),
+  });
   return {
     step: base.step,
     probe: () => {
       const r = life.game.raw();
-      return { here: r.here, ...deskDims({ ...r, towelWaiting: r.towelWaiting > 0 }) };
+      return { here: r.here, left: r.left, served: r.served, ...deskDims({ ...r, towelWaiting: r.towelWaiting > 0 }) };
     },
     tune: (k, v) => life.game.tune(k, v),
     onChore: (cb) => life.game.onChore((k) => cb(k)),

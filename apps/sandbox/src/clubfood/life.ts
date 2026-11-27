@@ -157,6 +157,8 @@ export interface FoodGame {
   tune(key: string, v: number): void;
   /** 总监在塔可车里帮忙时出了几份（累计） */
   helped(): number;
+  /** 塔可车一共卖了几份（累计） */
+  tacoSold(): number;
   /** 坐着吃的客人（跑腿的单从他们里挑） */
   seated(): THREE.Object3D[];
   /** 某家的窗口（地面点） */
@@ -749,8 +751,11 @@ export function createLife(env: LifeEnv): FoodLife {
     window2: false,
     birdNet: false,
     trayMax: 4,
+    /** 总监在顶班：员工让到一边 */
+    shift: false,
   };
   let helpedN = 0;
+  let tacoN = 0;
   let staffObj: THREE.Object3D | null = null;
   const rushNow = () => {
     if (ctl.rush !== null) return ctl.rush;
@@ -758,7 +763,8 @@ export function createLife(env: LifeEnv): FoodLife {
     return t >= RUSH[0] && t < RUSH[1];
   };
   let helping = false;
-  const helpRate = () => (helping ? (ctl.orderPad ? 2.5 : 2) : ctl.staff ? 1.5 : 1) * (ctl.window2 ? 1.3 : 1);
+  const helpRate = () =>
+    (helping ? (ctl.orderPad ? 2.5 : 2) : ctl.staff && !ctl.shift ? 1.5 : 1) * (ctl.window2 ? 1.3 : 1);
 
   // ── 摊主：等队头站到点餐点 → 出餐（feed / pour）→ 递出去 ──────────────
   function* vendorLoop(s: Stall): Co {
@@ -805,7 +811,10 @@ export function createLife(env: LifeEnv): FoodLife {
       }
     }
     state.sold++;
-    if (s.id === 'taco' && helping) helpedN++;
+    if (s.id === 'taco') {
+      tacoN++;
+      if (helping) helpedN++;
+    }
     s.served.add(buyer);
   };
   // 高峰帮忙：总监站在塔可车窗口后面按住"出餐"（play.ts）或者看戏模式自己去
@@ -1806,8 +1815,10 @@ export function createLife(env: LifeEnv): FoodLife {
         else if (key === 'food.window2') ctl.window2 = !!val;
         else if (key === 'food.birdNet') ctl.birdNet = !!val;
         else if (key === 'food.trayMax') ctl.trayMax = val;
+        else if (key === 'food.shift') ctl.shift = !!val;
       },
       helped: () => helpedN,
+      tacoSold: () => tacoN,
       seated: () => guests.filter((a) => a.obj.visible && a.seat && !a.tray).map((a) => a.obj),
       windowOf: (id) => stallOf(id).line[0].clone(),
     },
@@ -1844,7 +1855,7 @@ export function createLife(env: LifeEnv): FoodLife {
       updateBirds(dt);
       if (staffObj) {
         // 员工：有人排队就做（feed），没人就站着
-        const busy = taco.queue.length > 0 && !helping;
+        const busy = taco.queue.length > 0 && !helping && !ctl.shift;
         staffObj.userData.pose?.(busy ? 'feed' : 'idle', busy ? (now / 1.6) % 1 : 0);
         staffObj.userData.update?.(dt);
       }

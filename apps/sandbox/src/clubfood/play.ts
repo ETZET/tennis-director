@@ -324,6 +324,8 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus): RegionJo
   let lamp = false;
   let rush = false;
   let helped = G.helped();
+  /** 这一班（'food.shift' 1 起）开始时的计数：塔可车卖的、你帮着出的；跑腿放弃的单 */
+  const tally = { sold0: G.tacoSold(), helped0: G.helped(), gaveUp: 0 };
   /** 最近 4 单送到时的冷热（0..1） */
   const temps: number[] = [];
   const pushTemp = (t: number) => {
@@ -367,7 +369,13 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus): RegionJo
           dur: 0.6,
           pose: 'pickup',
           mid: () => {
-            const item = p.addItem({ id: `food-cup-${cupN++}`, name: NAME[k], obj: new THREE.Group(), prop: 'cup' });
+            const item = p.addItem({
+              id: `food-cup-${cupN++}`,
+              name: NAME[k],
+              obj: new THREE.Group(),
+              prop: 'cup',
+              droppable: false,
+            });
             p.give(item);
             cup = { item, kind: k, t0: now() };
           },
@@ -379,7 +387,7 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus): RegionJo
     id: 'food-deliver',
     at: () => (order ? order.who.getWorldPosition(whoAt).setY(whoAt.y + 1.2) : whoAt.set(0, -50, 0)),
     // 客人坐在长凳上、隔着桌子：够得着就行
-    radius: 2.0,
+    radius: 2.6,
     priority: 4,
     accepts: (it) => !!cup && it.id === cup.item.id && !!order,
     putLabel: '递过去',
@@ -406,7 +414,8 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus): RegionJo
     if (cup && cup.item.where !== 'held') cup = null;
     if (order && (!order.who.visible || now() - order.t0 > 45)) {
       if (order.who.visible) play.say(order.who, '算了…', 1.6);
-      pushTemp(0);
+      // 没送到的单不进"冷热"那一项，另记"放弃"
+      tally.gaveUp++;
       dropOrder();
     }
     if (!rush || order) return;
@@ -421,6 +430,32 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus): RegionJo
     play.bubble('food-order', who, `${NAME[kind]}！`, 2.3);
   };
 
+  // 上车帮忙 / 下车（第 2 轮评判：按住走进不了塔可车）：窗口前一按就进到窗口后面，车里拿 / 放键一按就下来
+  const FRONT: readonly [number, number] = [-29.6, -37.6];
+  const hp0 = J.helperAt();
+  const frontAt = new THREE.Vector3(-30.4, 1.4, -38.6);
+  play.add({
+    id: 'food-enter',
+    at: () => frontAt,
+    radius: 1.6,
+    stand: () => FRONT,
+    priority: 3,
+    label: (s) => (s.y > 0.5 || s.held ? '' : '上车帮忙'),
+    canUse: (s) => s.y < 0.5 && !s.held,
+    autoUse: true,
+    onUse: (p) => p.busy({ name: 'enter', dur: 0.35, pose: 'pickup', end: () => p.teleport(hp0.x, hp0.z, 0) }),
+  });
+  play.add({
+    id: 'food-exit',
+    at: () => hp0.clone().setY(hp0.y + 1),
+    radius: 1.2,
+    priority: -1,
+    pickLabel: (s) => (s.y > 0.5 && !s.held ? '下塔可车' : ''),
+    canPickUp: (s) => s.y > 0.5 && !s.held,
+    pickBusy: null,
+    onPickUp: (p) => p.teleport(FRONT[0], FRONT[1], Math.PI),
+  });
+
   return {
     step,
     probe: () => {
@@ -431,6 +466,12 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus): RegionJo
         here: s.y > 0.5 && Math.hypot(s.x - hp.x, s.z - hp.z) < 1.3 ? 1 : 0,
         // 调试 / 试玩脚本：跑腿的单（0 没有、1 热、2 冰）和那个客人在哪
         order: order ? (order.kind === 'hot' ? 1 : 2) : 0,
+        orderLeft: order ? Math.max(0, 1 - (now() - order.t0) / 45) : 0,
+        gaveUp: tally.gaveUp,
+        served: (() => {
+          const sold = G.tacoSold() - tally.sold0;
+          return sold > 0 ? Math.min(1, (G.helped() - tally.helped0) / sold) : Number.NaN;
+        })(),
         orderX: order ? order.who.position.x : 0,
         orderZ: order ? order.who.position.z : 0,
         ...foodDims({
@@ -447,6 +488,12 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus): RegionJo
       if (k === 'food.rush') {
         rush = !!v;
         if (!rush && order) dropOrder();
+      }
+      if (k === 'food.shift' && v) {
+        tally.sold0 = G.tacoSold();
+        tally.helped0 = G.helped();
+        tally.gaveUp = 0;
+        temps.length = 0;
       }
       G.tune(k, v);
     },

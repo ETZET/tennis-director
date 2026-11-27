@@ -1,9 +1,11 @@
 // JOBS-B（服务四岗：前台、代客、匹克球、餐车）的试玩脚本：
 //   PORT=5303 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/jobs-service.mjs ~/workspace/tennis-director-refs/stier/jobs-service/round-N
-// 第 1 天按钟点走：7:00 前台高峰 → 顶一班 → 结果卡；8:30 匹克球；11:30 餐车（跑腿的单）；前台快进到第 3 档（签到机、毛巾架）；
-// 16:30 代客；17:30 前台再顶一班 → 结果卡上"教一个人" → 员工上岗；22:00 收盘；第 2 天早上看员工守前台、匹克球的网又松了。
-// 总监由脚本按 play 的测试口子驱动（tapWorld 走过去、setUse 按动作键、pick 拿放），像一个手很快的玩家。
-// 环境变量 ONLY=desk,pickle,food,valet 只跑其中几段（前台的"教一个人"在 desk2）。
+// 第 1 天按钟点走：7:00 前台高峰（从代客亭按住走过去、"进柜台"、上岗；岗位上连按 30 下数人物卡）→ 一班到高峰结束 → 结果卡；
+// 8:30 匹克球（从场外按住走进西门、到工具箱）；11:30 餐车（按住走到窗口前、"上车帮忙"、跑腿的单）；前台快进到第 3 档；
+// 16:30 代客（按住从前台走到代客台）；17:00 前台再顶一班 → "教一个人" → 员工；22:00 收盘；第 2 天员工守前台、匹克球的网又松了。
+// 走路全用"按住画面"（setStick 朝下一个路点，像玩家用手指拐弯），不 teleport；一班里由自动驾驶干活（像一个手快的玩家）。
+// 门槛（log 里 GATE 开头的行）：按住走到岗位 ≤ 10 秒（前台、匹克球、塔可车）；岗位上连按 30 下开人物卡 = 0 次。
+// 环境变量 ONLY=desk,pickle,food,unlock,valet,desk2,day2 只跑其中几段。
 
 const ONLY = (process.env.ONLY ?? 'desk,pickle,food,unlock,valet,desk2,day2').split(',');
 
@@ -15,7 +17,7 @@ export default async (api) => {
       return {
         clock: s.clock,
         cash: s.cash,
-        run: s.f.s1.run && { post: s.f.s1.run.post, at: s.f.s1.run.at },
+        run: s.f.s1.run && { post: s.f.s1.run.post, at: s.f.s1.run.at, work: s.f.s1.run.work },
         today: s.f.s1.today,
         last: s.f.s1.history.at(-1),
         s2: { count: s.f.s2.count, got: s.f.s2.got, staff: s.f.s2.staff },
@@ -27,20 +29,57 @@ export default async (api) => {
       return r?.jobs?.probe ? r.jobs.probe() : null;
     }, scene);
   const tp = (x, z, yaw = 0) => game((G, a) => G.host.play.teleport(a[0], a[1], a[2]), [x, z, yaw]);
-  const walk = (x, z) => game((G, a) => G.host.play.tapWorld(a[0], a[1]), [x, z]);
   const hour = (h) => game((G, hh) => G.hour(hh), h);
   const running = () => game((G) => !!G.s().f.s1.run);
-  const tapBtn = (text) =>
-    game((_G, t) => {
+  const use = () =>
+    game((G) => {
+      G.host.play.setUse(true);
+      setTimeout(() => G.host.play.setUse(false), 120);
+      return G.host.play.ui().use;
+    });
+  /** 点结果卡上的按钮（真的点：按下、松开都在按钮上） */
+  const tapBtn = async (text) => {
+    const r = await game((_G, t) => {
       const b = [...document.querySelectorAll('.kit-btn')].find((e) => e.textContent.includes(t));
-      if (!b) return false;
-      b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-      return true;
+      if (!b) return null;
+      const q = b.getBoundingClientRect();
+      return [q.x + q.width / 2, q.y + q.height / 2];
     }, text);
+    if (!r) return false;
+    await api.tap(r[0], r[1]);
+    return true;
+  };
   const closeCards = () =>
     game(() => {
       for (const v of document.querySelectorAll('.kit-veil')) v.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
     });
+  const cardOpen = () => game(() => [...document.querySelectorAll('.cast-card')].some((e) => e.offsetParent !== null));
+  /** 按住画面走：手指朝下一个路点（像玩家拐弯），不寻路、不 teleport。返回用了几秒（到不了 = -1） */
+  const hold = async (pts, maxSec = 20) => {
+    const t0 = Date.now();
+    for (const to of pts) {
+      for (;;) {
+        const r = await game((G, p) => {
+          const s = G.host.play.state();
+          const dx = p[0] - s.x;
+          const dz = p[1] - s.z;
+          const L = Math.hypot(dx, dz);
+          if (L < 0.55) return [s.x, s.z, true];
+          G.host.play.setStick(dx / L, dz / L);
+          return [s.x, s.z, false];
+        }, to);
+        if (r[2]) break;
+        if (Date.now() - t0 > maxSec * 1000) {
+          await game((G) => G.host.play.setStick(0, 0));
+          log('hold STUCK', r[0].toFixed(2), r[1].toFixed(2), '→', to);
+          return -1;
+        }
+        await step(0.12);
+      }
+    }
+    await game((G) => G.host.play.setStick(0, 0));
+    return +((Date.now() - t0) / 1000).toFixed(1);
+  };
   /** 一班里每 0.45 秒让 auto 走一步，直到一班结束（或 maxSec） */
   const shift = async (auto, maxSec, midShot) => {
     const t0 = Date.now();
@@ -48,8 +87,17 @@ export default async (api) => {
     let seen = false;
     while (Date.now() - t0 < maxSec * 1000) {
       await game(auto);
+      if (process.env.TRACE)
+        log(
+          'trace',
+          await game((G) => {
+            const s = G.host.play.state();
+            const u = G.host.play.ui();
+            return [s.x.toFixed(1), s.z.toFixed(1), s.held?.id ?? '-', u.use, u.pick, G.host.play.pathLeft(), s.busy];
+          }),
+        );
       await step(0.45);
-      if (midShot && !mid && Date.now() - t0 > 22000) {
+      if (midShot && !mid && Date.now() - t0 > 25000) {
         mid = true;
         await shot(midShot);
       }
@@ -57,7 +105,12 @@ export default async (api) => {
       if (on) seen = true;
       else if (seen) break;
     }
-    await step(0.6);
+    await game((G) => G.host.play.setUse(false));
+    await step(0.8);
+    // 手里剩的（一摞毛巾……）放下，别带到下一个岗位
+    await game((G) => {
+      if (G.host.play.held()?.spec.droppable !== false) G.host.play.drop();
+    });
   };
 
   await shot('start');
@@ -70,9 +123,9 @@ export default async (api) => {
   if (ONLY.includes('valet')) await valet();
   if (ONLY.includes('desk2')) await desk2();
 
-  // 收盘：结算卡里有顶岗的进账、员工的工资
+  // 收盘：结算卡里有顶岗、计件、员工、没人管
   await hour(21.97);
-  await step(3);
+  await step(3.5);
   await shot('settle');
   log('lastClose', await game((G) => G.s().lastClose));
   await closeCards();
@@ -80,36 +133,62 @@ export default async (api) => {
 
   // ── 前台 ──
   async function desk() {
-    await tp(55.4, 11.6, Math.PI);
-    await hour(6.97);
-    await step(12);
+    // 开局在代客亭边；7:00 前台排队
+    await tp(64.55, -3.6, Math.PI);
+    await hour(6.98);
+    await step(8);
     await shot('desk-rush');
     log('desk rush probe', await probe('clubdesk'));
-    // 走进柜台 = 上岗
-    await walk(55.55, 8.6);
-    await step(3.5);
+    // 按住走：大门 → 引导道东边 → 柜台南头外面（排队的人不挡），按"进柜台"
+    const t = await hold([
+      [60.2, 0.6],
+      [58.0, 4.2],
+      [57.7, 9.4],
+      [57.3, 10.05],
+    ]);
+    const lab = await use();
+    await step(1.2);
+    log('GATE desk hold-walk sec', t, 'pressed', lab, 'probe', await probe('clubdesk'));
     log('desk shift', (await st()).run);
     await shot('desk-shift-start');
-    await shift(autoDesk, 75, 'desk-shift-mid');
+    // 门槛：岗位上连按 30 下，开人物卡 = 0 次（下一位没到时按的是"等下一位"）
+    let opens = 0;
+    let was = false;
+    const labels = {};
+    for (let i = 0; i < 30; i++) {
+      const l = await use();
+      labels[l] = (labels[l] ?? 0) + 1;
+      await step(0.35);
+      const o = await cardOpen();
+      if (o && !was) opens++;
+      was = o;
+    }
+    log('GATE desk 30 presses card opens', opens, labels);
+    await shift(autoDesk, 100, 'desk-shift-mid');
     await shot('desk-result');
     log('desk after shift', await st());
     await closeCards();
   }
   async function desk2() {
     // 傍晚再顶一班：主活到第 3 档以后结果卡上多一个"教一个人"
-    await tp(55.4, 11.6, Math.PI);
-    await hour(17.55);
-    await step(4);
-    await walk(55.55, 8.6);
+    await tp(57.6, 12.0, Math.PI);
+    await hour(17.02);
     await step(3);
-    await shift(autoDesk, 75);
+    const t = await hold([[57.3, 10.05]]);
+    await use();
+    await step(1.2);
+    log('desk2 hold', t, (await st()).run);
+    await shift(autoDesk, 100);
     await shot('desk-result-train');
     const trained = await tapBtn('教一个人');
     log('trained?', trained, await st());
     await step(1.5);
     await shot('desk-trained');
-    await walk(57.2, 13.2);
-    await step(9);
+    // 出柜台（拿 / 放键），走开：员工站到接待位
+    await game((G) => G.host.play.pick());
+    await step(1);
+    await hold([[57.2, 13.2]]);
+    await step(8);
     await shot('desk-staffed');
     log('desk staffed probe', await probe('clubdesk'));
   }
@@ -120,55 +199,69 @@ export default async (api) => {
     await game((G) => {
       for (let i = 0; i < 60; i++) G.emit({ f: 'core', type: 'chore', data: { kind: 'desk.checkin' } });
     });
-    await step(0.35);
+    await step(0.6);
     await shot('desk-unlock-stamp');
     await game((G) => {
       for (let i = 0; i < 60; i++) G.emit({ f: 'core', type: 'chore', data: { kind: 'desk.towel' } });
     });
-    await step(6);
+    await step(7);
     await shot('desk-tier3-kiosk-rack');
   }
 
-  // ── 匹克球 ──
+  // ── 匹克球：从场外按住走进西门、到工具箱 ──
   async function pickle() {
-    await tp(44.0, 16.6, Math.PI);
-    await hour(8.48);
-    await step(10);
+    await tp(35.3, 13.0, Math.PI);
+    await hour(8.49);
+    await step(8);
     await shot('pickle-rush');
     log('pickle rush probe', await probe('clubpickle'));
-    await walk(46.5, 5.6);
-    await step(5);
-    log('pickle shift', (await st()).run);
-    await shift(autoPickle, 75, 'pickle-shift-mid');
+    // 场边的步道 → 西门 → 场边带 → 东头的工具箱（等场的人不挡）
+    const t = await hold([
+      [35.3, 6.9],
+      [37.2, 6.9],
+      [50.6, 6.9],
+    ]);
+    log('GATE pickle hold-walk sec', t);
+    await step(1);
+    await shift(autoPickle, 100, 'pickle-shift-mid');
     await shot('pickle-result');
     log('pickle after', await st(), await probe('clubpickle'));
     await closeCards();
   }
 
-  // ── 餐车：上塔可车帮忙 + 跑腿的单 ──
+  // ── 餐车：按住走到塔可车窗口前、上车帮忙、跑腿的单 ──
   async function food() {
     await tp(-31.5, -30.0, Math.PI);
-    await hour(11.48);
-    await step(10);
+    await hour(11.49);
+    await step(8);
     await shot('food-rush');
     log('food rush probe', await probe('clubfood'));
+    const t = await hold([[-29.6, -37.6]]);
+    const lab = await use();
+    await step(1.2);
+    log('GATE food hold-walk sec', t, 'pressed', lab, 'probe', await probe('clubfood'));
     await shift(autoFood, 100, 'food-shift-mid');
     await shot('food-result');
     log('food after', await st(), await probe('clubfood'));
     await closeCards();
   }
 
-  // ── 代客 ──
+  // ── 代客：按住从前台走到代客台 ──
   async function valet() {
-    await tp(64.0, -1.0, 0);
-    await hour(16.48);
-    await step(10);
+    await tp(57.6, 12.0, Math.PI);
+    await hour(16.49);
+    await step(6);
+    const t = await hold([
+      [57.9, 4.5],
+      [60.2, 0.6],
+      [64.0, 0.0],
+      [65.6, -2.4],
+    ]);
+    log('GATE valet hold-walk sec', t);
+    await step(2);
     await shot('valet-rush');
     log('valet rush probe', await probe('clubpark'));
-    await walk(65.6, -2.6);
-    await step(3);
-    log('valet shift', (await st()).run);
-    await shift(autoValet, 75, 'valet-shift-mid');
+    await shift(autoValet, 100, 'valet-shift-mid');
     await shot('valet-result');
     log('valet after', await st());
     await closeCards();
@@ -187,6 +280,10 @@ export default async (api) => {
     await step(6);
     await shot('day2-pickle');
     log('day2 pickle', await probe('clubpickle'));
+    // 前台第 2 天的早高峰结束：员工顶的那一班进账（再跳到 8:40）
+    await game((G) => G.hour(8.7));
+    await step(2);
+    log('day2 today', await game((G) => G.s().today));
   }
 };
 
@@ -224,7 +321,7 @@ function autoPickle(G) {
   if (!life) return;
   const J = life.jobs;
   const s = play.state();
-  if (s.busy || play.pathLeft()) return;
+  if (s.busy) return;
   const near = (x, z, r = 0.8) => Math.hypot(s.x - x, s.z - z) < r;
   const tap = () => {
     play.setUse(true);
@@ -233,6 +330,12 @@ function autoPickle(G) {
   const held = s.held?.id ?? '';
   const crank = [J.winch.x - 0.45, J.winch.z + 0.5];
   const GEAR = [51.55, 6.4];
+  // 够得着就直接按（不等走到正好的站位）
+  const ui = play.ui();
+  if (!life.game.open1() && !held && ui.pick === '拿摇把') return play.pick();
+  if (life.game.open1() && held === 'pk-crank' && ui.pick === '放回摇把') return play.pick();
+  if (life.game.open1() && !held && J.umbrella() < 1 && ui.use === '撑伞') return tap();
+  if (play.pathLeft()) return;
   window.__jbPk ??= { sweep: 0 };
   const M = window.__jbPk;
   const lanes = [
@@ -309,8 +412,9 @@ function autoFood(G) {
     play.setUse(true);
     setTimeout(() => play.setUse(false), 120);
   };
-  // 跑腿：有单就先送（从车里下来）
-  if (pr.order) {
+  // 跑腿：一班开起来、出了几份以后，有单就去送（从车里下来）
+  const run = G.s().f.s1.run;
+  if (pr.order && run && (run.work ?? 0) >= 6) {
     play.setUse(false);
     if (held.startsWith('food-cup')) {
       if (Math.hypot(s.x - pr.orderX, s.z - pr.orderZ) < 1.2) play.pick();
@@ -375,3 +479,4 @@ function autoValet(G) {
   }
   if (!near(65.6, -2.6, 1.5)) play.tapWorld(65.6, -2.6);
 }
+export { autoDesk, autoFood, autoPickle, autoValet };

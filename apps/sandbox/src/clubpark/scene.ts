@@ -137,7 +137,7 @@ export function createParkRegion(host: RegionHost, kit = createParkKit(host)): P
   let life: ParkLife | undefined;
   let play: Play | null = null;
   /** 游戏层（顶岗 + 熟练）：高峰（tune 'valet.rush'），没接游戏层时一直算高峰 = 原来的样子 */
-  const gameCtl = { rush: true };
+  const gameCtl = { rush: true, shift: false };
 
   // ── 建场景 ──
   const ctx = ctxFor(0);
@@ -190,6 +190,7 @@ export function createParkRegion(host: RegionHost, kit = createParkKit(host)): P
       director: () => play?.director ?? null,
       onSay: (obj, text, sec) => play?.say(obj, text, sec),
       rush: () => gameCtl.rush,
+      handoff: () => gameCtl.shift,
     });
   }
 

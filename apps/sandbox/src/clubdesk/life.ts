@@ -143,8 +143,12 @@ export interface DeskGame {
     water: number;
     towelWaiting: number;
     prompt: number;
+    /** 这一班（tune 'desk.shift' 1 起）走到柜台的人里总监亲手签了几成；没人来 = NaN */
+    served: number;
+    /** 这个高峰（'desk.rush' 1 起）里等烦了自己签了走的人 */
+    left: number;
   };
-  /** 'desk.rush' 'desk.staff' 'desk.serveDur' 'desk.armful' 'desk.names' 'desk.kiosk' 'desk.coldTowel' 'desk.rack' */
+  /** 'desk.rush' 'desk.shift'（总监的一班开始 / 结束：员工让开、计数清零）'desk.staff' 'desk.serveDur' 'desk.armful' 'desk.names' 'desk.kiosk' 'desk.coldTowel' 'desk.rack' */
   tune(key: string, v: number): void;
   /** 总监干完一件活（不算员工、签到机） */
   onChore(cb: (kind: string) => void): void;
@@ -421,7 +425,10 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
         m.standT += dt;
         if (i === 0 && m.s < 0.05) {
           m.state = 'serve';
-          if (m.serveAt < 0) m.serveAt = now;
+          if (m.serveAt < 0) {
+            m.serveAt = now;
+            tally.arrived++;
+          }
           m.yaw = turnTo(m.yaw, -P / 2, dt * 6);
           if (m.posed !== 'ready') pose(m, 'idle');
         } else {
@@ -459,6 +466,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       now - s0.serveAt > (ctl.rush ? 30 : 12)
     ) {
       s0.checked = true;
+      if (ctl.rush) tally.left++;
       say(s0, '自己签了…', 1.8);
       spawn(afterServe(s0));
     }
@@ -515,6 +523,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       if (by === 'director') {
         prompts.push(prompt ? 1 : 0);
         if (prompts.length > 6) prompts.shift();
+        tally.yours++;
         chore('desk.checkin');
       }
     }
@@ -651,7 +660,11 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     kiosk: false,
     coldTowel: false,
     rack: false,
+    /** 总监正在顶一班（员工让到一边） */
+    shift: false,
   };
+  /** 这一班：走到签到位的人、总监亲手签的；这个高峰：等烦了自己签了走的 */
+  const tally = { arrived: 0, yours: 0, left: 0 };
   let choreCb: ((kind: string) => void) | null = null;
   const chore = (kind: string) => choreCb?.(kind);
   /** 总监最近 6 次签到：一到柜台 3 秒内就签上 = 1 */
@@ -728,8 +741,8 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   function* staffAI(p: Person): Co {
     const home = SPOTS.deskStand;
     while (staff === p) {
-      if (atDesk()) {
-        // 总监来了：让到旁边
+      if (atDesk() || ctl.shift) {
+        // 总监来了 / 总监在顶班：让到旁边
         if (Math.hypot(p.x - STAFF_HOME[0], p.z - STAFF_HOME[1]) > 0.05) yield* walk(p, [STAFF_HOME], 1.3);
         p.yaw = turnTo(p.yaw, 1.4, 0.1);
         place(p);
@@ -837,13 +850,26 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
         water: water(),
         towelWaiting: towelWaiter() ? 1 : 0,
         prompt: prompts.length ? prompts.reduce((a, b) => a + b, 0) / prompts.length : Number.NaN,
+        served: tally.arrived ? Math.min(1, tally.yours / tally.arrived) : Number.NaN,
+        left: tally.left,
       };
     },
     tune(key, v) {
       ctl.on = true;
       if (key === 'desk.rush') {
-        if (!ctl.rush && v) arriveT = Math.min(arriveT, 1);
+        if (!ctl.rush && v) {
+          arriveT = Math.min(arriveT, 1);
+          tally.left = 0;
+        }
         ctl.rush = !!v;
+      } else if (key === 'desk.shift') {
+        if (v && !ctl.shift) {
+          tally.arrived = 0;
+          tally.yours = 0;
+          // 已经站在签到位上的那个也算这一班的
+          if (queue().some((q) => q.state === 'serve' && !q.checked)) tally.arrived = 1;
+        }
+        ctl.shift = !!v;
       } else if (key === 'desk.staff') setStaff(!!v);
       else if (key === 'desk.serveDur') {
         ctl.serveDur = v;
@@ -962,16 +988,17 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       // 铃在东段台面上（离接待位 ≈ 1 米）
       radius: 1.3,
       stand: () => SPOTS.deskStand,
+      // 下一位还没走到柜台：动作键是"等下一位"（按了不做事），不让给"和 X 说话"
       label: () => {
         const m = queue().find((q) => q.state === 'serve');
-        if (!m) return '';
+        if (!m) return ctl.on ? '等下一位' : '';
         if (!m.checked) return '签到';
-        return !m.hasTowel && towels() > 0 ? '递毛巾' : '';
+        return !m.hasTowel && towels() > 0 ? '递毛巾' : ctl.on ? '等下一位' : '';
       },
       canUse: (s) => s.x < COUNTER.east.x0 && !s.held,
       onUse: (pp) => {
         const m = queue().find((q) => q.state === 'serve');
-        if (!m) return;
+        if (!m || (m.checked && (m.hasTowel || towels() === 0))) return;
         pp.busy({
           name: 'serve',
           dur: ctl.serveDur,
@@ -979,7 +1006,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
           face: m.obj.position,
           mid: () => {
             const w = serveNow();
-            if (w) pp.toast(`${w} ✓ 今天第 ${served} 位`);
+            if (w && !ctl.on) pp.toast(`${w} ✓ 今天第 ${served} 位`);
           },
         });
       },
@@ -1030,7 +1057,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
         item.remove();
         const waiting = !!towelWaiter();
         putTowels(armful.get(item.id) ?? 1);
-        pp.toast(waiting ? '递过去了' : `台面毛巾 ${towels()} 条`);
+        if (!ctl.on) pp.toast(waiting ? '递过去了' : `台面毛巾 ${towels()} 条`);
       },
     });
     // 水站：换水桶（从员工口出来，站在水站东边）
@@ -1051,7 +1078,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
           mid: () => {
             setWater(1);
             chore('water.refill');
-            pp.toast('换了一桶水');
+            if (!ctl.on) pp.toast('换了一桶水');
           },
         });
       },

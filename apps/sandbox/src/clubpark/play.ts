@@ -29,7 +29,7 @@ export interface ParkPlayEnv {
   ctx: AssetCtx;
   life: ParkLife | undefined;
   /** 游戏层的开关（scene.ts 建，life 读 rush） */
-  gameCtl?: { rush: boolean };
+  gameCtl?: { rush: boolean; shift: boolean };
 }
 
 /** 挡路的植物（树干半径） */
@@ -138,6 +138,7 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
       const it = p.addItem({ id: `valet-keys-${keyN++}`, name: '钥匙', obj: keysObj(), droppable: false, radius: 0.6 });
       p.give(it);
       chore('valet.key');
+      tally.yours++;
       p.toast('接过钥匙：挂到岗亭，代客回来去停车');
     },
     pickBusy: keyBusy(),
@@ -188,6 +189,7 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
       const m = H.pickupMember();
       if (H.givePickupKeys()) {
         chore('valet.key');
+        tally.yours++;
         if (g.memory && m) p.say(m, '总监记得我的车！', 1.8);
         p.toast('会员自己去取车了');
       }
@@ -254,6 +256,10 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
   };
   stats();
   // ── 游戏层：推车撞人、取车的人等多久、叫号机、门童、员工 ──
+  /** 这一班（'valet.shift' 1 起）：要人管的（拿着钥匙等的落客、来取车的）、总监亲手接 / 递的 */
+  const tally = { need: 0, yours: 0 };
+  let wasKeys = false;
+  let wasPickup = false;
   const bumpTimes: number[] = [];
   let bumpCd = 0;
   let pickupT = 0;
@@ -278,6 +284,12 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
     // 取车的人在代客台前等了多久
     if (H.pickupWaiting()) pickupT += dt;
     else pickupT = 0;
+    const kw = !!H.keysWaiting();
+    const pw = !!H.pickupWaiting();
+    if (kw && !wasKeys) tally.need++;
+    if (pw && !wasPickup) tally.need++;
+    wasKeys = kw;
+    wasPickup = pw;
     // 叫号机：取车的人等了 8 秒，自己去岗亭拿钥匙走（总监手上没拿着他的钥匙）
     callerCd -= dt;
     if (g.caller && pickupT > 8 && callerCd <= 0 && !H.directorHasPickupKeys()) {
@@ -294,7 +306,8 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
     } else fullT = 0;
     // 员工：落客点有人拿着钥匙等，2.5 秒内去接、挂上
     if (g.staff) {
-      if (H.keysWaiting() && !H.directorHasKeys()) {
+      // 总监在顶班时员工让到一边
+      if (H.keysWaiting() && !H.directorHasKeys() && !env.gameCtl?.shift) {
         keysT += dt;
         if (keysT > 2.5 && H.takeKeys()) {
           H.hangKeys();
@@ -347,12 +360,19 @@ export function attachParkJobs(play: Play, env: ParkPlayEnv): RegionJobs {
       const near = (p: readonly [number, number], r: number) => Math.hypot(s.x - p[0], s.z - p[1]) < r;
       return {
         here: near(SPOTS.dropoff, 3.2) || near(SPOTS.podium, 2.2) || near(H.boothWindow(), 1.6) ? 1 : 0,
+        served: tally.need ? Math.min(1, tally.yours / tally.need) : Number.NaN,
         ...valetDims({ keyWait: st.wait, queue: st.queue, bumps: bumpTimes.length, pickupWait: pickupT }),
       };
     },
     tune: (k, v) => {
       if (k === 'valet.rush') {
         if (env.gameCtl) env.gameCtl.rush = !!v;
+      } else if (k === 'valet.shift') {
+        if (v && !env.gameCtl?.shift) {
+          tally.need = (H.keysWaiting() ? 1 : 0) + (H.pickupWaiting() ? 1 : 0);
+          tally.yours = 0;
+        }
+        if (env.gameCtl) env.gameCtl.shift = !!v;
       } else if (k === 'valet.keyBoard') {
         g.keyBoard = !!v;
         // 互动点登记时是拷一份的：直接改登记好的那份

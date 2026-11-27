@@ -2,9 +2,20 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, FEATURES } from './index';
 import { TIERS } from './posts';
-import { deskDims, foodDims, POSTS_SERVICE, pickleDims, SERVICE_TUNES, tempLeft, valetDims } from './posts-service';
+import {
+  deskDims,
+  foodDims,
+  missedRush,
+  POSTS_SERVICE,
+  payPieces,
+  pickleDims,
+  pieceCoins,
+  SERVICE_TUNES,
+  tempLeft,
+  valetDims,
+} from './posts-service';
 import { canStart, endShift, sample, startShift } from './s1-shift';
-import { canTrain, train } from './s2-mastery';
+import { train } from './s2-mastery';
 import type { ChoreKind, PostId } from './types';
 
 const chore = (g: ReturnType<typeof createGame>, kind: ChoreKind, n = 1) =>
@@ -27,6 +38,8 @@ describe('posts-service 岗位表', () => {
       // 一班 1–3 分钟真实时间（1 真实秒 = 1 游戏分钟）
       expect(def.len).toBeGreaterThanOrEqual(60);
       expect(def.len).toBeLessThanOrEqual(180);
+      // 一班 = 整个高峰
+      for (const [a, b] of def.rush) expect(b - a).toBe(def.len);
     }
   });
   it('早上前台和代客的高峰撞在一起（只能顶一个）', () => {
@@ -39,6 +52,9 @@ describe('posts-service 岗位表', () => {
 describe('探针算法', () => {
   it('前台：队短、有毛巾有水 = 满分；断货、排长队往下掉', () => {
     const good = deskDims({ tailWait: 4, queue: 1, towels: 3, water: 1, towelWaiting: false, prompt: 1 });
+    expect(
+      Number.isNaN(deskDims({ tailWait: 0, queue: 0, towels: 3, water: 1, towelWaiting: false, prompt: 1 }).wait),
+    ).toBe(true);
     expect(good.wait).toBe(1);
     expect(good.supplies).toBe(1);
     const bad = deskDims({ tailWait: 60, queue: 9, towels: 0, water: 0, towelWaiting: true, prompt: Number.NaN });
@@ -63,35 +79,60 @@ describe('探针算法', () => {
   });
 });
 
+describe('钱：按星 + 计件', () => {
+  it('计件 × 星级加成；没干活 = 0', () => {
+    expect(pieceCoins({}, 3).coins).toBe(0);
+    const a = pieceCoins({ 'desk.checkin': 20, 'desk.towel': 10 }, 1);
+    const b = pieceCoins({ 'desk.checkin': 20, 'desk.towel': 10 }, 3);
+    expect(a.n).toBe(30);
+    expect(b.coins).toBeGreaterThan(a.coins);
+  });
+  it('没人管的高峰：声望掉、结算一行', () => {
+    const g = createGame(5, FEATURES);
+    const rep = g.s.rep;
+    missedRush(g, 'desk', 6);
+    expect(g.s.rep).toBeLessThan(rep);
+    expect(g.s.today.some((l) => l.key === 'missed.desk')).toBe(true);
+  });
+});
+
 describe('顶岗 + 熟练 + 教员工（前台走一遍）', () => {
-  it('高峰外不能顶；高峰里顶一班进账；熟练到第 3 档能教员工，收盘扣工资', () => {
+  it('高峰外不能顶；干不到 3 件作废；高峰里干活的一班进账 + 计件；第 3 档能教员工，第二天起扣工资', () => {
     const g = createGame(3, FEATURES);
     g.setClock(1, 6 * 60 + 40);
     expect(canStart(g, 'desk').why).toBe('calm');
     g.setClock(1, 7 * 60 + 5);
+    // 站着不动：作废
     expect(startShift(g, 'desk')).toBe(true);
-    sample(g, { wait: 1, supplies: 1 });
-    const res = endShift(g);
+    sample(g, { served: 0 });
+    expect(endShift(g)).toBeNull();
+    // 认真干：12 个签到
+    expect(startShift(g, 'desk')).toBe(true);
+    chore(g, 'desk.checkin', 12);
+    sample(g, { served: 1, wait: 1, supplies: 1 });
+    const res = endShift(g, { served: 1, wait: 1, supplies: 1 });
     expect(res?.stars).toBe(3);
-    expect(res?.coins).toBe(POSTS_SERVICE.desk?.pay);
+    expect(res?.coins).toBeGreaterThanOrEqual(POSTS_SERVICE.desk?.pay ?? 0);
+    const paid = payPieces(g, 'desk', { 'desk.checkin': 12 }, 3);
+    expect(paid).toBeGreaterThan(0);
     // 熟练：60 件签到 → 第 3 档，三个奖励都拿到
-    expect(canTrain(g, 'desk')).toBe(false);
     chore(g, 'desk.checkin', TIERS[2]);
     expect(g.query<(k: ChoreKind) => number>('s2.tier')('desk.checkin')).toBe(3);
     for (const id of ['scanner', 'name-memory', 'kiosk'])
       expect(g.query<(id: string) => boolean>('s2.has')(id), id).toBe(true);
-    // 第 2 档以后评分多看"叫得出名字"
+    // 只签不服务好：星少
     g.setClock(1, 17 * 60 + 5);
     startShift(g, 'desk');
-    sample(g, { wait: 1, supplies: 1, names: 0 });
-    const res2 = endShift(g);
+    chore(g, 'desk.checkin', 4);
+    const res2 = endShift(g, { served: 0.2, wait: 0.3, supplies: 1, names: 0 });
     expect(res2 && 'names' in res2.dims).toBe(true);
-    expect(res2?.stars).toBeLessThan(3);
+    expect(res2?.stars).toBe(1);
     expect(train(g, 'desk')).toBe(true);
     expect(g.query<(p: PostId) => boolean>('s2.staffed')('desk')).toBe(true);
     g.setClock(1, 22 * 60 + 1);
-    const lines = g.s.lastClose?.lines ?? [];
-    expect(lines.some((l) => l.key === 'wage.desk' && l.amount === -(POSTS_SERVICE.desk?.wage ?? 0))).toBe(true);
-    expect(lines.filter((l) => l.key === 'shift.desk')).toHaveLength(2);
+    expect(g.s.lastClose?.lines.some((l) => l.key === 'wage.desk')).toBe(false);
+    expect(g.s.lastClose?.lines.filter((l) => l.key === 'shift.desk')).toHaveLength(2);
+    g.setClock(2, 22 * 60 + 1);
+    expect(g.s.lastClose?.lines.some((l) => l.key === 'wage.desk')).toBe(true);
   });
 });

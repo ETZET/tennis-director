@@ -5,8 +5,14 @@
 //
 // 时段（1 真实秒 = 1 游戏分钟）：早上 7:00 前台先排队，7:30 代客的车开始堵，8:30 匹克球拍架插满，11:30 午饭餐车排长队；
 // 傍晚 16:30 代客、17:00 前台、18:00 匹克球、18:30 餐车。早上前台和代客撞在一起、傍晚四个接连撞：总监一次只能顶一个（准则 2）。
+// 一班 = 整个高峰（90 分钟 ≈ 1.5 分钟真实时间；来晚了就到高峰结束为止）。
+//
+// 钱（第 2 轮评判："干得好不好和钱几乎没关系"）：一班的钱 = S1 按星给的 pay（★ 0.3、★★ 0.7、★★★ 1.0；一班里干不到 3 件作废）
+//   + 计件（这一班里你亲手干完的每一件活 PIECE 元）× 星级加成（★ ×1、★★ ×1.25、★★★ ×1.5）。站着不动 = 没有这一班。
+// 评分的第一项 served = 你亲手服务的 ÷ 这一班里需要服务的（场景数；没人来不采样）。
+import type { Game } from './core';
 import type { PostDef, Reward } from './posts';
-import type { PostId } from './types';
+import type { ChoreKind, PostId } from './types';
 
 const T = (id: string, name: string, icon: string): Reward => ({ id, kind: 'tool', name, icon });
 const H = (h: number, m = 0) => h * 60 + m;
@@ -19,11 +25,13 @@ export const POSTS_SERVICE: Partial<Record<PostId, PostDef>> = {
       [H(17), H(18, 30)],
     ],
     cap: 2,
-    len: 60,
-    pay: 160,
+    len: 90,
+    pay: 140,
     dims: [
-      // 队尾等了多久（出租车的星级：让人干等就掉星）
-      { id: 'wait', icon: 'clock', w: 2 },
+      // 来到柜台的人里你亲手签了几成
+      { id: 'served', icon: 'jb-desk', w: 3 },
+      // 队尾等了多久（出租车的星级：让人干等就掉星；队里没人不采样）
+      { id: 'wait', icon: 'clock', w: 1 },
       // 台面上的毛巾、水站的水断没断
       { id: 'supplies', icon: 'towel', w: 1 },
       // 叫得出名字：会员一走到柜台就签上（"叫得出名字"那一档开始算）
@@ -52,11 +60,13 @@ export const POSTS_SERVICE: Partial<Record<PostId, PostDef>> = {
       [H(16, 30), H(18)],
     ],
     cap: 2,
-    len: 60,
-    pay: 170,
+    len: 90,
+    pay: 150,
     dims: [
+      // 拿着钥匙等人接、来取车的人里，你亲手接 / 递了几成（你在岗时代客退到一边）
+      { id: 'served', icon: 'key', w: 3 },
       // 会员拿着钥匙在车边干等多久
-      { id: 'wait', icon: 'clock', w: 2 },
+      { id: 'wait', icon: 'clock', w: 1 },
       // 推球包车稳不稳：推着车撞上人、车就掉（出租车的急刹、撞东西）
       { id: 'gentle', icon: 'car', w: 1 },
       // 递对钥匙：取车的会员一到代客台，钥匙就递到他手里
@@ -85,8 +95,8 @@ export const POSTS_SERVICE: Partial<Record<PostId, PostDef>> = {
       [H(18), H(19, 30)],
     ],
     cap: 2,
-    len: 60,
-    pay: 140,
+    len: 90,
+    pay: 120,
     dims: [
       // 有人排队、1 号场却停着的分钟
       { id: 'idle-court', icon: 'net', w: 2 },
@@ -118,12 +128,14 @@ export const POSTS_SERVICE: Partial<Record<PostId, PostDef>> = {
       [H(18, 30), H(20)],
     ],
     cap: 2,
-    len: 60,
-    pay: 200,
+    len: 90,
+    pay: 170,
     dims: [
-      // 塔可车的队有多长
-      { id: 'speed', icon: 'clock', w: 2 },
-      // R Corp 的跑腿：座位上要的热咖啡、冰鲜果水，送到时还热 / 还冰
+      // 塔可车这一班卖出的里，你在窗口里帮着出了几成
+      { id: 'served', icon: 'tray', w: 2 },
+      // 塔可车的队有多长（队里没人不采样）
+      { id: 'speed', icon: 'clock', w: 1 },
+      // R Corp 的跑腿：座位上要的热咖啡、冰鲜果水，送到时还热 / 还冰（只算送到的；没送到的单另记"放弃"）
       { id: 'temp', icon: 'cup', w: 1 },
       // 桌上的脏托盘、满了的垃圾桶
       { id: 'tidy', icon: 'tray', w: 1, fromTier: 2 },
@@ -146,6 +158,61 @@ export const POSTS_SERVICE: Partial<Record<PostId, PostDef>> = {
   },
 };
 
+// ── 钱：计件 + 星级加成（演出层在一班结束时调 payPieces；员工顶的高峰调 payStaff） ──────────────
+
+/** 每件活多少钱（只在一班里、你亲手干的才算） */
+export const PIECE: Partial<Record<ChoreKind, number>> = {
+  'desk.checkin': 3,
+  'desk.towel': 2,
+  'water.refill': 3,
+  'valet.key': 8,
+  'valet.bag': 3,
+  'pickle.net': 14,
+  'pickle.balls': 6,
+  'pickle.umbrella': 5,
+  'food.serve': 4,
+  'food.tray': 2,
+  'food.trash': 4,
+  'food.stock': 4,
+};
+/** 星级加成 */
+export const STAR_BONUS = [1, 1, 1.25, 1.5] as const;
+const POST_ZH: Record<string, string> = { desk: '前台', valet: '代客', pickle: '匹克球', food: '餐车' };
+
+/** 这一班的件数（chore → 件数，S2 的计数前后相减）→ 钱 */
+export function pieceCoins(pieces: Partial<Record<ChoreKind, number>>, stars: number): { n: number; coins: number } {
+  let n = 0;
+  let raw = 0;
+  for (const [k, v] of Object.entries(pieces)) {
+    if (!v || v <= 0) continue;
+    n += v;
+    raw += v * (PIECE[k as ChoreKind] ?? 0);
+  }
+  return { n, coins: Math.round(raw * (STAR_BONUS[stars] ?? 1)) };
+}
+
+/** 命令：一班结束，计件的钱进今天的账（一行）、日志一行；返回进账 */
+export function payPieces(g: Game, post: PostId, pieces: Partial<Record<ChoreKind, number>>, stars: number): number {
+  const { n, coins } = pieceCoins(pieces, stars);
+  if (!n) return 0;
+  g.earn('s1', `piece.${post}`, `计件 · ${POST_ZH[post] ?? post} ${n} 件 ×${STAR_BONUS[stars] ?? 1}`, coins);
+  g.log({
+    f: 's1',
+    key: `piece.${post}`,
+    text: `${POST_ZH[post] ?? post}这一班亲手干了 ${n} 件，计件 ${coins}`,
+    cash: coins,
+  });
+  return coins;
+}
+
+/** 命令：高峰过去了没人管（你没顶、也没员工）：会员等烦了走掉几个，声望掉一点；结算卡、日志写出来 */
+export function missedRush(g: Game, post: PostId, left: number): void {
+  const n = Math.max(1, Math.round(left));
+  g.repDelta(-Math.min(3, 1 + Math.floor(n / 4)));
+  g.earn('s1', `missed.${post}`, `${POST_ZH[post] ?? post}没人管 · ${n} 人等烦了`, 0);
+  g.log({ f: 's1', key: `missed.${post}`, text: `${POST_ZH[post] ?? post}的高峰没人管，${n} 个人等烦了走了` });
+}
+
 // ── 场景探针：原始数 → 0..1（场景的 probe() 调；纯，有单测） ──────────────────────
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -162,7 +229,7 @@ export function deskDims(r: {
   /** 最近签到里一到柜台 3 秒内就签上的比例（没有签到 = NaN：不采样） */
   prompt: number;
 }): Record<string, number> {
-  const wait = 0.6 * falloff(r.tailWait, 10, 50) + 0.4 * falloff(r.queue, 3, 9);
+  const wait = r.queue > 0 ? 0.6 * falloff(r.tailWait, 10, 50) + 0.4 * falloff(r.queue, 3, 9) : Number.NaN;
   let supplies = 1;
   if (r.towels <= 0) supplies -= 0.4;
   if (r.towelWaiting) supplies -= 0.3;
@@ -179,7 +246,7 @@ export function valetDims(r: {
   pickupWait: number;
 }): Record<string, number> {
   return {
-    wait: 0.65 * falloff(r.keyWait, 4, 30) + 0.35 * falloff(r.queue, 0, 3),
+    wait: r.keyWait > 0 || r.queue > 0 ? 0.65 * falloff(r.keyWait, 4, 30) + 0.35 * falloff(r.queue, 0, 3) : Number.NaN,
     gentle: falloff(r.bumps, 0, 3),
     'right-key': falloff(r.pickupWait, 6, 30),
   };
@@ -192,14 +259,15 @@ export function pickleDims(r: {
   balls: number;
   shade: number;
 }): Record<string, number> {
-  const idle = r.court1Open ? 1 : r.queue >= 2 ? 0 : 0.5;
+  // 没人排队、场也停着：不采样（没人等就不算你耽误了谁）
+  const idle = r.court1Open ? 1 : r.queue >= 2 ? 0 : r.queue === 1 ? 0.5 : Number.NaN;
   return { 'idle-court': idle, balls: falloff(r.balls, 0, 8), shade: clamp01(r.shade) };
 }
 
 /** 餐车：塔可车的队、跑腿送到时的冷热（0..1，没有 = NaN）、脏托盘、最满的垃圾桶 */
 export function foodDims(r: { tacoQueue: number; temp: number; dirty: number; bins: number }): Record<string, number> {
   return {
-    speed: falloff(r.tacoQueue, 3, 10),
+    speed: r.tacoQueue > 0 ? falloff(r.tacoQueue, 3, 10) : Number.NaN,
     temp: r.temp,
     tidy: 0.6 * falloff(r.dirty, 1, 6) + 0.4 * falloff(r.bins, 0.6, 1),
   };

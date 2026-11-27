@@ -335,6 +335,8 @@ export interface ParkLifeOpts {
   onSay?(obj: THREE.Object3D, text: string, sec: number): void;
   /** 游戏层（顶岗 + 熟练）：现在是不是高峰 —— 玩法模式多加的那辆落客、那个取车只在高峰来；不给 = 一直来（原来的样子） */
   rush?(): boolean;
+  /** 游戏层：总监在顶代客的班 —— 代客退到一边，不接落客的钥匙、不去取车（总监挂到岗亭的钥匙照样去停） */
+  handoff?(): boolean;
 }
 
 export function createParkLife(o: ParkLifeOpts): ParkLife {
@@ -1504,8 +1506,9 @@ export function createParkLife(o: ParkLifeOpts): ParkLife {
   // ── 代客：一个循环，按优先级接活 ──
   function* valetLoop(): Co {
     while (true) {
+      const aside = !!o.handoff?.();
       // 1. 落客：车停在落客点、会员拿着钥匙等
-      if (arrival && !arrival.handled && arrival.keys === 'member') {
+      if (!aside && arrival && !arrival.handled && arrival.keys === 'member') {
         yield* valetDropoff(arrival);
         continue;
       }
@@ -1516,7 +1519,7 @@ export function createParkLife(o: ParkLifeOpts): ParkLife {
       }
       // 3. 取车
       // 取车要用落客点交车：落客点空着才去
-      const pk = bay ? undefined : pickups.find((q) => q.ready);
+      const pk = bay || aside ? undefined : pickups.find((q) => q.ready);
       if (pk) {
         yield* valetFetch(pk);
         continue;

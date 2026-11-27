@@ -33,7 +33,7 @@ export function attachPickleJobs(play: Play, env: PickleJobsEnv, life: Life): Re
   const jobs = life.jobs;
   // 游戏层（顶岗 + 熟练）：干完一件活报一声
   let chore: (kind: string, n?: number) => void = () => {};
-  play.addBlocker(() => life.people());
+  // 排队、坐着的人不挡总监（第 2 轮评判：拍架前的人墙把总监挡在工具箱外面）
   // 前台那边站着的会员（clubdesk 的 SLOTS，这个场景里不动）：当挡路圆（同 clubdesk 的 attachDeskJobs；藏起来的不挡）
   for (const s of SLOTS) {
     if (s.asset !== 'player' || !s.id.startsWith('member-')) continue;
