@@ -3,7 +3,7 @@
 //
 // 玩家视角（最终版）：
 //   右下角"平板"键 → 总监掏出巡查平板（再点收起）。三片场上那组人头顶一个小圆牌（平板 = 今天还没查，沙漏 = 正在打一分，
-//   单子 / 手 / 叉 = 查过了）；那组在画面外时，画面边上一个带场地颜色和箭头的指针，点它就往那儿走。
+//   单子 / 手 / 叉 = 查过了）；那组在画面外时，注意力预算把它变成画面边的指针，点它就往那儿走。
 //   点一个人：离得远 = 走到他跟前看一眼（手环、鞋底、狗），看完平板自己翻开；就在他旁边 = 翻开平板。正在打一分就先在场边等；
 //   等的时候再点他 = 他回头看你一眼，贴着他冒两个图标（平板 = 现在就查，沙漏 = 再等等）。
 //   平板只有原始事实，每个人一排图标格子（手环 / 鞋底 / 会籍 / 狗：灰 = 没看，绿 / 红 = 看到的样子），会籍写"到 D21"，标题上是今天 D2。
@@ -20,7 +20,6 @@ import {
   look,
   markShown,
   moodToward,
-  nameOf,
   open,
   PATROL_GROUPS,
   type PatrolCtx,
@@ -50,7 +49,6 @@ import type { Item } from '../../clubsite/play';
 import type { GameHost } from './host';
 import { courtCenter, edgeAt, GROUP_SPECS, type GroupNow, groupsNow } from './patrol-groups';
 import { type Cell, faceIcon, rowIcon, V_ICON } from './patrol-icons';
-import { createPointers } from './patrol-marks';
 import { buildDog, buildTablet, type Dog } from './patrol-props';
 
 /** 开错单时那一项的真相（"他其实……"） */
@@ -61,6 +59,16 @@ const CLEAN: Record<Violation, string> = {
   shoes: '穿的白底鞋',
   expired: '会籍有效',
   dog: '没带狗',
+};
+
+/** 转盘上每个盘下面的名字（≤ 4 个字） */
+const V_SHORT: Record<Violation, string> = {
+  nobook: '没订场',
+  guest: '没登记',
+  overtime: '超时',
+  shoes: '黑底鞋',
+  expired: '会籍过期',
+  dog: '带狗',
 };
 
 const TXT = {
@@ -123,7 +131,7 @@ const NEAR = 3.2;
 const LOOK_R = 2.4;
 const LOOK_SEC = 0.6;
 /** 在场边等了这么久，这组人看见你在等，停下来让你查（三片场一样） */
-const MAX_WAIT = 10;
+const MAX_WAIT = 8;
 const PAUSE_SEC = 8;
 /** 挥拍的姿势（打一分的时候才有） */
 const SWING = new Set(['forehand', 'backhand', 'serve', 'dink', 'dinkB', 'volley', 'smash', 'lob']);
@@ -146,9 +154,11 @@ export function presentPatrol(host: GameHost): void {
   const { cast, play, kit, hud, game } = host;
   if (!cast) return;
   // INTEG 在做的公共设施（还没有时退回老做法）：来访队列、人物卡上学到的认识
-  const visits = (host as unknown as { visits?: { push(v: { who: string; f: string; card: KitCard }): void } }).visits;
-  const learnOn = (cast as unknown as { learn?: (id: string, icon: string, line: string) => void }).learn?.bind(cast);
-  const ptrs = createPointers(play);
+  const { attention } = host;
+  /** 名字一律用演员表的叫法（中文界面中文名） */
+  const nm = (id: string | null | undefined) => (id ? (cast?.nameOf(id) ?? id) : '');
+  // 纯逻辑写日志时也用这个叫法
+  game.provide('cast.name', (id: string) => cast.nameOf(id));
   const ctx = host.director.userData.peopleCtx as PeopleCtx | undefined;
   const dogs = new Map<string, { dog: Dog; spot: THREE.Vector3 }>();
   const lookT = new Map<string, number>();
@@ -217,7 +227,7 @@ export function presentPatrol(host: GameHost): void {
     tone: 'plain' | 'gain' | 'loss' | 'coin',
     sec: number,
   ) => {
-    kit.mark(key, obj, icon, tone);
+    attention.mark(key, obj, icon, { tone, priority: 20 });
     temp.set(key, simT + sec);
   };
   /** 他转过头来看总监几秒 */
@@ -271,18 +281,24 @@ export function presentPatrol(host: GameHost): void {
   }
 
   // ── 点人：拿着平板时，点那组里的人 ──
-  const origTap = play.tapScreen.bind(play);
-  play.tapScreen = (x, y, W, H) => {
-    if (out() && !modal && !play.isBusy()) {
-      const hit = hitTest(x, y, W, H);
-      if (hit) {
-        tapMember(hit.gid, hit.who);
-        return;
-      }
-    }
-    origTap(x, y, W, H);
-  };
+  host.tap.register({
+    id: 's5:patrol',
+    priority: 15,
+    hit(x, y, w, h) {
+      if (!out() || modal || play.isBusy()) return null;
+      const hit = hitTest(x, y, w, h);
+      return hit ? () => tapMember(hit.gid, hit.who) : null;
+    },
+  });
   const hv = new THREE.Vector3();
+  /** 这组的指针在画面边上的哪儿（不在边上 = null） */
+  function edgeOf(gid: string, W: number, H: number): { x: number; y: number } | null {
+    const key = `s5:g:${gid}`;
+    const at = groupAt.get(gid);
+    if (!at || attention.shown(key) !== 'edge') return null;
+    const p = play.project(at(), W, H);
+    return { x: Math.max(22, Math.min(W - 22, p.x)), y: Math.max(64, Math.min(H - 70, p.y)) - 16 };
+  }
   function hitTest(x: number, y: number, W: number, H: number): { gid: string; who: string | null } | null {
     let best: { gid: string; who: string | null } | null = null;
     let bd = 34;
@@ -299,9 +315,10 @@ export function presentPatrol(host: GameHost): void {
       }
     }
     if (best) return best;
+    // 画面边上的指针（预算画的；位置照 kit 贴边的算法估）
     for (const spec of GROUP_SPECS) {
-      const p = ptrs.screen(`s5:g:${spec.id}`);
-      if (p && Math.hypot(p.x - x, p.y - y) < 30) return { gid: spec.id, who: null };
+      const p = edgeOf(spec.id, W, H);
+      if (p && Math.hypot(p.x - x, p.y - y) < 34) return { gid: spec.id, who: null };
     }
     return null;
   }
@@ -512,8 +529,8 @@ export function presentPatrol(host: GameHost): void {
         const choice = await kit.card(card.card);
         done();
         if (choice === 'ticket') {
-          const opts = unlocked(st().stage).map((x) => ({ id: x, icon: V_ICON[x], label: V_NAME[x] }));
-          const items = await kit.wheel(thumbAnchor, opts, { multi: true, title: TXT.wheelTitle(nameOf(focus)) });
+          const opts = unlocked(st().stage).map((x) => ({ id: x, icon: V_ICON[x], label: V_SHORT[x] }));
+          const items = await kit.wheel(thumbAnchor, opts, { multi: true, title: TXT.wheelTitle(nm(focus)) });
           if (!items?.length) continue;
           await doTicket(g, focus, items as Violation[]);
           break;
@@ -580,7 +597,7 @@ export function presentPatrol(host: GameHost): void {
   }
 
   function cardTitle(v: TabletView, focus: string): string {
-    return v.stage >= 1 ? `${nameOf(focus)} · ${TXT.today(v.day, v.now)}` : nameOf(focus);
+    return v.stage >= 1 ? `${nm(focus)} · ${TXT.today(v.day, v.now)}` : nm(focus);
   }
 
   /** 平板：订场一排（谁订的、几个人、几点到几点）+ 每个人一排图标格子。只有原始事实，结论不替玩家写 */
@@ -615,7 +632,7 @@ export function presentPatrol(host: GameHost): void {
       if (p.dog !== undefined) cells.push({ kind: 'dog', state: seen(p.dog, false) });
       rows.push({
         icon: rowIcon(cp, cells),
-        text: `${cp.name.split(' ')[0]}${recTxt}`,
+        text: `${nm(p.id)}${recTxt}`,
         value: p.expiry === undefined ? undefined : p.expiry === null ? '—' : TXT.until(p.expiry),
       });
       rowWho.push(p.id);
@@ -679,7 +696,7 @@ export function presentPatrol(host: GameHost): void {
       const ties = r.effects.filter((x) => x.why === 'tie').slice(0, 2);
       for (const e of ties) {
         const tp = cast?.person(e.who);
-        rows.push({ icon: tp ? faceIcon(tp) : 'grr', text: `${nameOf(e.who)}（${e.rel}）` });
+        rows.push({ icon: tp ? faceIcon(tp) : 'grr', text: `${nm(e.who)}（${e.rel}）` });
       }
       if (r.stageUp) rows.push({ icon: 's5-tablet', text: stageName(s.stage), value: '↑' });
       else if (r.counts)
@@ -702,7 +719,7 @@ export function presentPatrol(host: GameHost): void {
         icon: 's5-wrong',
         title: TXT.fakeTitle,
         rows: [
-          { icon: V_ICON[r.wrong[0]], text: TXT.fakeRow(nameOf(who), r.wrong[0]) },
+          { icon: V_ICON[r.wrong[0]], text: TXT.fakeRow(nm(who), r.wrong[0]) },
           {
             icon: 's5-wrong',
             text: TXT.fakes,
@@ -756,10 +773,11 @@ export function presentPatrol(host: GameHost): void {
 
   // ── 组的标记：画面里 = 带头的人头上的小圆牌；画面外 = 画面边上的指针 ──
   const centers = new Map<string, THREE.Vector3>();
+  /** 每组标记指着的点（带头的人头顶，或者场地中间）：点画面边的指针用 */
+  const groupAt = new Map<string, () => THREE.Vector3>();
   function clearGroupMarks() {
     for (const spec of GROUP_SPECS) {
-      kit.mark(`s5:g:${spec.id}`, null);
-      ptrs.clear(`s5:g:${spec.id}`);
+      attention.mark(`s5:g:${spec.id}`, null);
     }
   }
   function groupMarks() {
@@ -808,10 +826,10 @@ export function presentPatrol(host: GameHost): void {
             const [x, z] = courtCenter(spec);
             return cc.set(x, 2.5, z);
           };
-      if (!vd) ptrs.set(key, at, icon, spec.color);
-      else ptrs.clear(key);
-      if (ptrs.off(key) || !lead) kit.mark(key, null);
-      else kit.mark(key, lead.obj, icon, tone);
+      // 查过的组不再占预算；没查的：在画面里 = 头顶，画面外 = 边缘指针（预算决定放不放行）
+      groupAt.set(spec.id, at);
+      if (vd) attention.mark(key, null);
+      else attention.mark(key, lead?.obj ?? at, icon, { tone, priority: busy ? 6 : 5 });
     }
   }
 
@@ -824,7 +842,12 @@ export function presentPatrol(host: GameHost): void {
       for (const m of g.members) {
         if (gd.looked.includes(m.id)) continue;
         const d = flat(m.obj);
-        if (d <= LOOK_R && (!best || d < best.d)) best = { gid: g.spec.id, id: m.id, obj: m.obj, d };
+        // 正要看的那个人优先（旁边站着别人也先看他）
+        const want = job?.kind === 'look' && job.who === m.id;
+        const r = want ? LOOK_R + 0.6 : LOOK_R;
+        if (d <= r && (!best || want || d < best.d) && !(best && best.d < 0)) {
+          best = { gid: g.spec.id, id: m.id, obj: m.obj, d: want ? -1 : d };
+        }
       }
     }
     if (!best) {
@@ -864,19 +887,41 @@ export function presentPatrol(host: GameHost): void {
     }
   }
 
+  // ── 今天的传闻：照今天排下的违规，挑一句随口的话（不说是哪片场、不写数） ──
+  const RUMOR: Record<Violation, string> = {
+    nobook: '有人嘀咕场被人占了',
+    guest: '听说有人带客人没登记',
+    overtime: '有人抱怨等场等太久',
+    shoes: '场地上又有黑鞋印了',
+    expired: '有会员好久没续卡了',
+    dog: '刚才有人看见狗进了场',
+  };
+  const tellRumor = () => {
+    const f = focusOf(st().stage);
+    for (const grp of PATROL_GROUPS) {
+      const v = groupDay(game, grp.id)?.plan.find((x) => f.includes(x));
+      if (v) {
+        host.rumors.offer({ f: 's5', line: RUMOR[v] });
+        return;
+      }
+    }
+  };
+  tellRumor();
+  game.on('core/dawn', tellRumor);
+
   // ── 第二天的后果 ──
   // 退场 / 带朋友来：那个人来找总监（来访队列 host.visits；没有时退回"走到他附近他说一句"）。
   // 第一次因为某种性子出事：纯逻辑发 s5/learn，这里记进人物卡（cast.learn）。
   game.on('s5/learn', (e) => {
     const d = e.data as { who: string; icon: string; line: string };
-    learnOn?.(d.who, d.icon, d.line);
+    cast?.learn(d.who, d.icon, d.line);
   });
   function visitCard(a: { who: string; kind: 'cancel' | 'bring' | 'lesson'; amount: number; why?: Trait }): KitCard {
     const line = a.why ? TXT.visit[a.why] : a.kind === 'cancel' ? TXT.saysCancel : TXT.saysBring;
     return {
       icon: a.kind === 'cancel' ? 's5-cancel' : 'coin',
       who: a.who,
-      title: nameOf(a.who),
+      title: nm(a.who),
       rows: [
         { icon: a.why ? TRAIT_LEARN[a.why].icon : 's5-cancel', text: line },
         {
@@ -899,22 +944,24 @@ export function presentPatrol(host: GameHost): void {
       } else play.say(obj, m.kind === 'fake' ? TXT.saysWronged : TXT.saysGrudge, 2.6);
     }
     for (const a of pendingAfter(game)) {
-      if (visits) {
-        afterShown(game, a);
-        visits.push({ who: a.who, f: 's5', card: visitCard(a) });
-        continue;
-      }
-      const obj = cast?.objOf(a.who);
-      if (!obj || flat(obj) > 9) continue;
+      // 走来访队列：他头上一个标记，点他 / 走到他跟前按动作键 = 开这张小卡
       afterShown(game, a);
-      if (a.kind === 'cancel') {
-        play.say(obj, a.why ? TXT.visit[a.why] : TXT.saysCancel, 3);
-        kit.float(obj, `-${a.amount}`, 'loss', 's5-cancel');
-      } else {
-        play.say(obj, a.kind === 'bring' ? TXT.saysBring : TXT.saysLesson, 2.6);
-        kit.float(obj, `+${a.amount}`, 'coin', 'coin');
-        faceMe(obj, 2);
-      }
+      host.visits.push({
+        id: `s5:after:${a.who}:${a.day}`,
+        who: a.who,
+        f: 's5',
+        icon: a.kind === 'cancel' ? 's5-cancel' : 'coin',
+        expires: 300,
+        open: () => {
+          const obj = cast?.objOf(a.who);
+          if (obj) {
+            play.say(obj, a.why ? TXT.visit[a.why] : a.kind === 'cancel' ? TXT.saysCancel : TXT.saysBring, 3);
+            if (a.kind === 'cancel') away.set(obj, simT + 3);
+            else faceMe(obj, 3);
+          }
+          void kit.card(visitCard(a));
+        },
+      });
     }
     for (const b of cast?.bound() ?? []) {
       if (flat(b.obj) > 9) continue;
@@ -934,7 +981,7 @@ export function presentPatrol(host: GameHost): void {
         const k2 = moodToward(game, t.with);
         if ((k2 === 'ticketed' || k2 === 'fake') && !cast?.objOf(t.with)) {
           proxied.add(pk);
-          play.say(b.obj, TXT.saysProxy(nameOf(t.with)), 2.8);
+          play.say(b.obj, TXT.saysProxy(nm(t.with)), 2.8);
           tempMark(key, b.obj, 'grr', 'loss', 3);
           break;
         }
@@ -999,7 +1046,7 @@ export function presentPatrol(host: GameHost): void {
     }
     for (const [k, until] of temp)
       if (simT > until) {
-        kit.mark(k, null);
+        attention.mark(k, null);
         temp.delete(k);
       }
     marksT -= dt;
@@ -1009,7 +1056,6 @@ export function presentPatrol(host: GameHost): void {
     }
     stepAway();
   });
-  host.onFrame(() => ptrs.frame());
 
   // 调试钩子（场景脚本、评判用）
   (window as unknown as Record<string, unknown>).__patrol = {
@@ -1035,7 +1081,7 @@ export function presentPatrol(host: GameHost): void {
       hv.y += 1.3;
       return play.project(hv, innerWidth, innerHeight);
     },
-    pointer: (gid: string) => ptrs.screen(`s5:g:${gid}`),
+    pointer: (gid: string) => edgeOf(gid, innerWidth, innerHeight),
     tap: (gid: string, who: string | null) => tapMember(gid, who),
   };
 }

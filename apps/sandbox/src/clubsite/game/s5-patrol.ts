@@ -217,6 +217,9 @@ export const nameOf = (id: string | null | undefined): string => {
   const p = CAST.get(id);
   return p ? p.name.split(' ')[0] : '客人';
 };
+/** 写日志用的名字：演出层 provide 了 'cast.name'（中文界面中文名）就用它，不然用演员表的名 */
+const nameIn = (g: Game, id: string | null | undefined): string =>
+  (id ? g.query<((x: string) => string) | null>('cast.name', null)?.(id) : null) ?? nameOf(id);
 
 /** 这一项现在是不是真的；真的 → 谁身上有（整组的 = 组里每个人） */
 export function liable(gd: GroupDay, v: Violation, now: number): string[] {
@@ -498,14 +501,14 @@ export function open(g: Game, gid: string, playing: boolean): { effects: Effect[
     g.log({
       f: 's5',
       key: 'disturb',
-      text: `总监在${nameOf(gd.members[0])}他们打一分的时候去查场，打断了比赛`,
+      text: `总监在${nameIn(g, gd.members[0])}他们打一分的时候去查场，打断了比赛`,
       who: gd.members[0],
     });
     // 专注 / 好胜的人被打断最不高兴：第一次点破
     for (const id of gd.members) {
       const t = CAST.get(id)?.traits ?? [];
       if (t.includes('focused') || t.includes('competitive'))
-        learn(g, id, 'focused', `因为${nameOf(id)}打球专注，被打断的时候脸色最难看`);
+        learn(g, id, 'focused', `因为${nameIn(g, id)}打球专注，被打断的时候脸色最难看`);
     }
     g.emit({ f: 's5', type: 'disturb', data: { group: gid } });
   }
@@ -659,7 +662,7 @@ export function ticket(
     s.fakes++;
     s.total.fakes++;
     effects.push({ who, delta: D_FAKE * traitK(who), line: `总监冤枉我${V_NAME[wrong[0]]}`, why: 'fake' });
-    effects.push(...tieEffects(who, skip, `总监冤枉了${nameOf(who)}`));
+    effects.push(...tieEffects(who, skip, `总监冤枉了${nameIn(g, who)}`));
     for (const w of witnesses) effects.push({ who: w, delta: -0.1, line: '看见总监乱开单', why: 'witness' });
     for (const e of effects) e.delta = r1(e.delta);
     gd.verdict = { kind: 'ticket', items: list, fair: false, fee: 0, who, at: now };
@@ -669,7 +672,7 @@ export function ticket(
     g.log({
       f: 's5',
       key: 'fake',
-      text: `总监给${nameOf(who)}开错了单（${wrong.map((v) => V_NAME[v]).join('、')}），${nameOf(who)}当场大闹、拒付，跑去投诉（错单 ${s.fakes}/${FAKES_CALL}）`,
+      text: `总监给${nameIn(g, who)}开错了单（${wrong.map((v) => V_NAME[v]).join('、')}），${nameIn(g, who)}当场大闹、拒付，跑去投诉（错单 ${s.fakes}/${FAKES_CALL}）`,
       who,
     });
     let call = false;
@@ -696,7 +699,7 @@ export function ticket(
   const fav = ctx.favor?.(who) ?? 5;
   const d0 = r1(-(D_TICKET + D_TICKET_ITEM * list.length) * traitK(who));
   effects.push({ who, delta: d0, line: `总监罚了我（${list.map((v) => V_NAME[v]).join('、')}）`, why: 'ticket' });
-  effects.push(...tieEffects(who, skip, `总监罚了${nameOf(who)}`));
+  effects.push(...tieEffects(who, skip, `总监罚了${nameIn(g, who)}`));
   for (const e of effects) e.delta = r1(e.delta);
   // 实打实的代价：被罚的会员好感掉到底（或者讲排场、爱抱怨）→ 明天退掉订场
   const stake = stakeOf(who);
@@ -719,13 +722,13 @@ export function ticket(
       stageUp = true;
     }
   }
-  g.earn('s5', `ticket.${gid}`, `巡查 · ${nameOf(who)}（${list.map((v) => V_NAME[v]).join('、')}）`, fee);
+  g.earn('s5', `ticket.${gid}`, `巡查 · ${nameIn(g, who)}（${list.map((v) => V_NAME[v]).join('、')}）`, fee);
   const ties = effects.filter((e) => e.why === 'tie');
   g.log({
     f: 's5',
     key: 'ticket',
-    text: `因为${nameOf(who)}${list.map((v) => V_NAME[v]).join('、')}，总监开了提醒单${
-      ties.length ? `，${ties.map((e) => `${nameOf(e.who)}（${e.rel}）`).join('、')}也不高兴` : ''
+    text: `因为${nameIn(g, who)}${list.map((v) => V_NAME[v]).join('、')}，总监开了提醒单${
+      ties.length ? `，${ties.map((e) => `${nameIn(g, e.who)}（${e.rel}）`).join('、')}也不高兴` : ''
     }`,
     who,
     cash: fee,
@@ -823,7 +826,7 @@ export function pass(g: Game, gid: string, who: string, ctx: PatrolCtx = {}): Pa
   }
   for (const id of offenders) s.marks.push({ who: id, day: s.day, kind: 'spared', items, lead: id === focus });
   trim(s);
-  const nm = nameOf(focus ?? who);
+  const nm = nameIn(g, focus ?? who);
   if (items.length) {
     g.log({
       f: 's5',
@@ -928,7 +931,7 @@ export const S5: FeatureDef<S5State> = {
     // 昨天的结论 → 今天的因果日志（只讲发生了什么，不报好感的数）
     for (const m of s.marks) {
       if (m.day !== day - 1) continue;
-      const nm = nameOf(m.who);
+      const nm = nameIn(g, m.who);
       const what = m.items.map((v) => V_NAME[v]).join('、');
       if (m.kind === 'ticketed')
         g.log({ f: 's5', key: 'grudge', text: `${nm}昨天被总监罚了（${what}），今天见了总监就扭头`, who: m.who });
@@ -941,7 +944,7 @@ export const S5: FeatureDef<S5State> = {
     for (const a of s.after) {
       if (a.done || a.day > day) continue;
       a.done = true;
-      const nm = nameOf(a.who);
+      const nm = nameIn(g, a.who);
       if (a.kind === 'cancel') {
         g.earn('s5', 'cancel', `${nm}退了订场`, -a.amount);
         g.log({ f: 's5', key: 'cancel', text: `${nm}退掉了今天的订场`, who: a.who, cash: -a.amount });

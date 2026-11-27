@@ -8,11 +8,15 @@
 export default async ({ page, shot, step, game, log, sleep }) => {
   const P = (fn, arg) => game(fn, arg);
   let cdp;
-  /** 真触摸：按下、按住 ms、松开 */
-  const touch = async (x, y, ms = 80) => {
+  /** 真触摸：点一下 = playwright 的 touchscreen.tap；按住 = CDP 的 touchStart / Move / End */
+  const touch = async (x, y, ms = 0) => {
+    if (ms <= 120) {
+      await page.touchscreen.tap(x, y);
+      return;
+    }
     cdp ??= await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
-    for (let i = 0; i < Math.max(1, Math.floor(ms / 50)); i++) {
+    for (let i = 0; i < Math.floor(ms / 50); i++) {
       await sleep(50);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1 }] });
     }
@@ -266,7 +270,7 @@ export default async ({ page, shot, step, game, log, sleep }) => {
     await walkLookCard(fairG, target);
     await shot('tablet-card');
     log('card', await cardText());
-    await ticketItems([fairV === 'guest' ? '客人没登记' : '没订场']);
+    await ticketItems([fairV === 'guest' ? '没登记' : '没订场']);
     await shot('ticket-fair');
     log('after fair', await P(() => window.__patrol.state().total));
     await step(4);
@@ -295,7 +299,7 @@ export default async ({ page, shot, step, game, log, sleep }) => {
     log('row tap: title', title0, '→', title1);
     await shot('tablet-row-picked');
     const fakeTruth = await P((_, a) => window.__patrol.truthOf(a[0], a[1]), [fakeG, ms[1]]);
-    const wrongV = fakeTruth.includes('nobook') ? '客人没登记' : '没订场';
+    const wrongV = fakeTruth.includes('nobook') ? '没登记' : '没订场';
     await ticketItems([wrongV]);
     await shot('ticket-fake');
     log('fake verdict', await P((_, gid) => window.__patrol.state().groups[gid].verdict, fakeG));
@@ -309,23 +313,34 @@ export default async ({ page, shot, step, game, log, sleep }) => {
     const ms = (await groups()).find((g) => g.gid === passG)?.members.map((m) => m.id) ?? [];
     await goto(passG, ms[0]);
     let waited = false;
-    for (let k = 0; k < 30 && !waited; k++) {
+    for (let k = 0; k < 60 && !waited; k++) {
       const g = (await groups()).find((x) => x.gid === passG);
-      if (g?.playing) {
-        const p = await screenOf(ms[0]);
-        if (onScreen(p)) {
+      const job = await P(() => window.__patrol.job()?.kind ?? null);
+      if (job === 'wait') waited = true;
+      else if (g?.playing && !job) {
+        for (const id of ms) {
+          const p = await screenOf(id);
+          if (!onScreen(p)) continue;
           await touch(p.x, p.y);
-          await sleep(500);
-          waited = (await P(() => window.__patrol.job()?.kind)) === 'wait';
+          break;
         }
-      }
-      if (!waited) await sleep(300);
+        await sleep(400);
+      } else await sleep(300);
     }
     log('waiting at the edge', waited);
     if (waited) {
       await shot('waiting-ring');
-      const p = await screenOf(ms[0]);
-      if (onScreen(p)) await touch(p.x, p.y);
+      // 再点这组里在画面里的一个人
+      let tapped = null;
+      for (const id of ms) {
+        const p = await screenOf(id);
+        if (onScreen(p)) {
+          await touch(p.x, p.y);
+          tapped = id;
+          break;
+        }
+      }
+      log('tap again while waiting', tapped, await P(() => window.__patrol.job()?.kind ?? null));
       await sleep(600);
       const opts = await page.evaluate(() =>
         [...document.querySelectorAll('.kit-wheel .opt')].map((o) => o.getAttribute('aria-label')),
@@ -376,6 +391,15 @@ export default async ({ page, shot, step, game, log, sleep }) => {
       await goto(where, aft.who);
       await sleep(1500);
       await shot('day2-after-visit');
+      // 来访：点他 = 他说一句 + 一张小卡
+      log('visits', await P((G) => G.integ?.().visits ?? null));
+      const vp = await screenOf(aft.who);
+      if (onScreen(vp)) await touch(vp.x, vp.y - 34);
+      await sleep(900);
+      log('visit card', await cardText());
+      await shot('day2-visit-card');
+      await touch(195, 200);
+      await sleep(400);
     }
   }
   await P((G) => G.kit.log(G.game.s.log));
