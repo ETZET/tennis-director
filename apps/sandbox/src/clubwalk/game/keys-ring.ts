@@ -1,6 +1,8 @@
 // S3 钥匙串：右下角一个常驻按钮（钥匙串图标），点开 = 拇指区一张卡：两行图块（证书 + 去过哪 / 认识谁 + 做过什么）。
-// 拿到的亮、带勾；没拿到的暗，右下角一个小进度（1/3、7/9、2/3）。点一个图块 = 下面一条讲它：锁着什么、开了换来什么、怎么拿（图标 + 数），
-// 和一个"去哪拿"的按钮（关掉卡，屏幕上一个箭头 + 距离一直指着，走到跟前才消失）。只看，不在这里办任何事（事都在场景里办）。
+// 拿到的亮、带勾；没拿到的暗，右下角一个小进度（自己干的步数：1/3、2/4）。点一个图块 = 下面一条讲它：锁着什么、打开什么（一句人话）、
+// 怎么拿（证书的价钱和钟点、托付的事、干熟了哪几样），和一个"去哪拿"的按钮（关掉卡，屏幕上一个箭头 + 距离一直指着，走到跟前才消失）。
+// 该靠发现的（认识戴尔、看对墙的孩子）不写好感门槛、不写时间窗、不给箭头：只有一句线索，其余靠传闻和自己去试（review-2 第 0 条）。
+// 只看，不在这里办任何事（事都在场景里办）。
 // 没有镇子的页面（clubwalk.html）：要去镇上的图块灰掉、角上一个小镇子，没有"去哪拿"。
 import * as THREE from 'three';
 import {
@@ -32,8 +34,6 @@ const TXT = {
   park: '公园',
   paper: '报社',
   school: '学校',
-  dusk: '17–20 点',
-  dawn: '6–8 点',
   pick: '明天来取',
   ready: '能取了',
   kind: { cert: '证书', who: '认识谁', been: '去过哪', did: '做过什么' } as Record<string, string>,
@@ -155,11 +155,9 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
       );
       out.push(chip('s3-been', def.id === 'editor' ? TXT.paper : TXT.school));
     } else if (def.favor) {
-      const f = o.favor(def.favor.who);
-      out.push(chip('s3-heart', `${Math.floor(f)}/${def.favor.at}`, got || f >= def.favor.at ? 'ok' : ''));
-      out.push(chip('s3-hours', TXT.dawn));
+      // 好感不写数（只一颗心：拿到了是绿底）；什么时候、在哪儿见他，靠传闻和自己碰
+      out.push(chip('s3-heart', '?', got ? 'ok' : ''));
     } else if (def.window) {
-      out.push(chip('s3-hours', TXT.dusk));
       out.push(chip('s3-been', TXT.park, got ? 'ok' : ''));
     } else if (def.did) {
       const tier = g.query<(k: string) => number>('s2.tier', () => 0);
@@ -203,8 +201,9 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
         t.appendChild(iconEl(def.icon, 1));
         if (got) t.appendChild(span('✓', 'ok'));
         else {
-          const p = progress(g, def.id, def.favor ? o.favor(def.favor.who) : undefined);
-          if (p.of > 1) t.appendChild(span(`${p.done}/${p.of}`, 'pg'));
+          // 进度只数自己干的步数；好感那种（戴尔）不数
+          const p = progress(g, def.id);
+          if (p.of > 1 && !def.favor) t.appendChild(span(`${p.done}/${p.of}`, 'pg'));
           if (def.town) {
             const pin = iconEl(unreachable(def) ? 's3-town' : 's3-been', 0.5);
             pin.className = 'pin';

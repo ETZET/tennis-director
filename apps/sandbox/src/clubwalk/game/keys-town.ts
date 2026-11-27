@@ -1,15 +1,16 @@
 // S3 钥匙在镇上（只在山谷 valley.html 里挂；host.hasTown）：
-//   市政厅 1 号窗口（窗口上挂一块证书牌，一进门箭头就指着它）"办证"：挑一张证 → 代价卡（钱、要等几小时、那几小时哪些岗位的高峰会空着、估计少挣多少）
+//   市政厅 1 号窗口（窗口上挂一块证书牌，一进门箭头就指着它）"办证"：挑一张证 → 代价卡（按钮上只写总监现在付的：钱、几小时、总监不在；
+//     不列哪些高峰会空着、不估少挣多少 —— review-2 第 0 条）
 //     → "等着办"（圆形转场、钟往前拨；17 点前办不完的不收）或"明天取"（今天交钱，明天再跑一趟来取）。
 //   报社总编、学校的校队教练：第一回见面托你一件小事（黄昏拍张喷泉 / 买桶新球），办好了交给他，隔天再去一趟 = 认识了。
 //   日出公园：黄昏那个孩子真的在对墙打球（下雨不来），站定、面向他看一会儿（进度环挂在他头上）。
-//   离开俱乐部一趟回来：一张"你不在的时候"卡 —— 哪些岗位的高峰没人顶、少挣多少（准则 5：那几个高峰就是 0，不另外扣）。
+//   离开俱乐部一趟回来：一张"你不在的时候"卡 —— 哪些岗位的高峰没人顶（准则 5：那几个高峰就是 0，不另外扣）。不估钱：
+//     钱由收盘卡说话（那几个高峰没有顶岗的进账）；S1 以后自己记"没人来"时这里只引用它（review-2 S3 节）。
 // 只调 clubsite/game/s3-keys 的命令；数都在那里算。
 import * as THREE from 'three';
 import { POST_NAME } from '../../clubsite/game/s1-shift';
 import {
   apply,
-  awayCost,
   been,
   buyBalls,
   canWait,
@@ -39,8 +40,7 @@ const TXT = {
   cash: '钱不够',
   late: '17 点前办不完',
   wait: (h: number) => `等 ${h} 小时`,
-  empty: (p: string) => `${p}高峰空着`,
-  later: '明天取 = 再跑一趟',
+  empty: (p: string) => `${p}高峰没人顶`,
   goWait: '等着办',
   goLater: '明天取',
   no: '算了',
@@ -50,12 +50,11 @@ const TXT = {
   balls: '交新球',
   buy: '买一桶新球',
   notYet: (x: string) => `还没带${x}`,
-  kidLate: '他黄昏才来 · 17–20 点',
-  kidRain: '下雨天他不来',
+  kidLate: '他还没来',
+  kidRain: '今天没见他',
   kidWatch: '看他打球',
   awayTitle: '你不在的时候',
   calm: '你不在 · 俱乐部没出事',
-  less: (n: number) => `少挣 ${n}`,
   tomorrowPaper: '明天见报，明天再来',
   tomorrowCoach: '明天来看孩子们练',
   comeTomorrow: '明天再来',
@@ -141,17 +140,12 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
     const def = KEY_OF[pick];
     const hours = def.hours ?? 0;
     const okWait = canWait(g, pick);
-    const lines = awayCost(g, m, m + hours * 60).slice(0, 2);
     const btn = await kit.card({
       icon: def.icon,
       title: def.name,
       rows: [
         { icon: 's3-lock', text: def.lock },
         { icon: 's3-hours', text: okWait ? TXT.wait(hours) : TXT.late },
-        ...(okWait
-          ? lines.map((l) => ({ icon: POST_ICON[l.post], text: TXT.empty(POST_NAME[l.post]), value: TXT.less(l.loss) }))
-          : []),
-        { icon: 's3-cert', text: TXT.later },
       ],
       buttons: [
         { id: 'no', label: TXT.no },
@@ -159,10 +153,7 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
           id: 'later',
           label: TXT.goLater,
           icon: 's3-cert',
-          gives: [
-            { icon: 'coin', value: -(def.fee ?? 0) },
-            { icon: 'risk', value: '再跑一趟' },
-          ],
+          gives: [{ icon: 'coin', value: -(def.fee ?? 0) }],
         },
         ...(okWait
           ? [
@@ -377,11 +368,7 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
       void kit.card({
         icon: 's3-hours',
         title: TXT.awayTitle,
-        rows: [
-          ...r.lines
-            .slice(0, 3)
-            .map((l) => ({ icon: POST_ICON[l.post], text: TXT.empty(POST_NAME[l.post]), value: TXT.less(l.loss) })),
-        ],
+        rows: r.lines.slice(0, 3).map((l) => ({ icon: POST_ICON[l.post], text: TXT.empty(POST_NAME[l.post]) })),
         sec: 7,
       });
     }

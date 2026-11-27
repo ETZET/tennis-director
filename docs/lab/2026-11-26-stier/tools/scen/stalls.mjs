@@ -1,7 +1,8 @@
 // S9 合伙摊位（最终版）：像玩家一样用手指玩——按住地面走过去（从 3 米外，排队的人挡着也要拿到摊位的动作键）、按动作键、点卡上的按钮。
 // 达斯蒂：连着三天来买一份（第 1、3 天点条件卡上的"买一份"，第 2 天点人物卡里的那一行）→ 入股汉堡拖车；
 // 温德尔：补货堆买一箱柠檬（−40，18 点前送到）→ 端到广场 → 给柠檬 → 入股饮料车；
-// 第 4、5 天收钱、升级（汉堡车 10 米外前后对比）；把达斯蒂叫走（模拟 S7 的 s7/called）→ 他来要成数（两个按钮一样）；
+// 第 4、5 天收钱、升级（汉堡车 10 米外前后对比）；把达斯蒂叫走（模拟 S7 的 s7/called）→ 他走来访队列来要成数
+//   （他头上一个标记，点他的头开卡；两个按钮一样、只有名字，2026-11-27 补丁）；
 // 钱柜放满 → 点钱柜本身：贴着、4 米外、10 米外各点 3 次都要收到钱；被叫走关门；收盘卡；档位开满的正午、黄昏（17.6）、夜里（21）。
 // 跑：PORT=5306 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/stalls.mjs ~/workspace/tennis-director-refs/stier/stalls/round-N
 export default async ({ page, shot, game, step, log, sleep }) => {
@@ -234,14 +235,36 @@ export default async ({ page, shot, game, step, log, sleep }) => {
   await step(3);
   await shot('yard-burger-t3');
 
-  // ── 把达斯蒂叫走一趟（S7 的 s7/called）→ 他来要成数 ──
+  // ── 把达斯蒂叫走一趟（S7 的 s7/called）→ 他走来访队列来要成数：头上一个标记，点他的头 = 开卡 ──
   await game((G) => G.emit({ f: 's7', type: 'called', data: { who: 'dusty' } }));
-  await approach('burger talk', sp.talk[0], sp.talk[1], [sp.talk[0] + 2.0, sp.talk[1] + 2.0], /聊分成/);
-  await useBtn();
+  await game((G) => G.host.play.teleport(-40.6, -15.2, Math.PI));
+  let vis = null;
+  for (let i = 0; i < 60; i++) {
+    await sleep(500);
+    vis = await game((G) => G.integ().visits);
+    if (vis.active === 's9:grumble:burger') break;
+    // 别的来访（今天的传闻）占着队首：脚本替玩家撤掉，只测摊主这一个
+    if (vis.active && vis.active !== 's9:grumble:burger') await game((G, id) => G.host.visits.cancel(id), vis.active);
+  }
+  log('grumble visit', vis);
+  await sleep(600);
+  await shot('grumble-visit');
+  const head = await game((G) => {
+    const o = G.host.cast.objOf('dusty');
+    if (!o) return null;
+    const v = o.getWorldPosition(new G.host.director.position.constructor());
+    v.y += 2.1;
+    return G.host.play.project(v, innerWidth, innerHeight);
+  });
+  log('dusty head', head);
+  if (head) await tapXY(head.x, head.y);
+  await sleep(900);
   await shot('grumble-card');
   log('grumble', await cardText());
   await cardBtn('不让');
-  await sleep(800);
+  await sleep(1200);
+  await shot('grumble-keep');
+  log('dusty learned', await game((G) => G.host.cast.learned('dusty')));
 
   // ── 几天不来：钱柜满了 → 点钱柜本身（贴着 / 4 米外 / 10 米外，各 3 次）──
   for (const d of [5, 6, 7, 8]) {
@@ -298,10 +321,10 @@ export default async ({ page, shot, game, step, log, sleep }) => {
   }
   log('tap box (3 each)', tapsOk);
 
-  // 最后一次收钱跟着来的"要成数"卡：选"不让"
+  // 收钱以后不再接着弹"要成数"卡（改走来访队列）
   await sleep(1500);
-  log('grumble after collect', await cardText());
-  await cardBtn('不让');
+  log('after collect: cards', await cardText(), 'visits', await game((G) => G.integ().visits));
+  if ((await cardText()).length) await cardBtn('不让');
   // ── 达斯蒂被叫走（S7 的 s7.away）：卷帘、拦板，钱柜不进钱 ──
   await game((G) => G.game.provide('s7.away', (who) => who === 'dusty'));
   const b0 = await st('burger');

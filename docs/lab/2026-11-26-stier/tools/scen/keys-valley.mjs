@@ -1,6 +1,6 @@
 // S3 钥匙 · 山谷（valley，最终版）：
-//   市政厅：一进门箭头指着 1 号窗口 → 挑证 → 代价卡（按钮上画代价：钱、几小时、总监不在 / 再跑一趟；高峰"少挣"）→ 等着办 → 再挑一张 → 明天取
-//   报社：总编托你拍黄昏的喷泉 → 回俱乐部（"你不在的时候"卡：少挣多少，不扣声望）→ 上午拍不到 → 黄昏拍到 → 交照片（明天见报）
+//   市政厅：一进门箭头指着 1 号窗口 → 挑证 → 代价卡（按钮上只写钱、几小时、总监不在；不列高峰、不估少挣，2026-11-27 补丁）→ 等着办 → 再挑一张 → 明天取
+//   报社：总编托你拍黄昏的喷泉 → 回俱乐部（"你不在的时候"卡：哪几个高峰没人顶，不写钱、不扣声望）→ 上午拍不到 → 黄昏拍到 → 交照片（明天见报）
 //   第二天：市政厅取证；报社再去一趟 = 认识总编；教练托买球 → 买 → 交球（明天来看孩子们练）；黄昏公园的孩子（站定、面向他才算）
 //   第三天：再见教练 = 认识；回俱乐部：日落吧、对墙、广告牌。
 //   学校、公园在山谷里默认是锁着的区域（valley 的 REGIONS），脚本用 unlock=all。
@@ -35,7 +35,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   };
   const tapBtn = async (text) => {
     const r = await page.evaluate((t) => {
-      const b = [...document.querySelectorAll('.kit-card .kit-btn')].find((e) => e.textContent?.includes(t));
+      const b = [...document.querySelectorAll('.kit-card .kit-pb')].find((e) => e.textContent?.includes(t));
       if (!b) return null;
       const q = b.getBoundingClientRect();
       return { x: q.x + q.width / 2, y: q.y + q.height / 2 };
@@ -76,6 +76,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await tapDom('.kit-wheel .opt');
   await sleep(500);
   await shot('hall-card-wait');
+  log('代价卡', await page.evaluate(() => document.querySelector('.kit-card')?.textContent));
   await tapBtn('等着办');
   await sleep(900);
   await shot('hall-iris');
@@ -87,6 +88,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await use('s3:hall');
   await sleep(600);
   await shot('hall-card-late');
+  log('代价卡（过点）', await page.evaluate(() => document.querySelector('.kit-card')?.textContent));
   await tapBtn('明天取');
   await sleep(600);
   log('递交', await game((G) => G.s().f.s3.pending));
@@ -108,6 +110,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await tp(ph[0], ph[1] + 1);
   await sleep(1200);
   await shot('away-card');
+  log('你不在的时候', await page.evaluate(() => document.querySelector('.kit-card')?.textContent));
   log('回来以后的声望', await game((G) => G.s().rep));
   await sleep(6500);
   await use('s3:photo');
@@ -217,7 +220,8 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await use('s3:f:editor');
   await sleep(500);
   await shot('ad-card');
-  await tapDom('.kit-card .kit-btn.pri');
+  log('广告卡', await page.evaluate(() => document.querySelector('.kit-card')?.textContent));
+  await tapDom('.kit-card .kit-pb.pri');
   await sleep(900);
   await shot('ad-up');
   await game(() => window.__keys.open('liquor'));

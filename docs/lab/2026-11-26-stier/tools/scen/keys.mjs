@@ -1,8 +1,11 @@
 // S3 钥匙 · 俱乐部（clubwalk，最终版）：
 //   开局看得见锁着的广告牌 → 走过去点器材间 → 钥匙串（要去镇上的灰掉）→ 去哪拿的箭头（图标和距离分开）
 //   → 干活连拿两把（两个章排队）→ 器材间开了：推发球机去会员场，会员排着队练
-//   → 会员日：卡上的代价（钱、1 小时、总监、看天）→ 在帐篷主持一个钟头（头上进度环）→ 傍晚吧台前有人张望（头上一个杯子）→ 收盘
-//   → 第二天清晨：戴尔走到长椅坐下，陪他坐坐（两个人头上一起涨）→ 老记分牌开了。
+//   → 会员日（阴天）：卡上只写钱、1 小时、主持（不估来多少人、不提示天气）→ 在帐篷主持一个钟头（头上进度环）→ 傍晚吧台前有人张望 → 收盘
+//     （莉莉的人物卡上记下"会员日碰上坏天，人来得少"）
+//   → 第二天清晨：戴尔走到长椅坐下；还不够熟时走近他只点个头（人物卡记"熟了才肯多聊"）→ 熟了陪他坐坐 → 老记分牌开了。
+//   一开始先走到一个员工跟前听今天的传闻（S3 / S9 各报一条，不写数）。
+//   2026-11-27 补丁（review-2 第 0 条）：钥匙串里戴尔、对墙的孩子没有"去哪拿"、不写好感数和时间窗。
 //   PORT=5307 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/keys.mjs ~/workspace/tennis-director-refs/stier/keys/round-3/club
 export default async ({ page, shot, tap, game, step, log, sleep }) => {
   const tp = (x, z) =>
@@ -47,15 +50,47 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await step(2);
   // 1. 开局：广告牌盖着篷布、拉着警戒带
   await shot('first-look');
+  // 0. 今天的传闻：走到一个员工跟前，他头上冒泡，点他说出来
+  log('传闻（报上来的）', await game((G) => G.integ().rumors));
+  const staff = await game((G) =>
+    G.host.cast
+      .bound()
+      .filter((b) => G.host.cast.person(b.id)?.role === 'staff')
+      .map((b) => [b.id, +b.obj.position.x.toFixed(1), +b.obj.position.z.toFixed(1)])
+      .slice(0, 1),
+  );
+  log('员工', staff);
+  if (staff.length) {
+    await tp(staff[0][1] + 2.5, staff[0][2] + 2.5);
+    for (let i = 0; i < 30; i++) {
+      await sleep(500);
+      if ((await game((G) => G.integ().visits.active))?.startsWith('rumor:')) break;
+    }
+    const h = await game(
+      (G, id) => {
+        const o = G.host.cast.objOf(id);
+        const V = G.host.director.position.constructor;
+        return o ? G.host.play.project(new V(o.position.x, o.position.y + 2.1, o.position.z), innerWidth, innerHeight) : null;
+      },
+      staff[0][0],
+    );
+    await shot('rumor-bubble');
+    if (h) await tap(h.x, h.y);
+    await sleep(1200);
+    await shot('rumor-told');
+    log('传闻（挑中的）', await game((G) => G.integ().rumors));
+    await sleep(6000);
+  }
   // 2. 器材间：点画面上的它 → 走过去 → 卡
   await tp(-25, 50);
   await step(2.5);
   const s = await proj(K.spot.grounds[0], K.spot.grounds[1] + 1.4);
   await tap(s.x, s.y);
   await sleep(3500);
-  if (!(await page.$('.kit-card'))) await useBtn();
+  if (!(await page.$('.kit-card'))) await game(() => window.__keys.tap('s3:f:grounds'));
   await sleep(500);
   await shot('locked-shed-card');
+  log('锁着的卡', await page.evaluate(() => document.querySelector('.kit-card')?.textContent));
   await sleep(4200);
   // 3. 钥匙串（没有镇子的灰掉）→ 去哪拿（箭头 + 小图标 + 距离分开排）
   await tapDom('[data-id="s3:keys"]');
@@ -66,6 +101,15 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await tapDom('.s3-go');
   await sleep(600);
   await shot('arrow-distance');
+  // 3b. 钥匙串里的戴尔：不写好感数、不写清晨几点、没有"去哪拿"
+  await tapDom('[data-id="s3:keys"]');
+  await sleep(500);
+  await tapDom('.s3-tile[data-key="dale"]');
+  await sleep(300);
+  await shot('ring-dale');
+  log('戴尔那一条', await page.evaluate(() => document.querySelector('.s3-det')?.textContent), '去哪拿', !!(await page.$('.s3-go')));
+  await tapDom('[data-id="s3:keys"]');
+  await sleep(400);
   // 4. 干活：一口气熟了五样 → 场地主管、会员日两个章排队
   await game((G) => {
     for (const kind of ['clay.drag', 'courts.squeegee', 'pickle.net', 'desk.checkin', 'valet.key'])
@@ -94,11 +138,13 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await shot('machine-placed');
   log('发球机', await game((G) => G.s().f.s3.machine));
   // 6. 会员日：卡上的代价 → 开 → 主持一个钟头
+  await game((G) => G.host.day.setWeather('overcast'));
   await tp(K.spot.memberday[0], K.spot.memberday[1] + 4);
   await sleep(2000);
   await game(() => window.__keys.tap('s3:f:memberday'));
   await sleep(600);
   await shot('memberday-card');
+  log('会员日卡', await page.evaluate(() => document.querySelector('.kit-card')?.textContent));
   await tapBtn('开');
   await sleep(800);
   await game((G) => {
@@ -125,17 +171,27 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     '收盘',
     await game((G) => (G.s().lastClose?.lines ?? []).filter((l) => l.f === 's3').map((l) => [l.key, l.amount])),
   );
+  log('莉莉学到的', await game((G) => G.host.cast.learned('lily')));
+  log('收盘日志', await game((G) => G.s().log.filter((l) => l.f === 's3' && l.key.startsWith('memberday')).map((l) => l.text)));
   await tapDom('.kit-sheet button');
-  // 9. 第二天清晨：戴尔走过来坐下；好感 8 → 陪他坐坐
-  await game((G) => G.host.cast?.nudge('dale', 2.5, '总监陪他把 1994 年的事听完了'));
+  await game((G) => G.host.day.setWeather('clear'));
+  // 9. 第二天清晨：戴尔走过来坐下；还不够熟时走近，他只点个头
   await game((G) => {
     G.host.day.total = 24 + 6.05;
   });
   await sleep(1500);
-  await tp(K.dale[0], K.dale[1] + 0.4);
+  await tp(K.dale[0] + 3, K.dale[1] + 3);
   await sleep(4000);
   await shot('dale-walking');
-  await sleep(6000);
+  await sleep(5000);
+  log('戴尔好感', await game((G) => G.host.cast.favor('dale')));
+  await tp(K.dale[0], K.dale[1] + 0.4);
+  await sleep(900);
+  await shot('dale-nod');
+  log('长椅（不够熟）', await ui(), '戴尔学到的', await game((G) => G.host.cast.learned('dale')));
+  // 好感够了 → 陪他坐坐
+  await game((G) => G.host.cast?.nudge('dale', 2.5, '总监陪他把 1994 年的事听完了'));
+  await sleep(1200);
   log('长椅', await ui());
   await useBtn();
   await sleep(3000);
