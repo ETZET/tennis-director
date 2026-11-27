@@ -117,6 +117,9 @@ const CSS = `
 .pxc-line2 { display: flex; align-items: center; gap: calc(var(--s) * 4px); flex-wrap: wrap; }
 .pxc-ties { display: flex; gap: calc(var(--s) * 3px); flex-wrap: wrap; margin-bottom: calc(var(--s) * 4px); }
 .pxc-tie { position: relative; }
+/* 学到的认识：一排小图标按钮（≥ 44 px 的点击区），浅纸底 */
+.pxc-learned { display: flex; gap: calc(var(--s) * 2px); flex-wrap: wrap; }
+.pxc-learn { min-width: 44px; min-height: 44px; display: grid; place-items: center; background: #f8e4b4; box-shadow: 2px 0 0 0 #2c2848, -2px 0 0 0 #2c2848, 0 2px 0 0 #2c2848, 0 -2px 0 0 #2c2848; }
 .pxc-tie .k { position: absolute; right: -6px; bottom: -6px; }
 /* 游戏行：槽上面一条，暗纸色的底（和槽分开），图标 + 一句 + 按钮 */
 .pxc-game { display: flex; flex-direction: column; gap: calc(var(--s) * 2px); margin-top: calc(var(--s) * 3px); padding: calc(var(--s) * 3px); background: #f8e4b4; box-shadow: 2px 0 0 0 #2c2848, -2px 0 0 0 #2c2848, 0 2px 0 0 #2c2848, 0 -2px 0 0 #2c2848; }
@@ -326,6 +329,18 @@ export function createPxCard(ctx: CastCtx, onShow?: (id: string | null) => void)
       if (tr) l2.appendChild(div('pxs-chip', tr.name));
     }
     box.appendChild(l2);
+    // 学到的认识（cast.learn）：一排小图标，点了在卡上说出那一句
+    const learned = ctx.mem(p.id).learned ?? [];
+    if (learned.length) {
+      const lr = div('pxc-learned');
+      for (const l of learned) {
+        const b = btn('pxc-learn', l.text);
+        b.appendChild(miniPx(l.icon));
+        tap(b, () => sheet.say(l.text, 3));
+        lr.appendChild(b);
+      }
+      box.appendChild(lr);
+    }
     // 属性：只留最突出的 3 项（离一般最远的），长条，高绿 / 中黄 / 低红
     const vals = ATTR_ROWS.map((a) => ({
       ...a,
