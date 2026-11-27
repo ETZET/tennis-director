@@ -3,8 +3,8 @@
 //
 // 演出只做这几件事（数都在 clubsite/game 里算）：
 //   - 高峰开始：叫场景把后场"弄乱"（tune <post>.mess）、约场的会员到门外等（<post>.crowd 1）、有喷灌就转一阵（<post>.spray）；
-//     等着的会员头上挂一个"等"（host.attention?.mark，没有就 kit.mark：人在画面外就贴着画面边）；等过 WAIT_OK 分钟跺脚（<post>.impatient）、标记变红。
-//   - 总监在高峰里拿起这个场景的工具（probe()._work）→ startShift；左上一条（kit.bar，只有岗位 + 时间）；每 SAMPLE_MIN 游戏分钟按 probe() 采样；
+//     等着的会员头上挂一个"等"（host.attention.mark：人在画面外就是边缘指针）；等过 WAIT_OK 分钟跺脚（<post>.impatient）、标记变红。
+//   - 总监在高峰里拿起这个场景的工具（probe()._work）→ startShift；左上一条（host.attention.bar，只有岗位 + 时间）；每 SAMPLE_MIN 游戏分钟按 probe() 采样；
 //     每项都到 READY → 提前收班（剩下的时间按干完的样子补样，最后一份交 endShift）；到点 S1 先发 s1/shift-due，这时交最后一份。
 //     一班里总监在岗位范围内：场景里的人不抢动作键（cast.mute）；人物卡开着：这一班的钟停走（pauseShift）。
 //   - 收班（s1/shift-end）→ 拇指区结果卡；能教人了，卡上多一个"教一个人"。约场的人进场打球（<post>.crowd 2）。
@@ -46,6 +46,7 @@ const TXT = {
   train: `教一个人 −${TRAIN_FEE}`,
   ok: '好',
   staffOn: '员工上岗',
+  rumor: '一早就有人约了红土，不知道场子拖了没有',
 };
 
 /** 结果卡上会员的一句话（事后的反馈：讲发生了什么，不讲差多少分）。按最差的那一项挑；都好 = 夸 */
@@ -229,10 +230,10 @@ export function presentJobsGrounds(host: GameHost): void {
     tune(p, `${p}.${key}`, v);
   };
   const waitMark = new Map<GroundPost, THREE.Vector3>();
-  /** 头顶标记走注意力预算（INTEG 的 host.attention，出来以后自动用它）；现在先直接画 */
-  type Mark = (key: string, at: THREE.Vector3 | null, icon?: string, tone?: 'loss' | 'plain') => void;
-  const attention = (host as unknown as { attention?: { mark: Mark } }).attention;
-  const mark: Mark = (key, at, icon, tone) => (attention?.mark ?? kit.mark)(key, at, icon, tone);
+  /** 头顶标记、左上的条都走注意力预算（host.attention）：等着的会员 = 要你回应（10），正在干的一班 = 10 */
+  const mark = (key: string, at: THREE.Vector3 | null, icon?: string, tone?: 'loss' | 'plain') =>
+    host.attention.mark(key, at, icon, { tone, priority: 10 });
+  const BAR = 'jg:shift';
 
   /** 一个高峰过去了：没人顶 → 约场的人走掉 + 日志 */
   const endRush = (p: GroundPost, key: number) => {
@@ -293,7 +294,7 @@ export function presentJobsGrounds(host: GameHost): void {
       crowd = 1;
     else if (m.crowd === 3) crowd = 3;
     setOnce(p, 'crowd', 'crowd', crowd);
-    // 等着的会员：头上一个"等"（kit.mark 在画面外贴边）；等久了跺脚、标记变红
+    // 等着的会员：头上一个"等"（注意力预算：在画面外是边缘指针）；等久了跺脚、标记变红
     const since = mine && shift ? shift.rushStart : ri >= 0 ? def.rush[ri][0] : minute;
     const late = crowd === 1 && minute - since > WAIT_OK;
     setOnce(p, 'impatient', 'impatient', late ? 1 : 0);
@@ -321,7 +322,7 @@ export function presentJobsGrounds(host: GameHost): void {
   /** 条上只有岗位和时间：做得怎么样看场子和门外的人，不报分（review-2 第 0 条） */
   const showBar = (p: GroundPost, elapsed: number) => {
     const def = POSTS_GROUNDS[p];
-    if (def) kit.bar({ icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) });
+    if (def) host.attention.bar(BAR, { icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) }, 10);
   };
 
   const tryStart = () => {
@@ -391,7 +392,7 @@ export function presentJobsGrounds(host: GameHost): void {
   g.on('s1/shift-void', (ev) => {
     const p = ev.data?.post as PostId;
     if (!isGround(p)) return;
-    kit.bar(null);
+    host.attention.bar(BAR, null);
     shift = null;
     // 不写"没干活"：门外的会员白等了
     tune(p, `${p}.react`, 6);
@@ -477,7 +478,7 @@ export function presentJobsGrounds(host: GameHost): void {
     const res = ev.data as unknown as ShiftResult;
     if (!isGround(res.post)) return;
     const p = res.post;
-    kit.bar(null);
+    host.attention.bar(BAR, null);
     const m = mem[p];
     if (shift?.post === p) m.done = shift.rush;
     shift = null;
@@ -503,6 +504,12 @@ export function presentJobsGrounds(host: GameHost): void {
     const p = ev.data?.post as PostId;
     if (isGround(p)) sync(p);
   });
+  // 今天的传闻（host.rumors）：红土开着的话，员工随口一句"早上有人约了红土"。不指路、不带数
+  const rumor = () => {
+    if (OPEN_GROUND_POSTS.includes('clay')) host.rumors.offer({ f: 's1', line: TXT.rumor });
+  };
+  rumor();
+  g.on('core/dawn', rumor);
   g.on('core/dawn', () => {
     for (const p of GROUND_POSTS) mem[p].playUntil = -1;
   });

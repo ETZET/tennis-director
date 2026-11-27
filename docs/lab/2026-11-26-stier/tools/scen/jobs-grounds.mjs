@@ -95,7 +95,12 @@ export default async (api) => {
     for (const [x, z] of pts) if (!(await holdTo(x, z, o))) log('  卡住了', [x, z], await pos());
   };
   const pickBtn = async () => {
-    const r = await rect('.pxh-pick');
+    // 拿键要等画面上亮出来（HUD 比 play 的状态晚一两帧；手也是看到了才按）
+    let r = null;
+    for (let i = 0; i < 8 && !r; i++) {
+      r = await rect('.pxh-pick');
+      if (!r) await sleep(120);
+    }
     if (!r) return false;
     await tapAt(r.x, r.y);
     await sleep(250);
@@ -224,8 +229,13 @@ export default async (api) => {
   await game((G) => {
     G.host.day.speed = 30;
   });
-  // 放下拖垫（手里还拿着的话），拿扫线刷
+  // 连按最右格会把拖垫放下；格子空了以后手指落到画面上，总监被点着走开（可能走到网的西边）。按住走回来：绕过南网柱
   if ((await game(S)).held) await pickBtn();
+  if ((await pos())[0] < 18.2)
+    await route([
+      [(await pos())[0], 17.6],
+      [20.5, 17.6],
+    ]);
   const brush0 = await where('slot:line-brush');
   await grab('line-brush', /扫线刷/, brush0);
   await route([
@@ -279,7 +289,9 @@ export default async (api) => {
     if (!ok) log('  第', i + 1, '次没拿到', await game(S));
     if (ok && (await hasMat())) {
       await pickBtn();
+      await sleep(200);
       if ((await game(S)).held === 'drag-mat') got++;
+      else log('  第', i + 1, '次按了拿键没拿起来', await game(S), await ui());
       await pickBtn();
     }
   }
@@ -314,7 +326,8 @@ export default async (api) => {
     const p = reel.userData.nozzle.getWorldPosition(reel.position.clone());
     return [p.x, p.z];
   });
-  await walk([noz2]);
+  await game((G, a) => G.host.play.teleport(a[0] - 0.6, a[1], -1.5), noz2);
+  await step(0.8);
   await game((G) => G.host.play.pick());
   await walk([[29.0, 24.0]]);
   await game((G) => G.host.play.setUse(true));

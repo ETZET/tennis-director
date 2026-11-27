@@ -523,13 +523,14 @@ export function setupClayPlay(o: {
   let puddleWas = 0;
   // 积水看得见：积水的格子上一片亮的水（反光），不写字
   const PUD_N = 24;
+  // 一格一片扁的不规则圆（相邻的几片叠成一滩），上面一道细的天光
   const pudMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.95, 0.02, 0.6),
-    ctx.mat('jug' as never, { noShadowReceive: true, bands: [-2, -1] }),
+    new THREE.CylinderGeometry(0.62, 0.62, 0.015, 9),
+    ctx.mat('water' as never, { noShadowReceive: true, bands: [-2, -1] }),
     PUD_N,
   );
   const glintMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.36, 0.02, 0.09),
+    new THREE.BoxGeometry(0.34, 0.016, 0.06),
     ctx.mat('foam', { noShadowReceive: true, bands: [-2, -1] }),
     PUD_N,
   );
@@ -539,14 +540,29 @@ export function setupClayPlay(o: {
     m.name = 'clay:puddles';
     scene.add(m);
   }
+  const pudP = new THREE.Vector3();
+  const pudQ = new THREE.Quaternion();
+  const pudS = new THREE.Vector3();
+  const pudE = new THREE.Euler();
   const showPuddles = () => {
     let n = 0;
     for (let k = 0; k < soak.length && n < PUD_N; k++) {
       if (soak[k] <= PUDDLE) continue;
       const x = FAR_RECT.x0 + (k % SX) + 0.5;
       const z = FAR_RECT.z0 + Math.floor(k / SX) + 0.5;
-      pudMesh.setMatrixAt(n, m4.makeTranslation(x, 0.02, z));
-      glintMesh.setMatrixAt(n, m4.makeTranslation(x - 0.15, 0.035, z - 0.12));
+      // 每格的形状固定（按格子号算，不用随机流：画面每次重摆都一样）
+      const h1 = Math.sin(k * 12.9898) * 43758.5453;
+      const h = h1 - Math.floor(h1);
+      pudE.set(0, h * Math.PI, 0);
+      pudQ.setFromEuler(pudE);
+      pudS.set(0.8 + 0.45 * h, 1, 0.65 + 0.4 * (1 - h));
+      pudP.set(x + (h - 0.5) * 0.3, 0.018, z + (0.5 - h) * 0.25);
+      pudMesh.setMatrixAt(n, m4.compose(pudP, pudQ, pudS));
+      pudE.set(0, -0.5, 0);
+      pudQ.setFromEuler(pudE);
+      pudS.set(1, 1, 1);
+      pudP.set(x - 0.2 + h * 0.2, 0.03, z - 0.18);
+      glintMesh.setMatrixAt(n, m4.compose(pudP, pudQ, pudS));
       n++;
     }
     for (let i = n; i < PUD_N; i++) {
