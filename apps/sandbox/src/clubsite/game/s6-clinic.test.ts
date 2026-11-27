@@ -6,6 +6,7 @@ import {
   BOTCH_COST,
   BOTCH_WAIT,
   breakThing,
+  CANCEL_FEE,
   CASES,
   candidates,
   canHandoff,
@@ -21,14 +22,16 @@ import {
   lbsMark,
   lessons,
   lookFault,
+  notebook,
   PROBE_MIN,
   PROBES,
+  type Probe,
   patientPool,
   prescribe,
   probe,
   probeKey,
   REMEDIES,
-  type Probe,
+  S6,
   type S6State,
   spawnVisit,
   toCourt,
@@ -60,13 +63,23 @@ describe('S6 病例表', () => {
     expect(new Set(elbow)).toEqual(new Set(['lower', 'grip', 'lesson', 'physio']));
     for (const c of CASES) expect(REMEDIES).toContain(c.cure);
   });
-  it('看拍子 + 看挥拍一定分得出来；问 + 看拍子（不用走）每个症状都剩一对分不开的', () => {
+  it('看拍子 + 看挥拍一定分得出来；问 + 看拍子（不用走）只在手肘疼、震手各剩一对陷阱，问出来的和看拍子分的不是同一刀', () => {
     for (const [sym, cs] of bySym()) {
       const full = cs.map((c) => `${probeKey(c, 'racket')}#${probeKey(c, 'swing')}`);
       expect(new Set(full).size, `${sym} racket+swing`).toBe(cs.length);
       const cheap = cs.map((c) => `${probeKey(c, 'ask')}#${probeKey(c, 'racket')}`);
-      expect(new Set(cheap).size, `${sym} ask+racket`).toBe(cs.length - 1);
+      const trap = sym === 'elbow' || sym === 'buzz';
+      expect(new Set(cheap).size, `${sym} ask+racket`).toBe(trap ? cs.length - 1 : cs.length);
     }
+    const pair = (a: string, b: string) => {
+      const ca = CASES.find((x) => x.id === a);
+      const cb = CASES.find((x) => x.id === b);
+      return (
+        ca && cb && probeKey(ca, 'ask') === probeKey(cb, 'ask') && probeKey(ca, 'racket') === probeKey(cb, 'racket')
+      );
+    };
+    expect(pair('elbow-tight', 'elbow-hurt')).toBe(true);
+    expect(pair('buzz-damp', 'buzz-frame')).toBe(true);
   });
   it('只查一样永远分不全：每一样查法在每个症状里都至少有两个病例看着一样', () => {
     for (const [sym, cs] of bySym())
@@ -207,6 +220,7 @@ describe('S6 穿线台', () => {
     expect(gossip.length).toBeGreaterThan(0);
     for (const id of gossip) expect(CAST.get(id)).toBeDefined();
     expect(g.s.today.some((l) => l.key === 'refund' && l.amount === -FEE.lower)).toBe(true);
+    expect(g.s.today.some((l) => l.key === 'cancel' && l.amount === -CANCEL_FEE)).toBe(true);
     expect(g.s.rep).toBe(rep0 - 1);
     expect(g.s.log.some((l) => l.key === 'comeback' && l.text.includes('握把小了一号'))).toBe(true);
     const v = visit(g);
@@ -303,68 +317,148 @@ describe('S6 穿线台', () => {
   });
 });
 
-describe('S6 打法对照（第二节第 3 条）：三种查法各看 20 个病人', () => {
-  /** 一个机器人：每天来一位，按 probes 查，在剩下的可能里随手挑一个开；复诊时三样都查 */
-  const run = (probes: Probe[], seed = 3) => {
-    const g = createGame(seed, FEATURES);
+describe('S6 打法对照：不查直接开 / 只看拍子 / 看拍子再看挥拍，各看 20 个病人', () => {
+  /**
+   * 一个机器人按分钟过日子（只开 S6）：病人照常按点来，他说完话（问）拍子放在架上、人回场上热身。
+   * 打法 = 说完话以后再查哪几样：[] 直接开 / ['racket'] 看一眼拍子 / ['racket', 'swing'] 再走一趟去场边看挥拍。
+   * 开方时在剩下还说得通的原因里随手挑一个（一个没学过经验的新手）。复诊也照同一个打法。
+   * 时间（游戏分钟，演出里大概的数）：说话 2、看拍子 3、会所到场边单程 WALK、看挥拍 3。
+   */
+  const WALK = 25;
+  const run = (extra: (Probe | 'smart')[], seed = 3) => {
+    const g = createGame(seed, [S6]);
     const s = g.st<S6State>('s6');
-    s.next = { day: 999, minute: 0 };
     s.nextFault = { day: 999, minute: 0 };
-    const pool = patientPool();
     let favor = 0;
-    let minutes = 0;
     let lost = 0;
+    let came = 0;
+    let busyMin = 0;
     g.on('*', (e) => {
       if (e.f !== 's6') return;
+      if (e.type === 'arrive' && !e.data?.repeat && !e.data?.queued) came++;
+      if (e.type === 'queue') came++;
       if (e.type === 'advice' || e.type === 'better') favor += e.data?.favor as number;
-      if (e.type === 'comeback') {
-        favor += (e.data?.favor as number) + (e.data?.gossip as string[]).length * FAVOR.gossip;
-        if (e.data?.giveUp) lost++;
+      if (e.type === 'left') {
+        favor += e.data?.favor as number;
+        lost++;
       }
+      if (e.type === 'comeback')
+        favor += (e.data?.favor as number) + ((e.data?.gossip as string[] | undefined)?.length ?? 0) * FAVOR.gossip;
     });
-    const treat = (ps: Probe[]) => {
-      const v = visit(g);
-      if (!v) return;
-      for (const p of ps) {
-        probe(g, p);
-        minutes += PROBE_MIN[p];
-      }
-      const left = candidates(v);
-      const pickOne = left[Math.floor(g.rng('bot')() * left.length) % left.length];
-      prescribe(g, pickOne.cure);
-    };
+    let at = 'room' as 'room' | 'court';
+    let job = null as { until: number; then: () => void } | null;
+    const pick = g.rng('bot');
     const cash0 = g.s.cash;
-    for (let i = 0; i < 24; i++) {
-      const d = i + 1;
-      g.setClock(d, 9 * 60);
-      if (i < 20) {
-        spawnVisit(g, { who: pool[i % pool.length], case: CASES[(i * 5) % CASES.length].id });
-        treat(probes);
+    let now = 0;
+    const wait = (min: number, then: () => void) => {
+      busyMin += min;
+      job = { until: now + min, then };
+    };
+    const treat = (n: number) => {
+      const same = () => visit(g)?.n === n;
+      const rx = () => {
+        const v = visit(g);
+        if (!v || v.n !== n) return;
+        const left = candidates(v);
+        prescribe(g, left[Math.floor(pick() * left.length) % left.length].cure);
+      };
+      probe(g, 'ask');
+      wait(PROBE_MIN.ask, () => {
+        if (!same()) return;
+        toCourt(g);
+        const afterRacket = () => {
+          const v = visit(g);
+          const sure = extra.includes('smart') && v && candidates(v).length === 1;
+          if (!extra.includes('swing') || sure) return rx();
+          at = 'court';
+          wait(WALK + PROBE_MIN.swing, () => {
+            if (!same()) return;
+            probe(g, 'swing');
+            rx();
+          });
+        };
+        if (extra.includes('racket'))
+          wait(PROBE_MIN.racket, () => {
+            if (!same()) return;
+            probe(g, 'racket');
+            afterRacket();
+          });
+        else afterRacket();
+      });
+    };
+    for (let day = 1; day <= 40; day++) {
+      for (let m = 6 * 60; m < 23 * 60; m++) {
+        now = day * 1440 + m;
+        g.setClock(day, m);
+        if (came >= 20) s.newToday = 99;
+        if (job && now >= job.until) {
+          const j: { then: () => void } = job;
+          job = null;
+          j.then();
+        }
+        if (job) continue;
+        const v = visit(g);
+        if (!v || v.seen.includes('ask')) continue;
+        if (at === 'court') {
+          at = 'room';
+          wait(WALK, () => {});
+          continue;
+        }
+        treat(v.n);
       }
-      g.setClock(d, 16 * 60);
-      if (visit(g)?.repeat) treat(['ask', 'racket', 'swing']);
-      g.setClock(d, 23 * 60);
+      if (came >= 20 && !s.visit && !s.waiting && !s.outcomes.length) break;
     }
-    return { right: s.right, wrong: s.wrong, cash: g.s.cash - cash0, favor: Math.round(favor * 10) / 10, minutes, lost };
+    return {
+      came,
+      lost,
+      right: s.right,
+      wrong: s.wrong,
+      cash: g.s.cash - cash0,
+      favor: Math.round(favor * 10) / 10,
+      busy: busyMin,
+    };
   };
-  it('不查 < 只问 < 问 + 看拍子 < 看拍子 + 看挥拍（开对的、钱、好感都分得出高低）；但走一趟花的时间多一倍以上', () => {
-    const guess = run([]);
-    const ask = run(['ask']);
-    const cheap = run(['ask', 'racket']);
-    const full = run(['ask', 'racket', 'swing']);
+  const avg = (extra: (Probe | 'smart')[]) => {
+    const rs = [3, 7, 11, 19, 23].map((seed) => run(extra, seed));
+    const k = (f: (r: (typeof rs)[number]) => number) =>
+      Math.round((rs.reduce((a, r) => a + f(r), 0) / rs.length) * 10) / 10;
+    return {
+      came: k((r) => r.came),
+      lost: k((r) => r.lost),
+      right: k((r) => r.right),
+      wrong: k((r) => r.wrong),
+      cash: k((r) => r.cash),
+      favor: k((r) => r.favor),
+      busy: k((r) => r.busy),
+    };
+  };
+  it('查得越多开得越准、钱和好感越高；走一趟看挥拍的代价是总监的时间和窗口等不及走掉的人', () => {
+    const guess = avg([]);
+    const one = avg(['racket']);
+    const two = avg(['racket', 'swing']);
+    // 看情况：看完拍子还拿不准（陷阱）才走一趟——这是玩家攒了经验以后会摸出来的打法
+    const smart = avg(['racket', 'swing', 'smart']);
     // 表（写进 clinic.md）
-    console.log(JSON.stringify({ guess, ask, cheap, full }));
-    expect(full.wrong).toBe(0);
-    expect(guess.wrong).toBeGreaterThan(cheap.wrong);
-    expect(cheap.wrong).toBeGreaterThan(0);
-    expect(full.cash).toBeGreaterThan(cheap.cash);
-    expect(cheap.cash).toBeGreaterThan(guess.cash);
-    expect(full.favor).toBeGreaterThan(cheap.favor);
-    expect(cheap.favor).toBeGreaterThan(guess.favor);
-    // 代价：查全要走一趟，20 个病人下来花的时间是不走的两倍以上（不走的还含复诊补查的时间）
-    expect(full.minutes).toBeGreaterThan(cheap.minutes * 2);
-    // 不走也不是白给：钱能拿到查全的六成以上（所以"走不走"是真的取舍）
-    expect(cheap.cash / full.cash).toBeGreaterThan(0.6);
+    console.log(JSON.stringify({ guess, one, two, smart }));
+    for (const r of [guess, one, two]) expect(r.came).toBe(20);
+    // 开错：直接开 > 只看拍子 > 两样都查（= 0：看拍子 + 看挥拍一定分得出来）
+    expect(guess.wrong).toBeGreaterThan(one.wrong + 2);
+    expect(one.wrong).toBeGreaterThan(two.wrong);
+    expect(two.wrong).toBe(0);
+    // 收益分得出高低
+    expect(one.cash).toBeGreaterThan(guess.cash);
+    expect(two.favor).toBeGreaterThan(one.favor);
+    expect(one.favor).toBeGreaterThan(guess.favor);
+    // 代价：两样都查，总监花的时间是只看拍子的三倍以上，还有窗口等不及走掉的人；不走的几乎没人走
+    expect(two.busy).toBeGreaterThan(one.busy * 3);
+    expect(two.lost).toBeGreaterThan(one.lost + 1);
+    // "走不走"是真的两难（第二节第 3 条：收益比在 0.7–1.4）：只看拍子钱多，两样都查好感高
+    expect(two.cash / one.cash).toBeGreaterThan(0.7);
+    expect(two.cash / one.cash).toBeLessThan(1.4);
+    expect(one.cash).toBeGreaterThan(two.cash);
+    // 看情况走（攒了经验的玩家）：钱和好感都最好——这条规律要玩家自己摸出来
+    expect(smart.cash).toBeGreaterThan(one.cash);
+    expect(smart.favor).toBeGreaterThan(two.favor);
   });
 });
 
@@ -403,8 +497,12 @@ describe('S6 设施故障', () => {
     expect(g.s.cash).toBe(cash0 - BOTCH_COST);
     expect(fixWait(g)).toBe(BOTCH_WAIT);
     expect(fixFault(g, 'clear')).toBeNull();
+    // 修错了小黑板上什么也不记；修对了才记一条（看到的现象 → 修法）
+    expect(notebook(g).length).toBe(0);
     g.setClock(1, 8 * 60 + BOTCH_WAIT + 1);
     expect(fixWait(g)).toBe(0);
+    expect(fixFault(g, 'clear')).toMatchObject({ right: true });
+    expect(notebook(g)).toEqual([{ kind: 'fault', fault: FAULTS[0] }]);
     breakThing(g, 'board');
     g.setClock(1, 22 * 60 + 1);
     expect(g.s.lastClose?.lines.some((l) => l.key === 'down')).toBe(true);

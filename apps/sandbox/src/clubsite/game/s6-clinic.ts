@@ -4,8 +4,12 @@
 // 契约：事件 s6/advice { who, case, right }、s6/comeback { who }、s6/fix { thing, right }
 // 另外发：s6/arrive { who, case, repeat }、s6/queue { who }（你走开时又来一位，在窗口等）、s6/probe { who, probe }、s6/court { who }、
 //        s6/better { who, favor }、s6/handoff { who }、s6/dale { who, case }（戴尔第二天的回话）、s6/left { who, favor, queued? }、
-//        s6/tier { tier }、s6/lesson { case, from }（学到一条经验）、s6/fault { thing }、s6/fault-look { thing, cause, deep }
-// 查询：s6.visit()、s6.waiting()、s6.boost(who)、s6.fault()
+//        s6/tier { tier }、s6/lesson { case, who, from } | { fault, from: 'self' }（小黑板上多了一条）、s6/fault { thing }、
+//        s6/fault-look { thing, cause, deep }
+// 查询：s6.visit()、s6.waiting()、s6.boost(who)、s6.fault()、notebook(g)（小黑板）
+//
+// 第 3 版（review-2 第 0 条"别把答案写出来"）：结论不替玩家下。线索只给事实（磅数、握把几号、他说的话、挥拍的样子），
+// 哪条线索指向哪个方子要玩家自己试；见分晓以后（开对、开错、戴尔回话、修好故障）才在小黑板上记一条经验，下回凭它判断。
 //
 // 好感在演员表里（clubwalk/cast，不在游戏状态里）：这里只算"该变多少"放进事件的 data.favor / data.gossip，演出层收到事件调 cast.nudge。
 // 病人从演员表（clubsite/cast 的 CAST，纯数据）里挑：今天在俱乐部、打网球的有名有姓的会员。
@@ -150,6 +154,8 @@ export const FAVOR = {
 /** 打得顺几天（见分晓那天订一场 +15，之后收盘时 60% 再订一场） */
 export const BOOST_DAYS = 5;
 export const BOOST_FEE = 15;
+/** 开错了他回来更疼：这几天订的场退了 */
+export const CANCEL_FEE = 30;
 /** 设施：修对 +20（课照常）+ 声望 1；修错 −40、零件等 30 分钟；收盘还坏着 −30 */
 export const FIX_GAIN = 20;
 export const BOTCH_COST = 40;
@@ -569,18 +575,41 @@ export function fixFault(g: Game, fix: FixId): FixResult | null {
     g.log({ f: 's6', key: 'botch', text: `${THING_TEXT[f.thing]}修错了，更坏了，零件要等一会儿`, cash });
   }
   g.emit({ f: 's6', type: 'fix', data: { thing: f.thing, right, fix, cash } });
+  // 修好了：这样毛病怎么修记在小黑板上（下回看见同样的现象就知道）
+  const note = faultNote(f);
+  if (right && !s.lessons.includes(note)) {
+    s.lessons.push(note);
+    g.emit({ f: 's6', type: 'lesson', data: { fault: note, from: 'self' } });
+  }
   return { thing: f.thing, right, cash, botched: f.botched };
 }
 
-/** 见分晓以后学到一条经验（学过的不重复记）→ 事件 s6/lesson { case, from } */
-function learn(g: Game, s: S6State, c: CaseDef, from: 'teodora' | 'dale') {
+/** 见分晓以后学到一条经验（学过的不重复记）→ 事件 s6/lesson { case, who, from } */
+function learn(g: Game, s: S6State, c: CaseDef, who: string, from: 'teodora' | 'dale') {
   if (s.lessons.includes(c.id)) return;
   s.lessons.push(c.id);
-  g.emit({ f: 's6', type: 'lesson', data: { case: c.id, from } });
+  g.emit({ f: 's6', type: 'lesson', data: { case: c.id, who, from } });
 }
-/** 本子上的经验（新的在前） */
+const faultNote = (f: { thing: FaultThing; cause: string }) => `f:${f.thing}:${f.cause}`;
+/** 小黑板上的病例经验（新的在前） */
 export function lessons(g: Game): CaseDef[] {
-  return [...st(g).lessons].reverse().map((id) => CASE_BY_ID[id]).filter((c): c is CaseDef => !!c);
+  return [...st(g).lessons]
+    .reverse()
+    .map((id) => CASE_BY_ID[id])
+    .filter((c): c is CaseDef => !!c);
+}
+/** 小黑板上的一条：病例的经验，或者修好过的故障（修法靠试和记） */
+export type Note = { kind: 'case'; case: CaseDef } | { kind: 'fault'; fault: FaultDef };
+/** 小黑板（新的在前） */
+export function notebook(g: Game): Note[] {
+  const out: Note[] = [];
+  for (const id of [...st(g).lessons].reverse()) {
+    const c = CASE_BY_ID[id];
+    if (c) out.push({ kind: 'case', case: c });
+    const f = FAULTS.find((d) => faultNote(d) === id);
+    if (f) out.push({ kind: 'fault', fault: f });
+  }
+  return out;
 }
 
 // ── 时间 ────────────────────────────────────────────────────────────────────────
@@ -601,7 +630,7 @@ function settleOutcomes(g: Game, s: S6State) {
       s.outcomes = s.outcomes.filter((x) => x !== o);
       g.log({ f: 's6', key: 'dale', text: `戴尔：${nameOf(o.who)}是${c.cause}，${REM_TEXT[c.cure]}就好` });
       g.emit({ f: 's6', type: 'dale', data: { who: o.who, case: o.case } });
-      learn(g, s, c, 'dale');
+      learn(g, s, c, o.who, 'dale');
       continue;
     }
     if (o.right) {
@@ -620,7 +649,7 @@ function settleOutcomes(g: Game, s: S6State) {
         cash: BOOST_FEE,
       });
       g.emit({ f: 's6', type: 'better', data: { who: o.who, case: o.case, favor } });
-      learn(g, s, c, 'teodora');
+      learn(g, s, c, o.who, 'teodora');
       const tier = TIER_AT.filter((n) => s.right >= n).length;
       if (tier > s.tier) {
         s.tier = tier;
@@ -634,8 +663,9 @@ function settleOutcomes(g: Game, s: S6State) {
     s.outcomes = s.outcomes.filter((x) => x !== o);
     s.wrong += 1;
     const gossip = gossipOf(o.who);
-    learn(g, s, c, 'teodora');
+    learn(g, s, c, o.who, 'teodora');
     if (o.fee) g.earn('s6', 'refund', `${nameOf(o.who)}回来更疼，退钱`, -o.fee);
+    g.earn('s6', 'cancel', `${nameOf(o.who)}疼得打不了，这几天的场退了`, -CANCEL_FEE);
     g.repDelta(-1);
     if (o.repeat) {
       // 复诊又开错：他不再信你，去别处了

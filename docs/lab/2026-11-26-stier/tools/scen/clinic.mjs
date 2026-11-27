@@ -1,22 +1,122 @@
-// S6 穿线台 + 设施故障的试玩脚本（stplay.mjs，PORT=5308），第 2 版：
-//   会员来（头顶金牌、画面外贴边）→ 说话 → 看拍子（特奥多拉点一句）→ 走到场边看挥拍（走开时窗口又来一位，耐心环）
-//   → 开对（"真伤了"的陷阱：拍子偏紧但该看理疗）→ 门口那位接上来：开错 → 第三位交给戴尔
-//   → 第二天：开对的说好了（点赞）、戴尔说出原因 → 第三天：开错的回来（复诊卡：上回开的、其实是什么、上回没查什么）
-//   → 发球机：看一眼 → 细看 → 先修错（零件要等）→ 等一会儿再修对 → 日志。
-// 走路用 play.walkTo / teleport（远路传送，近处真走），按动作键用 play.setUse，转盘和卡片用真的触屏点。
-export default async ({ page, shot, tap, game, step, log, sleep }) => {
+// S6 穿线台 + 设施故障的试玩脚本（stplay.mjs，PORT=5308），第 3 版：
+//   一、手指门槛（review-2 第二节第 2 条）：CDP 真触摸、不传送。从开局的位置按住地面一路走进会所穿线间，量三个数：
+//       ① 开局走到病人跟前、拿到"说话"的秒数；② 退开 3 米再按住走回去，10 次里拿到"说话"几次（要 ≥ 9）；
+//       ③ 他去场上以后，站在穿线柜台边连按动作键 30 下，误开人物卡几次（要 = 0）。跳时间、叫病人来用调试钩子，手的操作不用。
+//   二、一整圈（远路可以传送）：说话 → 看拍子（只给事实）→ 场边看挥拍（窗口又来一位）→ 开对（真伤了 → 理疗）
+//       → 第二位不看拍子直接开（小按钮，猜错）→ 第三位交给戴尔
+//       → 第二天：开对的人来穿线间门口道谢、戴尔回话、小黑板上多了两条 → 第三天：开错的一瘸一拐回来，复诊卡揭晓
+//       → 发球机：看一眼 → 细看 → 修错（零件要等）→ 修对，小黑板记一条 → 日志。
+// 跑：PORT=5308 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/clinic.mjs ~/workspace/tennis-director-refs/stier/clinic/round-3
+export default async ({ page, shot, tap, game, step, log, sleep, W, H }) => {
+  // ── 手指：CDP 的触摸事件 ──
+  let cdp;
+  const touch = async (x, y, ms) => {
+    cdp ??= await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    for (let i = 0; i < Math.max(1, Math.floor(ms / 50)); i++) {
+      await sleep(50);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1 }] });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const rectOf = (sel) =>
+    page.evaluate((s) => {
+      const e = [...document.querySelectorAll(s)].find((x) => x.getBoundingClientRect().width > 0);
+      if (!e) return null;
+      const b = e.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    }, sel);
+  /** 手指点一个界面元素（CDP 触摸，按 90 毫秒） */
+  const fingerTap = async (sel) => {
+    const r = await rectOf(sel);
+    if (!r) return false;
+    await touch(r.x, r.y, 90);
+    return true;
+  };
+  const pos = () => game((G) => [G.host.director.position.x, G.host.director.position.z]);
+  const label = () => game((G) => G.host.play.ui().use);
+  /**
+   * 手指按住不放、沿着折线拖着走（像真的手指：按下以后跟着目标挪，不抬起）。每一步只问一次页面：总监在哪、动作键上是什么、下一个点在屏幕哪。
+   * 中间的点 1.2 米内就换下一个；最后一个点 near 米内、或者动作键上出现要的字（re）就松手
+   */
+  const drag = async (pts, re = null, maxMs = 90000, near = 0.6) => {
+    cdp ??= await page.context().newCDPSession(page);
+    const t0 = Date.now();
+    let i = 0;
+    let down = false;
+    let lb = '';
+    while (Date.now() - t0 < maxMs && i < pts.length) {
+      const [x, z] = pts[i];
+      const r = await game(
+        (G, [x, z]) => {
+          const d = G.host.director.position;
+          const V = d.constructor;
+          const s = G.host.play.project(new V(x, d.y, z), innerWidth, innerHeight);
+          const veil = [...document.querySelectorAll('.kit-veil')].some((e) => e.getBoundingClientRect().width > 0);
+          return { p: [d.x, d.z], s, lb: G.host.play.ui().use, veil };
+        },
+        [x, z],
+      );
+      lb = r.lb;
+      if (r.veil) {
+        if (down) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        down = false;
+        log('  （路上有卡弹出来，收起）');
+        await dismiss();
+        continue;
+      }
+      if (re?.test(lb || '')) break;
+      const last = i === pts.length - 1;
+      if (Math.hypot(r.p[0] - x, r.p[1] - z) < (last ? near : 1.2)) {
+        i++;
+        continue;
+      }
+      const sx = Math.max(20, Math.min(W - 20, r.s.x));
+      const sy = Math.max(120, Math.min(H - 230, r.s.y));
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: down ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: sx, y: sy, id: 1 }],
+      });
+      down = true;
+      await sleep(40);
+    }
+    if (down) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(150);
+    return label();
+  };
+  const holdTo = (x, z, re = null, maxMs = 8000, near = 0.6) => drag([[x, z]], re, maxMs, near);
+  /** 沿折线走，每 3 米一个点 */
+  const path = async (pts0, re = null) => {
+    const p0 = await pos();
+    const pts = [];
+    let prev = p0;
+    for (const q of pts0) {
+      const n = Math.max(1, Math.ceil(Math.hypot(q[0] - prev[0], q[1] - prev[1]) / 3));
+      for (let i = 1; i <= n; i++) pts.push([prev[0] + ((q[0] - prev[0]) * i) / n, prev[1] + ((q[1] - prev[1]) * i) / n]);
+      prev = q;
+    }
+    return drag(pts, re);
+  };
+  const cardOpen = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.pxc-top, .cast-card')].some((e) => e.getBoundingClientRect().width > 0),
+    );
+  const closeCast = () => game((G) => G.host.cast?.close());
+  const dismiss = async () => {
+    await page.evaluate(() => {
+      for (const v of document.querySelectorAll('.kit-veil')) v.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    });
+    await sleep(300);
+  };
+
+  // ── 其余部分用的（远路传送、动作键用钩子） ──
   const use = async () => {
     await game((G) => G.host.play.setUse(true));
     await sleep(120);
     await game((G) => G.host.play.setUse(false));
   };
   const tapSel = async (sel, quiet = false) => {
-    const r = await page.evaluate((s) => {
-      const e = [...document.querySelectorAll(s)].find((x) => x.getBoundingClientRect().width > 0);
-      if (!e) return null;
-      const b = e.getBoundingClientRect();
-      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-    }, sel);
+    const r = await rectOf(sel);
     if (!r) {
       if (!quiet) log('没找到', sel);
       return false;
@@ -30,7 +130,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
       await sleep(400);
     }
   };
-  const ui = () => game((G) => ({ use: G.host.play.ui().use, busy: G.host.play.state().busy }));
+  const ui = () => game((G) => ({ use: G.host.play.ui().use, pick: G.host.play.ui().pick, busy: G.host.play.state().busy }));
   const st = () =>
     game(() => {
       const s = window.__s6.state();
@@ -40,6 +140,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
         right: s.right,
         wrong: s.wrong,
         handed: s.handed,
+        lessons: s.lessons,
         fault: s.fault,
         outcomes: s.outcomes.map((o) => [o.who, o.remedy, o.right, o.day]),
       };
@@ -63,7 +164,6 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     await step(1);
     await walkNear(-56.9, -23.6, 3);
   };
-  /** 等病人走进穿线间站好（最多 30 秒） */
   const waitArrive = async () => {
     for (let i = 0; i < 60; i++) {
       if ((await game(() => window.__s6.pos())).arrived) return true;
@@ -86,35 +186,90 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     await step(2.8);
   };
 
-  // ── 第 1 天：第一位，哈罗德，手肘疼（"真伤了"：拍子偏紧，像线太紧） ──
+  // ════ 一、手指门槛 ════
   await shot('start');
+  log('start pos', await pos(), await clock());
   await game((G) => {
     window.__s6.state().nextFault = { day: 9, minute: 600 };
     window.__s6.state().next = { day: 9, minute: 600 };
-    G.hour(9.5);
+    G.hour(9.4);
   });
-  // 总监在外面（广场），病人来了：头顶金牌贴着画面边，指着会所
-  await game((G) => G.host.play.teleport(-20, -8, 0));
   await step(1);
   await game(() => window.__s6.spawn('harold', 'elbow-hurt'));
-  await step(3);
-  await shot('arrive-far');
-  await toRoom();
-  await step(6);
-  await shot('arrive');
+  const t0 = Date.now();
+  // 广场 → 会所正门 → 商店街 → 穿线间门 → 屋里
+  // 开局在东门里的主路上：沿主路往西走到头，斜穿到会所正门
+  await path([
+    [30, -6.5],
+    [0, -6.5],
+    [-30, -6.5],
+    [-38.5, -9],
+    [-43.5, -19.5],
+    [-44.9, -21],
+    [-47.3, -21],
+    [-50.5, -21.8],
+    [-56.2, -22.8],
+    [-56.9, -23.6],
+    [-56.9, -25.4],
+    [-56.7, -27.6],
+  ]);
+  await waitArrive();
+  const lb0 = await holdTo(-56.7, -29.2, /说话/, 12000);
+  const secsToEntry = ((Date.now() - t0) / 1000).toFixed(1);
+  log(`门槛① 开局走到病人跟前拿到"说话"：${secsToEntry} 秒（label=${lb0}）`, await pos());
+  await shot('finger-entry');
+  if (!/说话/.test(lb0 || '')) {
+    log('门槛① FAIL：手指没走到，传送过去接着量后两个数');
+    await game((G) => G.host.play.teleport(-56.9, -26.3, Math.PI));
+    await step(1.5);
+  }
+  let got = 0;
+  for (let i = 0; i < 10; i++) {
+    await holdTo(-56.9, -26.3, null, 5000, 0.5);
+    await sleep(200);
+    const lb = await holdTo(-56.7, -29.2, /说话/, 6000);
+    if (/说话/.test(lb || '')) got++;
+    else log('  第', i + 1, '次没拿到', lb, await pos());
+  }
+  log(`门槛② 退开 3 米再走回去，10 次里拿到"说话"：${got}`);
+  // 手指按动作键：说话
+  await fingerTap('.pxh-use');
+  await step(1.5);
+  await shot('finger-talk');
+  // 他去场上了（穿线间这时安静）：站到穿线柜台边连按 30 下
+  await step(3.5);
+  await holdTo(-56.35, -25.7, null, 6000, 0.4);
+  let misOpen = 0;
+  let ours = 0;
+  for (let i = 0; i < 30; i++) {
+    const lb = await label();
+    if (lb) ours++;
+    await fingerTap('.pxh-use');
+    await sleep(160);
+    if (await cardOpen()) {
+      misOpen++;
+      await closeCast();
+      await sleep(200);
+    }
+  }
+  await dismiss();
+  log(`门槛③ 柜台边连按动作键 30 下：误开人物卡 ${misOpen} 次（其中 ${ours} 次动作键上有字）`, await pos());
+
+  // ════ 二、一整圈 ════
   log('arrive', await st(), await clock());
-  await talkTo();
-  await step(1.6);
-  await shot('ask');
-  // 他回场上去了；趁这会儿窗口来第二位（脚本里点名是琼，球老出底线：该换硬线）
-  await step(3);
+  // 趁他在场上热身，窗口来第二位（琼，球老出底线：该换硬线）
   await game(() => window.__s6.spawn('june', 'long-soft'));
   await lookRacket();
   await shot('racket');
   log('after racket', await st());
   await tap(195, 300); // 收起拍子卡
   await sleep(300);
-  // 去场边看挥拍：出穿线间（真走一小段），远路传送
+  await shot('chart');
+  await tapSel('.s6-chart');
+  await sleep(600);
+  await shot('chart-card');
+  await dismiss();
+  // 去场边看挥拍
   await walkNear(-50.5, -21.6, 5);
   await game((G) => G.host.play.teleport(34.9, 9.5, Math.PI));
   await step(1);
@@ -125,34 +280,30 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await use();
   await step(1.6);
   await shot('watching');
-  await step2();
-  async function step2() {
-    await step(2.2);
-  }
+  await step(2.2);
   await shot('swing');
   await step(2);
-  await shot('queue-far');
   log('after swing', await st());
-  // 开对：看理疗（不收钱）
   await use();
   await rx('去看理疗', 'right');
   await shot('right-done');
   log('after right', await st(), await game((G) => G.s().cash));
 
-  // ── 琼从门口接上来：只问、看拍子（软线新 52 磅，看着没毛病），开成"加磅"（错的；该换硬线） ──
+  // 琼接上来：说完话不看拍子，用小按钮直接开（猜"加磅"，错的）
   await toRoom();
   await step(5);
   await talkTo();
   await step(4.5);
-  await lookRacket();
-  await shot('june-racket');
-  await tap(195, 300);
-  await sleep(300);
-  await use();
-  await rx('加磅', 'wrong');
-  log('after wrong', await st());
+  const z = (await game(() => window.__s6.pos())).racket?.[1] ?? -29.6;
+  await walkNear(-56.25, z, 2.5);
+  log('ui at racket (guess)', await ui());
+  await shot('guess-buttons');
+  await game((G) => G.host.play.pick());
+  await step(1);
+  await rx('加磅', 'guess');
+  log('after guess', await st());
 
-  // ── 第三位：阿尔，拍子震手；没把握，交给戴尔 ──
+  // 第三位：阿尔，拍子震手；交给戴尔
   await game(() => window.__s6.spawn('al', 'buzz-frame'));
   await step(10);
   await talkTo();
@@ -164,7 +315,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await rx('交给戴尔', 'hand');
   log('after hand', await st());
 
-  // ── 第二天：哈罗德说好了；戴尔说出阿尔的毛病 ──
+  // ── 第二天：哈罗德来道谢（穿线间门口）、戴尔回话；小黑板 ──
   await game((G) => {
     G.host.day.total = 24 + 8.9;
   });
@@ -175,15 +326,30 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
     s.newToday = 9;
     s.next = { day: 9, minute: 600 };
   });
+  await toRoom();
   await game((G) => {
-    G.host.day.total = 24 + 11.95;
+    G.host.day.total = 24 + 11.5;
   });
-  await step(4);
-  await shot('day2-dale');
-  log('day2', await clock(), await game((G) => G.s().log.slice(-5).map((l) => l.text)));
+  await step(8);
+  await closeSheets();
+  await shot('day2-thanks');
+  log('day2', await clock(), await st(), await game((G) => G.s().log.slice(-6).map((l) => l.text)));
+  await walkNear(-55.4, -23.4, 3);
+  log('ui at thanker', await ui());
+  await use();
+  await sleep(900);
+  await shot('day2-thanks-card');
+  await dismiss();
+  await walkNear(-55.35, -32.3, 4);
+  log('ui at board', await ui());
+  await shot('board');
+  await use();
+  await sleep(900);
+  await shot('board-sheet');
+  await closeSheets();
   log('favor harold', await game((G) => G.host.cast?.favor('harold')));
 
-  // ── 第三天：琼回来了，更疼 ──
+  // ── 第三天：琼一瘸一拐回来 ──
   await game((G) => {
     G.host.day.total = 48 + 8.9;
   });
@@ -198,11 +364,12 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await game((G) => {
     G.host.day.total = 48 + 14.9;
   });
-  await step(10);
+  await step(3);
+  await shot('comeback-limp');
+  await step(7);
   await closeSheets();
   log('day3', await clock(), await st());
   await shot('comeback');
-  log('favor june', await game((G) => G.host.cast?.favor('june')));
   await talkTo();
   await sleep(900);
   await shot('comeback-card');
@@ -215,7 +382,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await rx('换硬线', 'repeat');
   log('after repeat', await st());
 
-  // ── 设施故障：发球机（看一眼 → 细看 → 先修错、零件等 → 再修对） ──
+  // ── 设施故障：发球机 ──
   await game(() => window.__s6.breakThing('machine', 'jam'));
   await game((G) => G.host.play.teleport(22.5, 10.0, 0));
   await step(2);
@@ -229,28 +396,35 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await tapSel('.kit-card .kit-btn:not(.pri)'); // 细看
   await step(3.8);
   await shot('fault-deep');
-  await tapSel('.kit-wheel .opt[aria-label="换一筐干球"]');
-  await sleep(500);
-  await tapSel('.kit-card .kit-btn.pri');
-  await step(2.6);
-  await shot('fault-botched');
-  log('after botch', await st(), await game((G) => G.s().cash), await ui());
-  // 零件要等半小时（游戏）：跳过去
-  await game((G) => G.hour(G.s().clock.minute / 60 + 0.55));
-  await step(2);
-  await use();
-  await sleep(700);
-  await tapSel('.kit-wheel .opt[aria-label="掏出卡住的球"]');
+  await tapSel('.kit-wheel .opt[aria-label="换一筐球"]');
   await sleep(500);
   await shot('fix-card');
   await tapSel('.kit-card .kit-btn.pri');
   await step(2.6);
+  await shot('fault-botched');
+  log('after botch', await st(), await game((G) => G.s().cash), await ui());
+  await game((G) => G.hour(G.s().clock.minute / 60 + 0.55));
+  await step(2);
+  await use();
+  await sleep(700);
+  await tapSel('.kit-wheel .opt[aria-label="掏球"]');
+  await sleep(500);
+  await tapSel('.kit-card .kit-btn.pri');
+  await step(3.4);
   await shot('fixed');
   log('after fix', await st(), await game((G) => G.s().cash));
 
-  // ── 日志 ──
+  // ── 小黑板（三条）、日志 ──
+  await game((G) => G.host.play.teleport(-55.35, -31.6, Math.PI));
+  await step(2);
+  await walkNear(-55.35, -32.3, 2);
+  await use();
+  await sleep(900);
+  await shot('board-3');
+  await closeSheets();
   await game((G) => G.kit.log(G.s().log));
   await sleep(600);
   await shot('log');
   log('log', await game((G) => G.s().log.filter((l) => l.f === 's6').map((l) => `${l.day} ${l.text}`)));
+  log('SUMMARY', { secsToEntry, got, misOpen });
 };

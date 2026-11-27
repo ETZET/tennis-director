@@ -5,6 +5,7 @@
 //   darkPanel(w,h) 盖住记分牌数字的一块黑板（"不亮"）
 //   puddle(r)      喷雾泵旁边的一摊水（"漏"）
 //   puff()         修错时冒一小团灰烟（自己往上飘、变淡，2 秒后消失）
+//   chalkboard()   穿线间东墙上的小黑板，写了几条经验就有几道粉笔字
 import * as THREE from 'three';
 import type { ClinicKit } from './clinic-kit';
 
@@ -64,6 +65,42 @@ export function createClinicFx(kit: ClinicKit) {
       m.position.y = 0.012;
       m.name = 's6:puddle';
       return prep(m);
+    },
+    /**
+     * 穿线间墙上的小黑板（玩家攒下的经验）：木框 + 深色板面 + 一道道粉笔字（userData.setLines(n)：写了几条就亮几道，最多 8 道）。
+     * 本地朝 +z（板面朝外），挂墙时自己转
+     */
+    chalkboard(): THREE.Object3D & { userData: { setLines(n: number): void } } {
+      const g = new THREE.Group();
+      g.name = 's6:chalkboard';
+      const W = 0.78;
+      const H = 0.56;
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(W + 0.08, H + 0.08, 0.04), kit.mat('counter'));
+      const slate = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.02), kit.mat('ironwork', { noShadowReceive: true }));
+      slate.position.z = 0.022;
+      const ledge = new THREE.Mesh(new THREE.BoxGeometry(W * 0.9, 0.03, 0.07), kit.mat('counter'));
+      ledge.position.set(0, -H / 2 - 0.05, 0.03);
+      g.add(frame, slate, ledge);
+      const lines: THREE.Mesh[] = [];
+      for (let i = 0; i < 8; i++) {
+        // 两列四行，长短不一（像写了半句话）
+        const len = [0.26, 0.2, 0.3, 0.17][i % 4] + (i >= 4 ? -0.03 : 0);
+        const m = new THREE.Mesh(
+          new THREE.BoxGeometry(len, 0.026, 0.01),
+          kit.mat('signPaint', { noShadowReceive: true }),
+        );
+        const col = i < 4 ? 0 : 1;
+        m.position.set(-W / 2 + 0.06 + len / 2 + col * (W / 2), H / 2 - 0.09 - (i % 4) * 0.12, 0.036);
+        m.visible = false;
+        lines.push(m);
+        g.add(m);
+      }
+      g.userData.setLines = (n: number) => {
+        lines.forEach((m, i) => {
+          m.visible = i < n;
+        });
+      };
+      return prep(g) as THREE.Object3D & { userData: { setLines(n: number): void } };
     },
     puff(): THREE.Object3D & { userData: { age: number } } {
       const g = new THREE.Group();

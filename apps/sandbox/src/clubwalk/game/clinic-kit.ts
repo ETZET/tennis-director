@@ -38,6 +38,7 @@ export function createClinicKit(host: GameHost): ClinicKit | null {
         obj.name = `s6:visitor:${k}`;
         pool.set(k, obj);
       }
+      obj.rotation.set(0, 0, 0);
       obj.userData.setProp?.('racket');
       obj.userData.pose?.('idle', 0);
       return obj;
