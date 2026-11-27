@@ -25,7 +25,9 @@ import { Vector3 } from 'three';
 import type { Anchor, Play } from '../play';
 import { PAL } from '../render/palette';
 import { COIN_KEYS, CREAM, hex, INK, INK_SHADOW, PALE_SUN } from './colors';
+import { textCanvas } from './font';
 import { ICONS, iconSpriteOf, MINI, miniSpriteOf } from './icons';
+import { actIcon, costChip, px, SHEET_CSS, tap } from './sheet';
 import { blit, rasterize, type Sprite, spriteCanvas } from './sprite';
 
 export type Tone = 'gain' | 'coin' | 'loss' | 'favor' | 'plain';
@@ -61,6 +63,11 @@ export interface KitCard {
   buttons?: KitButton[];
   /** 自动收起（秒）；不给 = 等点 */
   sec?: number;
+  /**
+   * 卡讲的是谁（场景里的人 Object3D / 点，或演员表的 personId）：卡头换成他的像素肖像（同人物卡），卡开着时他头顶一个草帽色箭头。
+   * （第 4 版加的可选字段；要 mount 时给了 who / focus 才画）
+   */
+  who?: Anchor | string;
 }
 
 export type RingTint = 'gold' | 'cream' | 'green';
@@ -143,12 +150,14 @@ const F_ICON: Record<string, string> = {
 const ink = hex(INK);
 const shadow = hex(INK_SHADOW);
 const cream = hex(CREAM);
-/** 奶油牌子的暗边（招牌漆中档）、虚线（招牌漆暗档） */
+/** 奶油牌子的暗边（招牌漆中档） */
 const creamMid = hex(ramp('signPaint', 1));
-const creamDark = hex(ramp('signPaint', 2));
 const ironMid = ramp('ironwork', 1);
 const GREEN = ramp('sage', 0);
 const GREEN_DARK = ramp('sage', 1);
+/** 纸上的正负数 */
+const POS = ramp('sage', 2);
+const NEG = ramp('clothRed', 1);
 const sp = (n: number) => `calc(var(--s) * ${n}px)`;
 /** 像素牌子：墨色缺角描边（上下左右各一纹素，角上空着）+ 下面一纹素深影 + 底边一纹素暗奶油 */
 const PANEL = (bg: string, edge: string) =>
@@ -189,71 +198,63 @@ const CSS = `
 .kit-panel{${PANEL(cream, creamMid)}}
 .kit-sign{${PANEL(cream, creamMid)}padding:${sp(1)} ${sp(4)};white-space:nowrap}
 
-/* 拇指区底部的卡（结果卡、结算卡、日志共用的位置） */
-.kit-dock{--tx:-50%;position:absolute;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + var(--s) * 2px);transform:translateX(var(--tx));
-  width:min(360px,calc(100vw - 24px));pointer-events:auto;display:flex;flex-direction:column}
-/* 横屏：靠右半屏（右手拇指），不挡画面正中的总监 */
-@media (orientation:landscape) and (max-height:520px){.kit-dock{--tx:0%;left:auto;right:max(12px,env(safe-area-inset-right));width:min(380px,calc(50vw - 40px))}
-  /* 总监在右半边：卡靠左 */
-  .kit-dock.side-l{right:auto;left:max(12px,env(safe-area-inset-left))}}
-.kit-dock.rise{animation:kit-rise .22s steps(4,end)}
-@keyframes kit-rise{0%{transform:translateX(var(--tx)) translateY(40px);opacity:0}100%{transform:translateX(var(--tx));opacity:1}}
-/* 要你选的卡点外面不关：抖一下 */
-.kit-dock.shake{animation:kit-shake .3s steps(6,end)}
-@keyframes kit-shake{0%,100%{transform:translateX(var(--tx))}20%,60%{transform:translateX(var(--tx)) translateX(-6px)}40%,80%{transform:translateX(var(--tx)) translateX(6px)}}
-.kit-card{padding:${sp(5)} ${sp(6)} ${sp(5)};display:flex;flex-direction:column;gap:${sp(4)}}
-.kit-card .hd{display:flex;align-items:center;gap:${sp(5)}}
-.kit-card .hd .ttl{display:flex;flex-direction:column;gap:${sp(2)};min-width:0}
-.kit-card .hd .ttl .kit-ti{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 纸卡（结果卡、结算卡、日志）：外壳是 sheet.ts 的 .pxs-sheet（和人物卡、看板同一张纸、同一套升起 / 收起 / 关），这里只排里面 */
+.kit-shade{z-index:21}
+/* 纯通知的卡：遮罩不接点按（场景、右下按钮照常能点），只有卡本身接 */
+.kit-shade.thru{pointer-events:none;touch-action:auto}
+.pxs-kit.thru{pointer-events:auto}
+.pxs-kit{display:flex;flex-direction:column;color:${ink};font:500 14px/1.35 "PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;letter-spacing:.5px}
+.pxs-kit .pxs-body{display:flex;flex-direction:column;gap:${sp(4)};min-height:0;flex:1 1 auto}
+.pxs-kit.kit-sheet{max-height:min(66vh,580px)}
+@media (orientation:landscape){.pxs-kit.side-l{right:auto;left:max(calc(var(--s) * 4px),env(safe-area-inset-left))}.pxs-kit.kit-sheet{max-height:calc(100vh - 40px)}}
+/* 要你选的卡点外面不关：抖一下（独立的 translate，不和纸卡的定位 transform 打架） */
+.pxs-kit.shake{animation:kit-shake .3s steps(6,end)}
+@keyframes kit-shake{20%,60%{translate:-6px 0}40%,80%{translate:6px 0}}
+.pxs-kit .hd{display:flex;align-items:center;gap:${sp(5)}}
+.pxs-kit .hd .ttl{display:flex;flex-direction:column;gap:${sp(2)};min-width:0}
+/* 卡讲的是谁：像素肖像从卡顶探出来（同人物卡的 .pxc-pic） */
+.pxs-kit .kit-pic{flex:none;margin-top:calc(var(--s) * -16px);box-shadow:2px 0 0 0 ${ink},-2px 0 0 0 ${ink},0 2px 0 0 ${ink},0 -2px 0 0 ${ink},0 4px 0 0 ${shadow}}
 .kit-stars{display:flex;gap:${sp(1)}}
 .kit-stars .on{animation:kit-pop .3s steps(3,end)}
 .kit-chips{display:flex;flex-wrap:wrap;gap:${sp(3)} ${sp(8)}}
 .kit-chip{display:flex;align-items:center;gap:${sp(2)}}
-.kit-rule{height:${sp(1)};background:repeating-linear-gradient(90deg,${creamDark} 0 ${sp(2)},transparent ${sp(2)} ${sp(4)})}
 .kit-rows{display:flex;flex-direction:column;gap:${sp(2)}}
 .kit-row{display:flex;align-items:center;gap:${sp(3)};min-height:${sp(12)}}
 .kit-row .txt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kit-row.wrap .txt{white-space:normal;overflow:visible}
 .kit-row .v{margin-left:auto}
 .kit-coins{display:flex;align-items:center;gap:${sp(3)}}
 .kit-foot{display:flex;align-items:center;gap:${sp(4)}}
-.kit-foot .sp{flex:1}
-.kit-btn{min-width:56px;min-height:48px;padding:0 ${sp(6)};display:flex;align-items:center;justify-content:center;gap:${sp(2)};
-  ${PANEL('#fff8e4', creamMid)}color:${ink};font-weight:700;font-size:14px}
-.kit-btn.pri{${PANEL(ink, hex(INK_SHADOW))}color:${cream}}
-.kit-btn.down{transform:translateY(${sp(1)});box-shadow:${sp(1)} 0 0 0 ${ink},${sp(-1)} 0 0 0 ${ink},0 ${sp(1)} 0 0 ${ink},0 ${sp(-1)} 0 0 ${ink}}
-/* 按钮：两个以内、没写代价 = 一排等宽；三个以上或写了代价 = 竖着排满宽，代价靠右 */
+.kit-foot .sp,.kit-coins .sp{flex:1}
+.pxs-kit .tot .pxs-name{font-size:18px}
+/* 纸卡上的按钮：人物卡同款的凸起小按钮（.pxs-big），横着排：小图标 + 名字，代价靠右 */
 .kit-btns.row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:${sp(4)}}
-.kit-btns.col{display:flex;flex-direction:column;gap:${sp(4)};margin-top:${sp(1)}}
-.kit-btns.col .kit-btn{justify-content:flex-start;width:100%;padding:0 ${sp(5)}}
-.kit-btn .gv{margin-left:auto;display:flex;align-items:center;gap:${sp(4)}}
-.kit-btn .gv>div{display:flex;align-items:center;gap:${sp(1)}}
-.kit-btn .gvt{color:${ink};font-size:12px;font-weight:700}
-/* 深色主按钮上的代价：放进奶油小牌（点阵数字的墨描边才看得见） */
-.kit-btn.pri .gv>div{${PANEL(cream, creamMid)}padding:${sp(1)} ${sp(2)}}
-
-/* 结算卡、日志：同一个底部卡，中间一段能滚 */
-.kit-sheet{padding:${sp(5)} ${sp(6)};display:flex;flex-direction:column;gap:${sp(4)};max-height:min(62vh,560px)}
-@media (orientation:landscape) and (max-height:520px){.kit-sheet{max-height:calc(100vh - 24px)}}
-.kit-sheet .hd{display:flex;align-items:center;gap:${sp(4)}}
-.kit-sheet .hd .kit-ti{font-size:15px;flex:1}
-.kit-sheet .list{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:${sp(2)};margin:0 ${sp(-2)};padding:0 ${sp(2)}}
-.kit-sheet .list>*{flex-shrink:0}
-/* 日志一行：时刻、图标、一句（最多两行）、右边一竖列的数 */
+.kit-btns.col{display:flex;flex-direction:column;gap:${sp(3)}}
+.pxs-kit .kit-pb{flex-direction:row;justify-content:center;gap:${sp(3)};min-height:52px;padding:0 ${sp(5)};font:700 14px/1.2 "PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;color:${ink}}
+.kit-btns.col .kit-pb{justify-content:flex-start}
+.pxs-kit .kit-pb .lb{display:flex;align-items:center;gap:${sp(2)}}
+.pxs-kit .kit-pb.pri{background:${creamMid}}
+.kit-pb .gv{margin-left:auto;display:flex;align-items:center;gap:${sp(4)}}
+.kit-pb .gv>div{display:flex;align-items:center;gap:${sp(1)}}
+.kit-pb .gvt{font-size:12px;font-weight:700}
+/* 旧的深色按钮（转盘多选的"选好了"） */
+.kit-btn{min-width:56px;min-height:48px;padding:0 ${sp(6)};display:flex;align-items:center;justify-content:center;gap:${sp(2)};
+  ${PANEL(ink, hex(INK_SHADOW))}color:${cream};font-weight:700;font-size:14px}
+.kit-btn.down{transform:translateY(${sp(1)})}
+/* 结算卡、日志：中间一段能滚（行不被压扁） */
+.pxs-kit .list{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:${sp(2)};min-height:0;flex:1 1 auto}
+.pxs-kit .list>*{flex-shrink:0}
 .kit-row.lg{align-items:flex-start;padding:${sp(1)} 0}
 .kit-row.lg>.kit-px,.kit-row.lg>.tm{margin-top:${sp(1)}}
-.kit-row.lg .txt{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.kit-row.lg .txt{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .kit-row .vals{display:flex;flex-direction:column;align-items:flex-end;gap:${sp(1)};margin-left:auto}
 .kit-row .vals>div{display:flex;align-items:center;gap:${sp(1)}}
-.kit-sheet .tot .kit-ti{font-size:17px}
-.kit-sheet .kit-row{opacity:1}
-.kit-sheet .kit-row.wait{opacity:0}
-.kit-sheet .kit-row.show{animation:kit-in .18s steps(3,end)}
+.kit-row.wait{opacity:0}
+.kit-row.show{animation:kit-in .18s steps(3,end)}
 @keyframes kit-in{0%{opacity:0;transform:translateX(-8px)}100%{opacity:1;transform:none}}
-.kit-sheet .dayhd{display:flex;align-items:center;gap:${sp(3)};margin-top:${sp(2)};color:${creamDark};font-size:12px}
-.kit-sheet .dayhd .kit-rule{flex:1}
-.kit-sheet .tm{width:${sp(26)};display:flex}
-.kit-sheet .sub{font-weight:600;color:${creamDark}}
+.pxs-kit .dayhd{display:flex;align-items:center;gap:${sp(3)};margin-top:${sp(2)}}
+.pxs-kit .dayhd .pxs-rule{flex:1}
+.pxs-kit .sub{opacity:.6;font-size:12px;font-weight:600}
+.pxs-kit .tm{width:${sp(24)};display:flex}
 
 /* 转盘：贴着人，一圈奶油圆盘 */
 .kit-wheel{position:absolute;left:0;top:0;width:0;height:0}
@@ -289,7 +290,7 @@ const CSS = `
 .kit-gal .sw.court{background:${hex(ramp('cliffLip', 1))}}
 .kit-gal .sw.dark{background:${hex(ramp('underside', 1))}}
 .kit-gal .st{position:static!important;transform:none!important;animation:none}
-.kit-gal .kit-dock.st{width:min(360px,100%)}
+.kit-gal .pxs-sheet{position:relative!important;left:auto!important;right:auto!important;bottom:auto!important;transform:none!important;animation:none!important;width:100%!important;max-width:420px!important;margin:30px 0 10px}
 .kit-gal .cell{display:flex;flex-direction:column;align-items:center;gap:3px}
 .kit-gal .cap{font:600 10px/1.2 system-ui,sans-serif;color:${cream};${OUTLINE}}
 .kit-gal .wst{position:relative;height:330px;flex:1 1 100%;touch-action:none}
@@ -429,50 +430,11 @@ function trackCanvas(w: number, v: number): HTMLCanvasElement {
   return c;
 }
 
-/**
- * 5×7 点阵数字（钱、+3、07:30）：自己一份，0 不带斜杠（第 1 轮评判：带斜杠的 0 像"禁止"）。
- * 和图标一样走 rasterize：自动 1 纹素墨描边 + 下面 1 纹素深影。
- */
-const DIG: Record<string, string> = {
-  '0': '.##.|#..#|#..#|#..#|#..#|#..#|.##.',
-  '1': '..#..|.##..|..#..|..#..|..#..|..#..|.###.',
-  '2': '.###.|#...#|....#|...#.|..#..|.#...|#####',
-  '3': '####.|....#|....#|.###.|....#|....#|####.',
-  '4': '...#.|..##.|.#.#.|#..#.|#####|...#.|...#.',
-  '5': '#####|#....|####.|....#|....#|#...#|.###.',
-  '6': '..##.|.#...|#....|####.|#...#|#...#|.###.',
-  '7': '#####|....#|...#.|..#..|.#...|.#...|.#...',
-  '8': '.###.|#...#|#...#|.###.|#...#|#...#|.###.',
-  '9': '.###.|#...#|#...#|.####|....#|...#.|.##..',
-  '+': '.....|..#..|..#..|#####|..#..|..#..|.....',
-  '-': '....|....|....|####|....|....|....',
-  ',': '..|..|..|..|.#|.#|#.',
-  '.': '.|.|.|.|.|#|#',
-  ':': '.|#|#|.|#|#|.',
-  '/': '....#|...#.|...#.|..#..|.#...|.#...|#....',
-  '%': '##..#|##.#.|...#.|..#..|.#...|.#.##|#..##',
-  '·': '..|..|..|##|##|..|..',
-};
-const DOT = /^[0-9+\-,.:/%·]+$/;
-const dotCache = new Map<string, HTMLCanvasElement>();
+/** 点阵数字（钱、+3、07:30）：和 HUD 的钱、纸卡的 costChip 同一套（font.ts 的 5×7），场景上带 1 纹素墨描边 + 深影 */
 function dotCanvas(text: string, color: number, outline = true): HTMLCanvasElement {
-  const key = `${text}|${color}|${outline}`;
-  const hit = dotCache.get(key);
-  if (hit) return hit;
-  const rows = ['', '', '', '', '', '', ''];
-  [...text].forEach((ch, i) => {
-    const g = (DIG[ch] ?? DIG['-']).split('|');
-    for (let y = 0; y < 7; y++) rows[y] += (i ? '.' : '') + g[y].replace(/#/g, 'Q');
-  });
-  const { w, h, px } = rasterize({ rows, keys: { Q: color } }, outline, outline);
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  (c.getContext('2d') as CanvasRenderingContext2D).putImageData(new ImageData(px, w, h), 0, 0);
-  if (dotCache.size > 400) dotCache.clear();
-  dotCache.set(key, c);
-  return c;
+  return textCanvas(text, outline ? { color } : { color, outline: null });
 }
+const DOT = /^[0-9+\-,.:/%·]+$/;
 /** 一句话末尾的 ★★☆ → 拿出来画成像素星（第 1 轮评判：系统字的星是第三种星） */
 function splitStars(text: string): { text: string; stars?: number } {
   const m = /\s*([★☆]+)\s*$/.exec(text);
@@ -480,10 +442,54 @@ function splitStars(text: string): { text: string; stars?: number } {
   return { text: text.slice(0, m.index), stars: [...m[1]].filter((c) => c === '★').length };
 }
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+/** 纸上的数的颜色：正 = 鼠尾草中档、负 = 红衣中档（纸上不描边，要深一档才看得清），0 / 字 = 墨 */
+function valueTone(v: number | string): number {
+  const n = typeof v === 'number' ? v : Number.parseFloat(String(v).replace(/,/g, ''));
+  if (Number.isNaN(n) || n === 0) return INK;
+  return n > 0 ? POS : NEG;
+}
+/**
+ * 一项代价（按钮上、人物卡的游戏行上都用这一个）：小图标 + 点阵数（costChip，正绿负红），或者一两个字（"明天"、"半天"），墨字。
+ * 代价图标的约定：coin 钱、heart 好感、clock 花时间、director 占用总监、risk 以后的风险、stall / net / … 那样东西。
+ */
+export function giveChip(g: { icon: string; value: number | string }): HTMLElement {
+  const d = document.createElement('div');
+  d.className = 'kit-give';
+  d.style.cssText = 'display:flex;align-items:center;gap:2px';
+  d.appendChild(px(spriteCanvas(miniSpriteOf(g.icon), `kit-mini-${g.icon}`, true)));
+  if (typeof g.value === 'string' && !DOT.test(g.value)) {
+    const t = document.createElement('span');
+    t.className = 'gvt';
+    t.style.cssText = 'font-size:12px;font-weight:700';
+    t.textContent = g.value;
+    d.appendChild(t);
+  } else {
+    const s = typeof g.value === 'number' ? signed(g.value) : g.value;
+    d.appendChild(px(costChip(null, s, valueTone(g.value))));
+  }
+  return d;
+}
 
-export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: number }): HudKit {
+export interface MountKitOpts {
+  play: Play;
+  canvas: HTMLCanvasElement;
+  scale?: number;
+  /** KitCard.who → 头顶箭头要指的点 + 卡头的像素肖像（32×32）；clubwalk/game/mount.ts 用演员表给 */
+  who?: (w: Anchor | string) => { anchor: Anchor | null; portrait: HTMLCanvasElement | null } | null;
+  /** 头顶的草帽色箭头（像素 HUD 的 focus） */
+  focus?: (a: Anchor | null) => void;
+}
+
+export function mountKit(o: MountKitOpts): HudKit {
   const { play, canvas } = o;
   const S = o.scale ?? 2;
+  // 纸卡和人物卡同一套样式（sheet.ts）：这里也确保它进了 <head>
+  if (!document.getElementById('pxs-css')) {
+    const st = document.createElement('style');
+    st.id = 'pxs-css';
+    st.textContent = SHEET_CSS;
+    document.head.appendChild(st);
+  }
   if (!document.getElementById('kit-css')) {
     const st = document.createElement('style');
     st.id = 'kit-css';
@@ -531,54 +537,8 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     for (const k of kids) if (k) e.appendChild(k);
     return e;
   };
-  const valueColor = (v: number | string): number => {
-    const n = typeof v === 'number' ? v : Number.parseFloat(String(v).replace(/,/g, ''));
-    if (Number.isNaN(n) || n === 0) return CREAM;
-    return n > 0 ? GREEN : TONE.loss;
-  };
-  /**
-   * 按钮上的一项代价：小图标 + 点阵数（正绿负红），或者一两个字（"明天"、"半天"），墨字。
-   * 代价图标的约定：coin 钱、heart 好感、clock 花时间、director 占用总监、risk 以后的风险、stall / net / … 那样东西。
-   */
-  const giveEl = (g: { icon: string; value: number | string }) => {
-    const v =
-      typeof g.value === 'string' && !DOT.test(g.value)
-        ? (() => {
-            const t = document.createElement('span');
-            t.className = 'gvt';
-            t.textContent = g.value;
-            return t;
-          })()
-        : valueEl(g.value);
-    return div('', miniEl(g.icon), v);
-  };
-  const valueEl = (v: number | string) => {
-    const s = typeof v === 'number' ? signed(v) : v;
-    const e = num(s, valueColor(v));
-    e.classList.add('v');
-    return e;
-  };
+  const giveEl = giveChip;
 
-  /** 按钮：按下沉一纹素，松开在按钮上才算点（手指滑出去 = 不点） */
-  const button = (
-    b: { label?: string; icon?: string; primary?: boolean; gives?: KitButton['gives'] },
-    onTap: () => void,
-  ) => {
-    const be = document.createElement('button');
-    be.type = 'button';
-    be.className = `kit-btn${b.primary ? ' pri' : ''}`;
-    if (b.icon) be.appendChild(miniEl(b.icon));
-    if (b.label) {
-      const lbl = document.createElement('span');
-      lbl.textContent = b.label;
-      lbl.style.color = b.primary ? cream : ink;
-      be.appendChild(lbl);
-    }
-    if (b.gives?.length) be.appendChild(div('gv', ...b.gives.map(giveEl)));
-    if (b.label) be.setAttribute('aria-label', b.label);
-    tapper(be, onTap);
-    return be;
-  };
   const tapper = (el: HTMLElement, onTap: () => void, onDown?: () => void, onOut?: () => void) => {
     el.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -681,13 +641,75 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     return { el, now };
   };
 
+  // ── 纸卡（结果卡、结算卡、日志）：和人物卡、看板同一张纸 —— sheet.ts 的 .pxs-sheet（奶油纸、1 纹素墨边、下面一纹素深影、
+  //    从底下升起、往下滑收起、右上探出"关"的小纸条），点按一律 sheet.ts 的 tap()（挡幽灵点击），数字和代价一律 costChip 的点阵 ──
+  /** 纸上的数（点阵、不描边）：正绿负红，0 / 字 = 墨 */
+  const paperNum = (v: number | string, k = 1, color?: number) => {
+    const s = typeof v === 'number' ? signed(v) : v;
+    const c = px(costChip(null, s, color ?? valueTone(v)), k);
+    c.classList.add('v');
+    return c;
+  };
+  /** 一张纸卡的外壳：close 给了就有右上"关"的小纸条 */
+  const paperEl = (panel: string, close: (() => void) | null) => {
+    const el = div(`pxs-sheet pxs-${panel} pxs-kit`);
+    el.dataset.panel = panel;
+    const body = div('pxs-body');
+    el.appendChild(body);
+    if (close) {
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'pxs-btn pxs-x';
+      x.setAttribute('aria-label', 'close');
+      const xt = div('pxs-tab');
+      xt.appendChild(px(actIcon('close')));
+      x.appendChild(xt);
+      tap(x, () => close());
+      el.appendChild(x);
+    }
+    return { el, body };
+  };
+  /** 纸卡上的按钮（同人物卡的凸起小按钮 .pxs-big）：小图标 + 名字 + 代价（小图标 + 点阵数，或一两个字） */
+  const paperBtn = (b: KitButton, onTap: () => void) => {
+    const be = document.createElement('button');
+    be.type = 'button';
+    be.className = `pxs-btn pxs-big kit-pb${b.primary ? ' pri' : ''}`;
+    be.setAttribute('aria-label', b.label);
+    const head = div('lb');
+    if (b.icon) head.appendChild(miniEl(b.icon));
+    const t = document.createElement('span');
+    t.textContent = b.label;
+    head.appendChild(t);
+    be.appendChild(head);
+    if (b.gives?.length) be.appendChild(div('gv', ...b.gives.map(giveEl)));
+    tap(be, onTap);
+    return be;
+  };
+  /** 卡讲的是谁：像素肖像（从卡顶探出来，同人物卡）；没有就是大图标 */
+  const whoPic = (w: Anchor | string | undefined) => {
+    if (!w || !o.who) return null;
+    try {
+      return o.who(w)?.portrait ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   // ── 结果卡 ──
   const buildCard = (c: KitCard, finish: (id: string | null) => void, animate = true) => {
-    const el = div('kit-dock kit-panel kit-card');
-    // 头：大图标 + 标题 + 大星
-    const hd = div('hd', iconEl(c.icon, 1));
+    const btns = c.buttons ?? [];
+    const choose = btns.length >= 2;
+    const { el, body } = paperEl('kitcard', choose ? null : () => finish(null));
+    el.classList.add('kit-card');
+    // 头：肖像（讲的是谁）或大图标 + 标题 + 大星
+    const pic = whoPic(c.who);
+    const hd = div('hd', pic ? px(pic, 1, 'kit-pic') : iconEl(c.icon, 1));
     const ttl = div('ttl');
-    if (c.title) ttl.appendChild(say(c.title, true));
+    if (c.title) {
+      const n = div('pxs-name');
+      n.textContent = c.title;
+      ttl.appendChild(n);
+    }
     let bigStars: HTMLCanvasElement[] = [];
     if (c.stars != null) {
       const st = div('kit-stars');
@@ -700,7 +722,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       ttl.appendChild(st);
     }
     hd.appendChild(ttl);
-    el.appendChild(hd);
+    body.appendChild(hd);
     // 评分项：没有话的 = 一格一格（图标 + 星）；有话的 = 一行一行
     const chips = (c.rows ?? []).filter((r) => !r.text);
     const lines = (c.rows ?? []).filter((r) => r.text);
@@ -709,39 +731,35 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
       for (const r of chips) {
         const ch = div('kit-chip', miniEl(r.icon));
         if (r.stars != null) ch.appendChild(starsEl(r.stars));
-        if (r.value != null) ch.appendChild(valueEl(r.value));
+        if (r.value != null) ch.appendChild(paperNum(r.value));
         box.appendChild(ch);
       }
-      el.appendChild(box);
+      body.appendChild(box);
     }
     if (lines.length) {
       const box = div('kit-rows');
       for (const r of lines) box.appendChild(rowEl(r));
-      el.appendChild(box);
+      body.appendChild(box);
     }
-    // 底：金币 + 数（2 倍点阵）……按钮。两个以内、没写代价 = 和金币一排，等宽靠右；三个以上或写了代价 = 竖着排满宽，代价靠右
-    const btns = c.buttons ?? [];
+    // 底：金币 + 数（2 倍点阵）……按钮。两个以内、没写代价 = 一排等宽；三个以上或写了代价 = 竖着排满宽，代价靠右。
+    // 写了代价的卡不画总金币（不然读起来像钱已经到手了）
     const col = btns.length >= 3 || btns.some((b) => b.gives?.length);
+    const hasGives = btns.some((b) => b.gives?.length);
     let coinNum: HTMLCanvasElement | null = null;
     let coinRow: HTMLElement | null = null;
-    // 按钮上写了代价：不再画总金币（不然读起来像钱已经到手了）
-    const hasGives = btns.some((b) => b.gives?.length);
     if (c.coins != null && !hasGives) {
-      if (chips.length || lines.length) el.appendChild(div('kit-rule'));
-      coinRow = div('kit-coins', view(spriteCanvas(ICONS.coin, 'kit-coin', true), 2));
-      coinNum = digits(signed(animate ? 0 : c.coins), TONE.coin, 2);
-      coinRow.appendChild(coinNum);
+      if (chips.length || lines.length) body.appendChild(div('pxs-rule'));
+      coinNum = px(costChip('coin', signed(animate ? 0 : c.coins)), 2);
+      coinRow = div('kit-coins', coinNum);
     }
     const bs = div(`kit-btns ${col ? 'col' : 'row'}`);
-    for (const b of btns) bs.appendChild(button(b, () => finish(b.id)));
+    for (const b of btns) bs.appendChild(paperBtn(b, () => finish(b.id)));
     if (col) {
-      if (coinRow) el.appendChild(coinRow);
-      if (btns.length) el.appendChild(bs);
+      if (coinRow) body.appendChild(coinRow);
+      if (btns.length) body.appendChild(bs);
     } else if (coinRow || btns.length) {
-      el.appendChild(div('kit-foot', coinRow, div('sp'), btns.length ? bs : null));
+      body.appendChild(div('kit-foot', coinRow, div('sp'), btns.length ? bs : null));
     }
-    if (!btns.length) tapper(el, () => finish(null));
-    else el.addEventListener('pointerup', (e) => e.stopPropagation());
     // 演：大星一颗颗亮，金币滚上去
     if (animate) {
       const n = Math.max(0, Math.min(3, c.stars ?? 0));
@@ -755,7 +773,7 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
           260 + i * 240,
         );
       });
-      if (coinNum && c.coins) countUp(coinNum, c.coins, 260 + n * 240, 520, (v) => dotCanvas(signed(v), TONE.coin), 2);
+      if (coinNum && c.coins) countUp(coinNum, c.coins, 260 + n * 240, 520, (v) => costChip('coin', signed(v)), 2);
     }
     return el;
   };
@@ -788,18 +806,18 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     };
     requestAnimationFrame(tick);
   };
-  /** 一行：小图标 + 一句 + 星 + 数 */
-  const rowEl = (r: KitRow, wrap = false) => {
-    const row = div(`kit-row${wrap ? ' wrap' : ''}`, miniEl(r.icon));
+  /** 纸上的一行：小图标 + 一句（墨字）+ 星 + 数 */
+  const rowEl = (r: KitRow) => {
+    const row = div('kit-row', miniEl(r.icon));
     const sp2 = r.text ? splitStars(r.text) : { text: '' };
     if (sp2.text) {
-      const t = say(sp2.text, true);
-      t.classList.add('txt');
+      const t = div('pxs-line txt');
+      t.textContent = sp2.text;
       row.appendChild(t);
     }
     const st = r.stars ?? sp2.stars;
     if (st != null) row.appendChild(starsEl(st));
-    if (r.value != null) row.appendChild(valueEl(r.value));
+    if (r.value != null) row.appendChild(paperNum(r.value));
     return row;
   };
 
@@ -1008,30 +1026,38 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     };
   };
 
-  // ── 结算卡、日志（底部同一个卡） ──
-  const buildSheet = (
-    head: HTMLElement[],
-    rows: HTMLElement[],
-    total: HTMLElement | null,
-    close: () => void,
-    o2: { stagger?: boolean } = {},
-  ) => {
-    const el = div('kit-dock kit-panel kit-sheet');
-    el.appendChild(div('hd', ...head));
+  // ── 收盘结算卡、日志（同一张纸，中间一段能滚） ──
+  const buildSettle = (sh: { title: string; rows: KitRow[]; total?: number }, close: () => void, animate = true) => {
+    const { el, body } = paperEl('kitsettle', close);
+    el.classList.add('kit-sheet');
+    const n = div('pxs-name');
+    n.textContent = sh.title;
+    body.appendChild(div('hd', iconEl('moon'), n));
     const list = div('list');
+    const rows = sh.rows.map((r) => rowEl(r));
+    // 空的一天：讲清楚为什么是 0（准则 5：没人在岗、没客人就不动）
+    if (!rows.length) rows.push(rowEl({ icon: 'note', text: TXT.idle }));
     for (const r of rows) list.appendChild(r);
-    el.appendChild(list);
-    if (total) {
-      el.appendChild(div('kit-rule'));
-      el.appendChild(total);
+    body.appendChild(list);
+    if (sh.total != null) {
+      const total = sh.total;
+      body.appendChild(div('pxs-rule'));
+      const coinNum = px(costChip('coin', signed(animate ? 0 : total), total < 0 ? NEG : INK), 2);
+      const today = div('pxs-name');
+      today.textContent = TXT.today;
+      body.appendChild(div('kit-coins tot', today, div('sp'), coinNum));
+      if (animate && total)
+        countUp(
+          coinNum,
+          total,
+          180 + Math.min(14, rows.length) * 90,
+          600,
+          (v) => costChip('coin', signed(v), v < 0 ? NEG : INK),
+          2,
+        );
     }
-    // 关：右下一个按钮（拇指），或者点外面；卡里面能滚，不关
-    const foot = div('kit-foot', div('sp'), button({ icon: 'check', label: TXT.ok, primary: true }, close));
-    el.appendChild(foot);
-    el.addEventListener('pointerup', (e) => e.stopPropagation());
-    if (o2.stagger) {
-      const rs = rows.filter((r) => r.classList.contains('kit-row'));
-      rs.forEach((r, i) => {
+    if (animate)
+      rows.forEach((r, i) => {
         if (i >= 14) return;
         r.classList.add('wait');
         setTimeout(
@@ -1042,73 +1068,49 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
           180 + i * 90,
         );
       });
-    }
-    return el;
-  };
-  const sheetTotal = (total: number, animate: boolean) => {
-    const coinNum = digits(signed(animate ? 0 : total), total < 0 ? TONE.loss : TONE.coin, 2);
-    const row = div(
-      'kit-coins tot',
-      say(TXT.today, true),
-      div('sp'),
-      view(spriteCanvas(ICONS.coin, 'kit-coin', true), 2),
-      coinNum,
-    );
-    (row.children[1] as HTMLElement).style.flex = '1';
-    return { row, coinNum };
-  };
-  const buildSettle = (sh: { title: string; rows: KitRow[]; total?: number }, close: () => void, animate = true) => {
-    const rows = sh.rows.map((r) => rowEl(r));
-    // 空的一天：讲清楚为什么是 0（准则 5：没人在岗、没客人就不动）
-    if (!rows.length) rows.push(rowEl({ icon: 'note', text: TXT.idle }));
-    const tot = sh.total != null ? sheetTotal(sh.total, animate) : null;
-    const el = buildSheet([iconEl('moon'), say(sh.title, true)], rows, tot?.row ?? null, close, { stagger: animate });
-    if (animate && tot && sh.total)
-      countUp(
-        tot.coinNum,
-        sh.total,
-        180 + Math.min(14, rows.length) * 90,
-        600,
-        (v) => dotCanvas(signed(v), sh.total! < 0 ? TONE.loss : TONE.coin),
-        2,
-      );
     return el;
   };
   const hhmm = (m: number) =>
     `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
   const buildLog = (lines: KitLogLine[], close: () => void) => {
-    const rows: HTMLElement[] = [];
+    const { el, body } = paperEl('kitlog', close);
+    el.classList.add('kit-sheet');
+    const n = div('pxs-name');
+    n.textContent = TXT.log;
+    body.appendChild(div('hd', iconEl('log'), n));
+    const list = div('list');
     let day = -1;
     const pick = lines.slice(-40).reverse();
     for (const l of pick) {
       if (l.day !== day) {
         day = l.day;
-        const hd = div('dayhd', say(TXT.day(day), true), div('kit-rule'));
-        (hd.firstChild as HTMLElement).classList.add('sub');
-        rows.push(hd);
+        const dl = div('pxs-line sub');
+        dl.textContent = TXT.day(day);
+        list.appendChild(div('dayhd', dl, div('pxs-rule')));
       }
       const row = div(
         'kit-row lg',
-        div('tm', view(dotCanvas(hhmm(l.minute), ramp('signPaint', 2), false))),
+        div('tm', px(costChip(null, hhmm(l.minute), ramp('signPaint', 2)))),
         miniEl(F_ICON[l.f ?? 'core'] ?? 'note'),
       );
       const sp2 = splitStars(l.text);
-      const t = say(sp2.text, true);
-      t.classList.add('txt');
+      const t = div('pxs-line txt');
+      t.textContent = sp2.text;
       row.appendChild(t);
       if (sp2.stars != null) row.appendChild(starsEl(sp2.stars));
       const vals = div('vals');
-      if (l.cash) vals.appendChild(div('', miniEl('coin'), valueEl(l.cash)));
-      if (l.favor) vals.appendChild(div('', miniEl('heart'), valueEl(l.favor)));
+      if (l.cash) vals.appendChild(div('', miniEl('coin'), paperNum(l.cash)));
+      if (l.favor) vals.appendChild(div('', miniEl('heart'), paperNum(l.favor)));
       if (vals.childElementCount) row.appendChild(vals);
-      rows.push(row);
+      list.appendChild(row);
     }
     if (!pick.length) {
-      const e = say(TXT.logEmpty, true);
-      e.classList.add('sub');
-      rows.push(e);
+      const e = div('pxs-line sub');
+      e.textContent = TXT.logEmpty;
+      list.appendChild(e);
     }
-    return buildSheet([iconEl('log'), say(TXT.log, true)], rows, null, close);
+    body.appendChild(list);
+    return el;
   };
 
   /** 底部卡同一时间只有一张：新的来了，旧的先收（结算卡排在结果卡后面） */
@@ -1127,12 +1129,74 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     else go();
   };
 
-  /** 横屏时底部卡放哪边：总监在画面右半边就靠左（不盖住他） */
+  /**
+   * 把一张纸卡放上屏幕（同 sheet.ts 的 createSheet：全屏透明的一层接住卡外面的点按，不穿透到场景；往下滑收起）。
+   * dismiss = 点外面 / 往下滑能收（纯通知卡）；不能收的（要你选的）点外面抖一下。横屏贴右下角 360 宽，总监正好在那儿就贴左下。
+   */
+  const present = (el: HTMLElement, dismiss: boolean, onDismiss: () => void): { remove(): void } => {
+    const shade = div('pxs-shade kit-shade');
+    shade.style.setProperty('--s', String(S));
+    shade.appendChild(el);
+    document.body.appendChild(shade);
+    sideFor(el);
+    let offDoc: (() => void) | null = null;
+    if (dismiss) {
+      // 纯通知的卡（收盘、日志、只有一个按钮的）：不挡场景、不挡右下的按钮和动作键 —— 遮罩不接点按，卡落在右下按钮的上面
+      // （横屏放左下）；点卡外面任何地方（HUD 按钮、场景里走路）都照常起作用，同时把卡收起
+      shade.classList.add('thru');
+      el.classList.add('thru');
+      const dock = document.querySelector('.pxh-dock');
+      const landscape = window.innerWidth > window.innerHeight && window.innerHeight <= 520;
+      if (landscape) el.classList.add('side-l');
+      else if (dock) {
+        const top = dock.getBoundingClientRect().top;
+        if (top > 0) el.style.bottom = `${Math.round(window.innerHeight - top + 4 * S)}px`;
+      }
+      const onDoc = (e: PointerEvent) => {
+        if (el.contains(e.target as Node)) return;
+        lastOutside = { t: performance.now(), panel: el.dataset.panel ?? '' };
+        onDismiss();
+      };
+      document.addEventListener('pointerdown', onDoc, true);
+      offDoc = () => document.removeEventListener('pointerdown', onDoc, true);
+    } else
+      shade.addEventListener('pointerdown', (e) => {
+        if (e.target !== shade) return;
+        e.stopPropagation();
+        e.preventDefault();
+        el.classList.remove('shake');
+        void el.offsetWidth;
+        el.classList.add('shake');
+      });
+    // 往下滑收起（列表没滚到顶时，在列表里往下拖是滚动，不算）
+    let sy: { x: number; y: number; id: number } | null = null;
+    el.addEventListener('pointerdown', (e) => {
+      const list = el.querySelector('.list');
+      sy =
+        list?.contains(e.target as Node) && list.scrollTop > 0 ? null : { x: e.clientX, y: e.clientY, id: e.pointerId };
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (!sy || sy.id !== e.pointerId) return;
+      const dy = e.clientY - sy.y;
+      const dx = e.clientX - sy.x;
+      sy = null;
+      if (dismiss && dy > 70 && Math.abs(dx) < 50) onDismiss();
+    });
+    return {
+      remove() {
+        offDoc?.();
+        shade.remove();
+      },
+    };
+  };
+  /** 上一次"点卡外面收起"的时刻：点日志按钮收起日志时，这一下不要马上又把日志打开 */
+  let lastOutside = { t: 0, panel: '' };
+  /** 横屏：卡默认贴右下角；总监正好在卡要放的地方（画面右边 400 px 以内）就贴左下 */
   const sideFor = (el: HTMLElement) => {
     try {
       const st = play.state();
       const p = play.project(new Vector3(st.x, st.y + 1, st.z), canvas.clientWidth, canvas.clientHeight);
-      el.classList.toggle('side-l', p.x > canvas.clientWidth / 2);
+      el.classList.toggle('side-l', p.x > canvas.clientWidth - 400);
     } catch {}
   };
   /** 解锁盖章时右上的钱跳一下（分量） */
@@ -1220,28 +1284,24 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     card(c) {
       return new Promise((res) => {
         runModal((done) => {
-          const veil = div('kit-veil');
+          const choose = (c.buttons?.length ?? 0) >= 2;
           let fin = false;
+          let shade: { remove(): void } | null = null;
+          // 卡讲的是谁：那个人头顶一个草帽色箭头（hud.focus），关卡时收
+          const who = c.who && o.who ? o.who(c.who) : null;
+          if (who?.anchor) o.focus?.(who.anchor);
           const finish = (id: string | null) => {
             if (fin) return;
             fin = true;
-            veil.remove();
-            el.remove();
+            shade?.remove();
+            if (who?.anchor) o.focus?.(null);
             done();
             res(id);
           };
           const el = buildCard(c, finish);
-          el.classList.add('rise');
-          sideFor(el);
-          // 要你选的卡（≥ 2 个按钮）点外面不关，抖一下；纯通知卡点外面就关
-          const choose = (c.buttons?.length ?? 0) >= 2;
-          veil.addEventListener('pointerup', () => {
-            if (!choose) return finish(null);
-            el.classList.remove('rise', 'shake');
-            void el.offsetWidth;
-            el.classList.add('shake');
-          });
-          root.append(veil, el);
+          el.classList.add('kit-rise');
+          // 要你选的卡（≥ 2 个按钮）点外面不关，抖一下；纯通知卡点外面 / 往下滑就收
+          shade = present(el, !choose, () => finish(null));
           if (c.sec) setTimeout(() => finish(null), c.sec * 1000);
         });
       });
@@ -1275,34 +1335,34 @@ export function mountKit(o: { play: Play; canvas: HTMLCanvasElement; scale?: num
     sheet(sh) {
       return new Promise((res) => {
         runModal((done) => {
-          const veil = div('kit-veil dim');
+          let shade: { remove(): void } | null = null;
+          let fin = false;
           const close = () => {
-            veil.remove();
-            el.remove();
+            if (fin) return;
+            fin = true;
+            shade?.remove();
             done();
             res();
           };
           const el = buildSettle(sh, close);
-          el.classList.add('rise');
-          sideFor(el);
-          veil.addEventListener('pointerup', close);
-          root.append(veil, el);
+          shade = present(el, true, close);
         });
       });
     },
     log(lines) {
+      // 日志开着时点日志按钮：按下那一下已经把它收起了，抬手这一下不再打开
+      if (lastOutside.panel === 'kitlog' && performance.now() - lastOutside.t < 600 && !modalBusy) return;
       runModal((done) => {
-        const veil = div('kit-veil dim');
+        let shade: { remove(): void } | null = null;
+        let fin = false;
         const close = () => {
-          veil.remove();
-          el.remove();
+          if (fin) return;
+          fin = true;
+          shade?.remove();
           done();
         };
         const el = buildLog(lines, close);
-        el.classList.add('rise');
-        sideFor(el);
-        veil.addEventListener('pointerup', close);
-        root.append(veil, el);
+        shade = present(el, true, close);
       });
     },
     frame() {

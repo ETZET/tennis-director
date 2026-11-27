@@ -12,7 +12,7 @@
 import type { FeatureDef, Game } from './core';
 import { type Reward, TIERS } from './posts';
 import { POST_DEFS, POST_NAME, type S1State } from './s1-shift';
-import type { ChoreKind, PostId } from './types';
+import { CHORE_NAME, type ChoreKind, type PostId } from './types';
 
 export interface S2State {
   count: Partial<Record<ChoreKind, number>>;
@@ -57,7 +57,11 @@ export function addChore(g: Game, kind: ChoreKind, n = 1): void {
     for (let k = old + 1; k <= tier; k++) {
       const rw = rewardsOf(kind)?.[k - 1] ?? null;
       if (rw && !s.got.includes(rw.id)) s.got.push(rw.id);
-      g.log({ f: 's2', key: `tier.${kind}`, text: `${kind} 干熟了（第 ${k} 档）${rw ? `，换来「${rw.name}」` : ''}` });
+      g.log({
+        f: 's2',
+        key: `tier.${kind}`,
+        text: `${CHORE_NAME[kind] ?? kind}干熟了（第 ${k} 档）${rw ? `，换来「${rw.name}」` : ''}`,
+      });
       g.emit({ f: 's2', type: 'unlock', data: { chore: kind, tier: k, reward: rw } });
     }
   }
