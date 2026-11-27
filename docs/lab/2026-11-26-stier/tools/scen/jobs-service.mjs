@@ -39,11 +39,15 @@ export default async (api) => {
     game(() =>
       [...document.querySelectorAll('.pxs-shade:not([hidden]) .pxs-card, .cast-card')].some((e) => e.offsetParent !== null),
     );
-  const closeAll = () =>
-    game((G) => {
-      G.host.cast?.close();
-      for (const v of document.querySelectorAll('.kit-veil')) v.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-    });
+  /** 收起卡：人物卡用 cast.close；结果卡（没有按钮的纸卡）点一下卡外面就收 */
+  const closeAll = async () => {
+    await game((G) => G.host.cast?.close());
+    const open = await game(() => [...document.querySelectorAll('.kit-card')].some((e) => e.offsetParent !== null));
+    if (open) {
+      await page.touchscreen.tap(30, 300);
+      await step(0.5);
+    }
+  };
 
   // ── 手指（CDP Input.dispatchTouchEvent） ──
   const touch = (type, x, y) =>
@@ -401,7 +405,10 @@ function autoFood(G) {
   if (held.startsWith('food-cup')) {
     const name = s.held.spec.name;
     const kind = name === '热咖啡' ? 'hot' : 'cold';
-    const o = orders.find((q) => q.kind === kind);
+    // 端着的这样东西：送给要它的、离得最近的那位
+    const o = orders
+      .filter((q) => q.kind === kind)
+      .sort((a, b) => Math.hypot(a.obj.position.x - s.x, a.obj.position.z - s.z) - Math.hypot(b.obj.position.x - s.x, b.obj.position.z - s.z))[0];
     if (!o) {
       // 没人要了：放回窗口
       const w = G.host.scene.getObjectByName(kind === 'hot' ? 'slot:truck-coffee' : 'slot:agua');
@@ -422,7 +429,7 @@ function autoFood(G) {
     setTimeout(() => P.setUse(false), 80);
     return;
   }
-  const it = P.get(kind === 'hot' ? 'food-fetch-hot' : 'food-fetch-cold');
+  const it = P.get(kind === 'hot' ? 'clubfood:food-fetch-hot' : 'clubfood:food-fetch-cold');
   const st = it?.stand?.();
   if (st) P.walkTo(st[0], st[1]);
 }

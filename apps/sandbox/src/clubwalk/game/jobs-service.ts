@@ -3,7 +3,7 @@
 //
 // 演出只做这几件事（数都在 clubsite/game 里算）：
 //   - 高峰开始：叫场景来一波活（tune <post>.mess N）：前台 = N 个人从柜台一直排出大门，餐车 = 座位上 N 张饮料单（一次挂三张），
-//     匹克球 = 1 号场的网松了 + 一地球。等着的人头上一个沙漏（kit.mark）；等过 WAIT_OK 分钟跺脚（<post>.impatient）、沙漏变红。
+//     匹克球 = 1 号场的网松了 + 一地球。等着的人头上一个沙漏（host.attention.mark）；等过 WAIT_OK 分钟跺脚（<post>.impatient）、沙漏变红。
 //   - 总监在高峰里站上岗位（probe()._work：前台 = 柜台转角里，餐车 = 端起第一杯，匹克球 = 拿起摇把 / 捡球器）→ startShift。
 //     左上一条只有岗位图标 + 时间（不报星）。每 SAMPLE_MIN 游戏分钟按 probe() 采样；这一波清空（_left = 0）或者每项到线 →
 //     提前收班（剩下的时段按干完的样子补样）；到点 S1 先发 s1/shift-due，这时交最后一份。
@@ -210,10 +210,10 @@ export function presentJobsService(host: GameHost): void {
     mem[p][field] = v;
     tune(p, `${p}.${field}`, v);
   };
-  /** 头顶标记走注意力预算（INTEG 的 host.attention，出来以后自动用它）；现在先直接画 */
-  type Mark = (key: string, at: THREE.Object3D | THREE.Vector3 | null, icon?: string, tone?: 'loss' | 'plain') => void;
-  const attention = (host as unknown as { attention?: { mark: Mark } }).attention;
-  const mark: Mark = (key, at, icon, tone) => (attention?.mark ?? kit.mark)(key, at, icon, tone);
+  /** 头顶标记、左上的条都走注意力预算（host.attention）：等着的人 = 招揽（0），一班里的条 = 正在做的事（10） */
+  const mark = (key: string, at: THREE.Object3D | THREE.Vector3 | null, icon?: string, tone?: 'loss' | 'plain') =>
+    host.attention.mark(key, at, icon, { tone, priority: key.startsWith('js:order') ? 5 : 0 });
+  const bar = (spec: { icon: string; progress: number } | null) => host.attention.bar('js:shift', spec, 10);
   const waitVec = new Map<ServicePost, THREE.Vector3>();
 
   const tipped = new Set<string>();
@@ -354,7 +354,7 @@ export function presentJobsService(host: GameHost): void {
       };
       kit.float(host.director, takeOver ? TXT.takeOver : TXT.start, 'plain', VIEWS[p].icon);
       if (takeOver) setOnce(p, 'staff', 1);
-      kit.bar({ icon: VIEWS[p].icon, progress: 0 });
+      bar({ icon: VIEWS[p].icon, progress: 0 });
       return;
     }
   };
@@ -378,7 +378,7 @@ export function presentJobsService(host: GameHost): void {
   g.on('s1/shift-void', (ev) => {
     const p = ev.data?.post as PostId;
     if (!isServicePost(p)) return;
-    kit.bar(null);
+    bar(null);
     shift = null;
   });
 
@@ -397,7 +397,7 @@ export function presentJobsService(host: GameHost): void {
     const { dims, pr } = dimsNow(p);
     shift.dims = dims;
     // 条上只有岗位和时间：做得怎么样看队伍和人的脸色，不报分（review-2 第 0 条）
-    kit.bar({ icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) });
+    bar({ icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) });
     // 第一次吃亏（场景里的人当场有反应；日志记规律）
     if (p === 'desk') {
       if ((pr._quit ?? 0) > 0) tip('desk.quit');
@@ -453,7 +453,7 @@ export function presentJobsService(host: GameHost): void {
     const res = ev.data as unknown as ShiftResult;
     if (!isServicePost(res.post)) return;
     const p = res.post;
-    kit.bar(null);
+    bar(null);
     if (shift?.post === p) mem[p].done = shift.rush;
     shift = null;
     sync(p);
@@ -544,13 +544,15 @@ export function presentJobsService(host: GameHost): void {
     return kit
       .card({
         icon: 'jb-desk',
-        buttons: opts.map((o) => ({ id: o.id, label: o.p.nameZh || o.p.name, icon: `jb-face-${o.id}` })),
+        buttons: opts.map((o) => ({ id: o.id, label: cast.nameOf(o.id), icon: `jb-face-${o.id}` })),
       })
       .then((pick) => {
         const ok = pick === id;
         names.tries++;
         if (ok) names.right++;
         cast.nudge(id, ok ? 0.4 : -0.3, ok ? '总监叫出了我的名字' : '总监把我认成了别人');
+        // 学到的认识：这个人在乎你记不记得他（人物卡第二层攒下来）
+        if (!ok) cast.learn(id, 'heart', '记性：认错了他，他会不高兴');
         tip(ok ? 'desk.namesOk' : 'desk.names');
         return ok;
       });
@@ -578,6 +580,17 @@ export function presentJobsService(host: GameHost): void {
     mem[p].impatient = -1;
     sync(p);
   });
+
+  // 今天的传闻（一句人话，不带数字、不指路）：天亮时报一条，挂上时报一次
+  const RUMOR: string[] = [
+    '早上前台又要排到大门外了',
+    '中午餐车那边总有人喊着要冰水',
+    '匹克球那张网一打就松',
+    '听说有老会员嫌前台记不住人',
+  ];
+  const tellRumor = () => host.rumors.offer({ f: 's2', line: RUMOR[(g.s.clock.day - 1) % RUMOR.length] });
+  tellRumor();
+  g.on('core/dawn', tellRumor);
 
   let syncT = 0;
   host.onStep((dt) => {

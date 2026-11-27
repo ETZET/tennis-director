@@ -139,7 +139,8 @@ export function attachPickleJobs(play: Play, env: PickleJobsEnv, life: Life): Re
         face: hopper ? hopper.position.clone() : undefined,
         mid: (pp) => {
           const n = jobs.dumpPicker();
-          if (n) chore('pickle.balls');
+          // 每 4 个球算一件活（一波一地球 ≈ 3 件）
+          if (n) chore('pickle.balls', Math.max(1, Math.round(n / 4)));
           if (n && !game)
             pp.toast(`倒进捡球篮：${n} 个${jobs.ballsLeft() ? `（场上还有 ${jobs.ballsLeft()} 个）` : ''}`);
         },

@@ -1382,7 +1382,13 @@ export function createLife(env: LifeEnv): Life {
     }
   };
   // 熟练的奖励在场景里看得见（简单几何，美术代理以后统一重画；清单在 docs/lab/2026-11-26-stier/jobs-service.md）
-  const rewardMesh = (geo: THREE.BufferGeometry, key: Parameters<AssetCtx['mat']>[0], x: number, y: number, z: number) => {
+  const rewardMesh = (
+    geo: THREE.BufferGeometry,
+    key: Parameters<AssetCtx['mat']>[0],
+    x: number,
+    y: number,
+    z: number,
+  ) => {
     const m = new THREE.Mesh(geo, ctx.mat(key));
     m.position.set(x, y, z);
     m.castShadow = true;
@@ -1393,7 +1399,8 @@ export function createLife(env: LifeEnv): Life {
   numBoard.name = 'pickle:rackBoard';
   numBoard.add(rewardMesh(new THREE.BoxGeometry(0.08, 1.3, 0.08), 'timber', 0, 0.65, 0));
   numBoard.add(rewardMesh(new THREE.BoxGeometry(0.7, 0.5, 0.05), 'clothWhite', 0, 1.25, 0));
-  for (let i = 0; i < 3; i++) numBoard.add(rewardMesh(new THREE.BoxGeometry(0.14, 0.18, 0.02), 'signBoard', -0.2 + i * 0.2, 1.22, 0.04));
+  for (let i = 0; i < 3; i++)
+    numBoard.add(rewardMesh(new THREE.BoxGeometry(0.14, 0.18, 0.02), 'signBoard', -0.2 + i * 0.2, 1.22, 0.04));
   numBoard.position.set(37.0, ground(37.0, 3.9), 3.9);
   numBoard.visible = false;
   // 挡球网：1 号场西端后面一道低网
@@ -1401,7 +1408,8 @@ export function createLife(env: LifeEnv): Life {
   sideNet.name = 'pickle:sideNet';
   const NW = PK.W + 1.0;
   sideNet.add(rewardMesh(new THREE.BoxGeometry(0.04, 1.1, NW), 'clothWhite', 0, 0.75, 0));
-  for (const dz of [-NW / 2, 0, NW / 2]) sideNet.add(rewardMesh(new THREE.BoxGeometry(0.07, 1.3, 0.07), 'ironwork', 0, 0.65, dz));
+  for (const dz of [-NW / 2, 0, NW / 2])
+    sideNet.add(rewardMesh(new THREE.BoxGeometry(0.07, 1.3, 0.07), 'ironwork', 0, 0.65, dz));
   sideNet.position.set(COURT1.x - PK.L / 2 - 0.9, ground(COURT1.x - PK.L / 2 - 0.9, COURT1.z), COURT1.z);
   sideNet.visible = false;
   for (const o of [numBoard, sideNet]) {
@@ -1414,7 +1422,11 @@ export function createLife(env: LifeEnv): Life {
     if (on && !ballKid) {
       ballKid = kid(ctx as never);
       ballKid.name = 'pickle:ballKid';
-      ballKid.position.set(COURT1.x + 1.5, ground(COURT1.x + 1.5, COURT1.z - PK.W / 2 - 0.5), COURT1.z - PK.W / 2 - 0.5);
+      ballKid.position.set(
+        COURT1.x + 1.5,
+        ground(COURT1.x + 1.5, COURT1.z - PK.W / 2 - 0.5),
+        COURT1.z - PK.W / 2 - 0.5,
+      );
       ballKid.userData.pose?.('bkCrouch');
       scene.add(ballKid);
     } else if (!on && ballKid) {
@@ -1490,8 +1502,7 @@ export function createLife(env: LifeEnv): Life {
       } else if (key === 'pickle.sideNet') {
         ctl.sideNet = !!v;
         sideNet.visible = !!v;
-      }
-      else if (key === 'pickle.staff') {
+      } else if (key === 'pickle.staff') {
         ctl.staffWork = v === 2;
         if (v && !ctl.staff) {
           const o = coach(ctx as never);
