@@ -268,24 +268,22 @@ export function faceIcon(p: CastPerson): string {
   return id;
 }
 
-// ── 平板上每个人那一行的图：小人头 + 一排格子（手环 / 鞋底 / 狗：灰 = 没看，绿 = 没问题，红 = 有问题）+ 风险小图标 ──
-const GLYPH: Record<'band' | 'shoes' | 'dog', string[]> = {
+// ── 平板上每个人那一行的图：小人头 + 一排格子（手环 / 鞋底 / 会籍 / 狗）。底色只说"看到了什么"：
+//    灰 = 还没走近看，绿 = 看到了（戴着手环、白底鞋、没带狗），红 = 看到了相反的（光手腕、黑底鞋、狗是他的）；会籍格永远是奶油底（到期日写在旁边，自己和今天比）。
+const GLYPH: Record<CellKind, string[]> = {
   band: ['..KKK..', '.K...K.', 'K.WWW.K', 'K.WWW.K', 'K.WWW.K', '.K...K.', '..KKK..'],
   shoes: ['.......', '...WW..', '..WWWW.', 'WWWWWWW', 'WWWWWWW', 'KKKKKKK', '.......'],
+  card: ['.......', 'KKKKKKK', 'KWWWWWK', 'KKKKKKK', 'KWWWWWK', 'KKKKKKK', '.......'],
   dog: ['K.....K', 'KWWWWWK', '.WKWKW.', '.WWWWW.', '.WWKWW.', '..WWW..', '.......'],
 };
-/** 风险：假如开单他明天会退场（红日历）/ 假如放过他明天带生意来（金币） */
-const RISK: Record<'cancel' | 'bring', string[]> = {
-  cancel: ['.S...S.', 'rrrrrrr', 'WRWWWRw', 'WWRWRWw', 'WWWRWWw', 'WWRWRWw', 'wwwwwww'],
-  bring: ['..YYY..', '.YyyyY.', 'YyYYYyY', 'YyYyYyY', 'YyYYYyY', '.YyyyY.', '..YYY..'],
-};
-export type Cell = { kind: 'band' | 'shoes' | 'dog'; state: 'unknown' | 'ok' | 'bad' };
-const CELL_BG = { unknown: 's', ok: 'P', bad: 'R' } as const;
+export type CellKind = 'band' | 'shoes' | 'card' | 'dog';
+export type Cell = { kind: CellKind; state: 'unknown' | 'ok' | 'bad' | 'plain' };
+const CELL_BG = { unknown: 's', ok: 'P', bad: 'R', plain: 'W' } as const;
 const rowIcons = new Set<string>();
 /** 一个人那一行的图（按内容登记一次，id 里带着状态） */
-export function rowIcon(p: CastPerson, cells: Cell[], risk: ('cancel' | 'bring')[]): string {
+export function rowIcon(p: CastPerson, cells: Cell[]): string {
   const face = faceIcon(p);
-  const key = `${cells.map((c) => `${c.kind[0]}${c.state[0]}`).join('')}|${risk.join(',')}`;
+  const key = cells.map((c) => `${c.kind[0]}${c.state[0]}`).join('');
   const id = `s5-row:${p.id}:${key}`;
   if (rowIcons.has(id)) return id;
   rowIcons.add(id);
@@ -299,12 +297,12 @@ export function rowIcon(p: CastPerson, cells: Cell[], risk: ('cancel' | 'bring')
       const g = GLYPH[c.kind];
       let cell = '';
       for (let x = 0; x < 9; x++) {
-        const ch = y >= 1 && y <= 7 && x >= 1 && x <= 7 ? g[y - 1][x - 1] : '.';
-        cell += ch === '.' ? bg : ch;
+        const edge = y === 0 || y === 8 || x === 0 || x === 8;
+        const ch = edge ? 'K' : g[y - 1][x - 1];
+        cell += ch === '.' ? bg : c.state === 'plain' && ch === 'W' ? 's' : ch;
       }
       r += `.${cell}`;
     }
-    for (const k of risk) r += `..${y >= 1 && y <= 7 ? RISK[k][y - 1] : '.......'}`;
     rows.push(r);
   }
   const sp = { rows, keys: { ...(fs.keys ?? {}) } };

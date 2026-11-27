@@ -1,12 +1,13 @@
 // S5 场地巡查（交警开罚单的翻版）的演出。子代理 PATROL 负责；数都在 clubsite/game/s5-patrol.ts 里算，这里只演、只调命令。
 // 说明：docs/lab/2026-11-26-stier/patrol.md。
 //
-// 玩家视角（第 2 版）：
+// 玩家视角（最终版）：
 //   右下角"平板"键 → 总监掏出巡查平板（再点收起）。三片场上那组人头顶一个小圆牌（平板 = 今天还没查，沙漏 = 正在打一分，
 //   单子 / 手 / 叉 = 查过了）；那组在画面外时，画面边上一个带场地颜色和箭头的指针，点它就往那儿走。
-//   点一个人：离得远 = 走到他跟前看一眼（手环、鞋底、狗；正在打一分就先在场边等）；就在他旁边 = 看平板。
-//   平板只有原始事实：谁订的、登记几个人、几点到几点、现在几点、每个人的好感和看过的东西。开单 = 给这个人开（转盘勾违规），放过 = 放过这组。
-//   两个键上画着各自的代价（好感、明天退场、排队的人、声望、明天带朋友来）。
+//   点一个人：离得远 = 走到他跟前看一眼（手环、鞋底、狗），看完平板自己翻开；就在他旁边 = 翻开平板。正在打一分就先在场边等；
+//   等的时候再点他 = 他回头看你一眼，贴着他冒两个图标（平板 = 现在就查，沙漏 = 再等等）。
+//   平板只有原始事实，每个人一排图标格子（手环 / 鞋底 / 会籍 / 狗：灰 = 没看，绿 / 红 = 看到的样子），会籍写"到 D21"，标题上是今天 D2。
+//   点哪一排就是给谁开单（标题跟着换名字）。按钮上只写罚款；别人会怎样不写（第 0 条）——看他的脸色、听他说的话、第二天他来找你。
 import * as THREE from 'three';
 import {
   afterShown,
@@ -32,6 +33,8 @@ import {
   seen,
   stageName,
   type TabletView,
+  TRAIT_LEARN,
+  type Trait,
   ticket,
   truth,
   truthOf,
@@ -41,12 +44,12 @@ import {
   view,
 } from '../../clubsite/game/s5-patrol';
 import { CLOSE_MIN } from '../../clubsite/game/types';
-import type { KitButton, KitRow } from '../../clubsite/hud';
+import type { KitCard, KitRow } from '../../clubsite/hud';
 import type { PeopleCtx } from '../../clubsite/people/props';
 import type { Item } from '../../clubsite/play';
 import type { GameHost } from './host';
 import { courtCenter, edgeAt, GROUP_SPECS, type GroupNow, groupsNow } from './patrol-groups';
-import { faceIcon, V_ICON } from './patrol-icons';
+import { type Cell, faceIcon, rowIcon, V_ICON } from './patrol-icons';
 import { createPointers } from './patrol-marks';
 import { buildDog, buildTablet, type Dog } from './patrol-props';
 
@@ -68,9 +71,10 @@ const TXT = {
   pass: '放过',
   later: '等等',
   wheelTitle: (n: string) => `给 ${n} 开单`,
-  bookedBy: (n: string, k: number) => `${n}订 · 登记${k}人`,
-  noBook: '这片场今天没人订',
-  dayNow: (d: number) => `今天 第${d}天`,
+  booked: (k: number) => `订·${k}人`,
+  noBook: '没人订',
+  today: (d: number, m: number) => `D${d} ${hm(m)}`,
+  until: (d: number) => `到D${d}`,
   ticketTitle: '提醒单',
   fakeTitle: '开错了',
   fakeRow: (n: string, v: Violation) => `${n}其实${CLEAN[v]}`,
@@ -80,28 +84,35 @@ const TXT = {
   boardRow: `${FAKES_CALL} 张错单`,
   ok: '知道了',
   clear: '没毛病',
-  cancelRow: '明天他退场',
-  bringRow: '明天带朋友来入会',
-  lessonRow: '明天来买一节课',
-  queueRow: (n: number) => `排队的 ${n} 人`,
-  repRow: '声望',
-  again: '明天多半再犯',
   passTitle: '放过',
   dayDone: '今天三片场都查完了',
-  waitHint: '等这一分打完 · 再点他 = 打断',
-  lookHint: '再点他 = 看平板',
   blocked: '过不去',
-  guestTag: '客人',
-  family: (n: string) => `${n}家人`,
+  goNow: '现在查',
+  keepWait: '再等等',
   saysFair: ['好吧，我认', '下次注意', '唉……行吧'],
   saysFake: ['凭什么！', '我没有！', '看清楚再开！'],
   saysSpared: '谢了，总监',
   saysWitness: ['凭什么他们可以？', '我们排了半天！', '不公平'],
+  saysQueueGlad: '总算有人管了',
   saysDisturb: '打着球呢！',
+  saysWait: '……这就停',
   saysGrudge: '哼',
   saysThanks: '昨天谢了',
   saysWronged: '还冤枉我呢',
   saysProxy: (n: string) => `你罚了我家${n}？`,
+  /** 被罚的人当场的狠话（他打算明天不来了） */
+  saysThreat: '明天我不来了',
+  /** 第二天来找总监时说的一句（按原因） */
+  visit: {
+    proud: '当着那么多人罚我？今天的场我退了',
+    grudge: '昨天那张单我记着呢，今天不打了',
+    sore: '算了，今天的场我退了',
+    fair: '排了半天，你放他们过去？我不订了',
+    social: '昨天谢了！我带朋友来入会',
+    spender: '昨天谢了，我订了一节课',
+    focused: '',
+  } as Record<Trait, string>,
+  visitRow: { cancel: '退订', bring: '朋友入会', lesson: '买课' },
   saysBring: '我带朋友来入会了',
   saysLesson: '我订了一节课',
   saysCancel: '今天不打了',
@@ -111,25 +122,39 @@ const TXT = {
 const NEAR = 3.2;
 const LOOK_R = 2.4;
 const LOOK_SEC = 0.6;
+/** 在场边等了这么久，这组人看见你在等，停下来让你查（三片场一样） */
+const MAX_WAIT = 10;
+const PAUSE_SEC = 8;
 /** 挥拍的姿势（打一分的时候才有） */
-const SWING = new Set(['forehand', 'backhand', 'serve', 'dink', 'dinkB']);
+const SWING = new Set(['forehand', 'backhand', 'serve', 'dink', 'dinkB', 'volley', 'smash', 'lob']);
 
 const hm = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
-const fmt = (d: number) => (d > 0 ? `+${d.toFixed(1)}` : d.toFixed(1));
 
-type Job = { kind: 'walk' | 'wait'; gid: string; who: string; next: 'look' | 'card'; t: number; tries: number };
+type Job = {
+  kind: 'walk' | 'wait' | 'look';
+  gid: string;
+  who: string;
+  next: 'look' | 'card';
+  t: number;
+  tries: number;
+  /** 连着多久没路可走还在动（玩家自己拿手指走了） */
+  free: number;
+};
 
 export function presentPatrol(host: GameHost): void {
   const { cast, play, kit, hud, game } = host;
   if (!cast) return;
+  // INTEG 在做的公共设施（还没有时退回老做法）：来访队列、人物卡上学到的认识
+  const visits = (host as unknown as { visits?: { push(v: { who: string; f: string; card: KitCard }): void } }).visits;
+  const learnOn = (cast as unknown as { learn?: (id: string, icon: string, line: string) => void }).learn?.bind(cast);
   const ptrs = createPointers(play);
   const ctx = host.director.userData.peopleCtx as PeopleCtx | undefined;
   const dogs = new Map<string, { dog: Dog; spot: THREE.Vector3 }>();
   const lookT = new Map<string, number>();
   const temp = new Map<string, number>();
   const away = new Map<THREE.Object3D, number>();
-  const hinted = new Set<string>();
+  const facing = new Map<THREE.Object3D, number>();
   const proxied = new Set<string>();
   let groups: GroupNow[] = [];
   let scanT = 0;
@@ -152,20 +177,38 @@ export function presentPatrol(host: GameHost): void {
     o.getWorldPosition(tv);
     return Math.hypot(tv.x - dpos().x, tv.z - dpos().z);
   };
-  /** 正在打一分：这组人最近 2.5 秒里有人挥过拍（站着 ready 等发球不算） */
-  const lastSwing = new Map<string, number>();
-  const playing = (g: GroupNow) => simT - (lastSwing.get(g.spec.id) ?? -99) < 2.5;
+
+  // ── 正在打一分：三片场一个判断 ──
+  // 每组记"有人开始挥拍"的时刻和两拍之间的平均间隔（红土、硬地、匹克球的节奏不一样，各自量）；
+  // 最近一拍离现在不到 1.6 个间隔（夹在 1.2–2.5 秒）= 这一分还在打。在场边等满 MAX_WAIT 秒，这组人停下来让你查 PAUSE_SEC 秒。
+  const swings = new Map<string, { last: number; gap: number; on: Set<string> }>();
+  const paused = new Map<string, number>();
+  const playing = (g: GroupNow) => {
+    if (simT < (paused.get(g.spec.id) ?? -1)) return false;
+    const t = swings.get(g.spec.id);
+    if (!t) return false;
+    return simT - t.last < Math.max(1.2, Math.min(2.5, t.gap * 1.6));
+  };
   function trackSwings() {
-    for (const g of groups)
-      if (g.members.some((m) => SWING.has(m.obj.userData.poseName?.() as string))) lastSwing.set(g.spec.id, simT);
+    for (const g of groups) {
+      let t = swings.get(g.spec.id);
+      if (!t) {
+        t = { last: -99, gap: 1.4, on: new Set() };
+        swings.set(g.spec.id, t);
+      }
+      for (const m of g.members) {
+        const sw = SWING.has(m.obj.userData.poseName?.() as string);
+        if (sw && !t.on.has(m.id)) {
+          const dt = simT - t.last;
+          if (dt > 0.25 && dt < 4) t.gap = t.gap * 0.8 + dt * 0.2;
+          t.last = simT;
+          t.on.add(m.id);
+        } else if (!sw) t.on.delete(m.id);
+      }
+    }
   }
   const groupOf = (gid: string) => groups.find((g) => g.spec.id === gid) ?? null;
   const pctx = (g: GroupNow): PatrolCtx => ({ witnesses: g.queue.map((q) => q.id), favor: (id) => cast.favor(id) });
-  const hint = (key: string, text: string) => {
-    if (hinted.has(key)) return;
-    hinted.add(key);
-    hud.pop(text, null, 2.6);
-  };
   /** 一个人头上的临时小圆牌（几秒） */
   const tempMark = (
     key: string,
@@ -176,6 +219,11 @@ export function presentPatrol(host: GameHost): void {
   ) => {
     kit.mark(key, obj, icon, tone);
     temp.set(key, simT + sec);
+  };
+  /** 他转过头来看总监几秒 */
+  const faceMe = (obj: THREE.Object3D, sec: number) => {
+    away.delete(obj);
+    facing.set(obj, simT + sec);
   };
 
   // ── 平板：右下角一个键，掏出来 / 收起来 ──
@@ -205,7 +253,7 @@ export function presentPatrol(host: GameHost): void {
   // 拿着平板时：场景里的人不抢动作键、点屏幕不选人（点人 = 巡查）
   cast.mute(() => out());
 
-  /** 每天第一次掏平板（或者刚升了阶段）：这个阶段盯哪两种、罚多少、错单 */
+  /** 每天第一次掏平板（或者刚升了阶段）：这个阶段盯哪两种、各罚多少、错单几张（规矩本身，不是答案） */
   function intro() {
     const s = st();
     if (introDay === game.s.clock.day && introStage === s.stage) return;
@@ -275,25 +323,43 @@ export function presentPatrol(host: GameHost): void {
       if (!play.walkTo(ex, ez)) hud.pop(TXT.blocked, null, 1.6);
       return;
     }
+    if (job?.kind === 'wait' && job.gid === gid) {
+      // 等着的时候再点他：他回头看你一眼，贴着他冒两个图标（现在查 / 再等等），不直接扣分
+      void askInterrupt(g, m);
+      return;
+    }
     if (flat(m.obj) <= NEAR) {
-      if (job?.kind === 'wait' && job.who === m.id) {
-        // 等着的时候再点他 = 打断
-        job = null;
-        kit.ring('s5:wait', null);
-        void runTablet(gid, m.id, true);
-        return;
-      }
       if (playing(g)) {
-        job = { kind: 'wait', gid, who: m.id, next: 'card', t: 0, tries: 0 };
-        hint('wait', TXT.waitHint);
+        job = { kind: 'wait', gid, who: m.id, next: 'card', t: 0, tries: 0, free: 0 };
         return;
       }
       void runTablet(gid, m.id, false);
       return;
     }
-    // 远：走到他跟前（没看过 = 看一眼；看过了 = 到了就看平板）
-    job = { kind: 'walk', gid, who: m.id, next: gd?.looked.includes(m.id) ? 'card' : 'look', t: 0, tries: 0 };
+    // 远：走到他跟前看一眼，看完平板自己翻开
+    job = { kind: 'walk', gid, who: m.id, next: gd?.looked.includes(m.id) ? 'card' : 'look', t: 0, tries: 0, free: 0 };
     startWalk(job);
+  }
+
+  /** 等着的时候再点他：他回头看你，贴着他两个图标的小转盘（平板 = 现在就查，会打断这一分；沙漏 = 接着等） */
+  async function askInterrupt(g: GroupNow, m: { id: string; obj: THREE.Object3D }) {
+    const j = job;
+    modal = true;
+    faceMe(m.obj, 2.5);
+    let go = false;
+    try {
+      const pick = await kit.wheel(m.obj, [
+        { id: 'go', icon: 's5-tablet', label: TXT.goNow },
+        { id: 'wait', icon: 'clock', label: TXT.keepWait },
+      ]);
+      go = pick?.[0] === 'go' && job === j;
+    } finally {
+      modal = false;
+    }
+    if (!go) return;
+    job = null;
+    kit.ring('s5:wait', null);
+    void runTablet(g.spec.id, m.id, playing(g));
   }
 
   /** 走到他跟前；正在打一分就先走到场边（不进场） */
@@ -338,18 +404,40 @@ export function presentPatrol(host: GameHost): void {
       return;
     }
     // 玩家自己拿手指走了：不跟他抢
-    if (!play.pathLeft() && play.state().speed > 0.1 && j.t > 0.4) {
+    // （路走完了还在滑的那一下不算：要连着 0.6 秒没路可走还在动）
+    if (!play.pathLeft() && play.state().speed > 0.1) j.free += dt;
+    else j.free = 0;
+    if (j.free > 0.6 && j.t > 0.4) {
       job = null;
       kit.ring('s5:wait', null);
       return;
     }
+    if (j.kind === 'look') {
+      // 站在他旁边看一眼（stepLook 在转圈）；看完了平板自己翻开
+      if (groupDay(game, j.gid)?.looked.includes(m.id)) {
+        j.kind = 'wait';
+        j.next = 'card';
+        j.t = 0;
+      } else if (j.t > 3 || flat(m.obj) > LOOK_R + 0.6) {
+        j.kind = 'walk';
+        j.t = 0;
+        startWalk(j);
+      }
+      return;
+    }
     if (j.kind === 'wait') {
-      kit.ring('s5:wait', host.director, Math.min(1, j.t / 12), 'clock');
-      if (playing(g)) return;
+      if (playing(g)) {
+        kit.ring('s5:wait', host.director, Math.min(1, j.t / MAX_WAIT), 'clock');
+        if (j.t < MAX_WAIT) return;
+        // 等够了：他们看见你在等，停下来
+        paused.set(g.spec.id, simT + PAUSE_SEC);
+        play.say(m.obj, TXT.saysWait, 1.8);
+        faceMe(m.obj, 1.8);
+      }
       kit.ring('s5:wait', null);
-      if (j.next === 'card') {
+      if (j.next === 'card' && flat(m.obj) <= NEAR + 1) {
         job = null;
-        if (flat(m.obj) <= NEAR + 1) void runTablet(j.gid, m.id, false);
+        void runTablet(j.gid, m.id, false);
         return;
       }
       j.kind = 'walk';
@@ -361,11 +449,18 @@ export function presentPatrol(host: GameHost): void {
     const d = flat(m.obj);
     if (d <= LOOK_R - 0.2) {
       if (play.pathLeft()) play.walkTo(dpos().x, dpos().z);
-      job = null;
-      if (j.next === 'card') {
-        if (playing(g)) job = { ...j, kind: 'wait', t: 0 };
-        else void runTablet(j.gid, m.id, false);
+      if (playing(g)) {
+        j.kind = 'wait';
+        j.t = 0;
+        return;
       }
+      if (j.next === 'look' && !groupDay(game, j.gid)?.looked.includes(m.id)) {
+        j.kind = 'look';
+        j.t = 0;
+        return;
+      }
+      job = null;
+      void runTablet(j.gid, m.id, false);
       return;
     }
     if (!play.pathLeft() && j.t > 0.3) {
@@ -394,6 +489,8 @@ export function presentPatrol(host: GameHost): void {
     const me = g?.members.find((x) => x.id === who);
     if (!g || !me) return;
     modal = true;
+    let focus = who;
+    const focusObj = () => g.members.find((x) => x.id === focus)?.obj ?? me.obj;
     hud.focus(me.obj);
     try {
       me.obj.getWorldPosition(tv);
@@ -406,16 +503,23 @@ export function presentPatrol(host: GameHost): void {
       for (;;) {
         const v = view(game, gid);
         if (!v || v.verdict) break;
-        const choice = await kit.card(tabletCard(v, who, g));
+        const card = tabletCard(v, focus);
+        const done = pickRows(card.rowWho, focus, (id) => {
+          focus = id;
+          hud.focus(focusObj());
+          return cardTitle(v, id);
+        });
+        const choice = await kit.card(card.card);
+        done();
         if (choice === 'ticket') {
           const opts = unlocked(st().stage).map((x) => ({ id: x, icon: V_ICON[x], label: V_NAME[x] }));
-          const items = await kit.wheel(thumbAnchor, opts, { multi: true, title: TXT.wheelTitle(nameOf(who)) });
+          const items = await kit.wheel(thumbAnchor, opts, { multi: true, title: TXT.wheelTitle(nameOf(focus)) });
           if (!items?.length) continue;
-          await doTicket(g, who, items as Violation[]);
+          await doTicket(g, focus, items as Violation[]);
           break;
         }
         if (choice === 'pass') {
-          await doPass(g, who);
+          await doPass(g, focus);
           break;
         }
         break;
@@ -429,31 +533,69 @@ export function presentPatrol(host: GameHost): void {
   const thumbV = new THREE.Vector3();
   const thumbAnchor = () => thumbV.set(dpos().x, dpos().y, dpos().z + 4.5);
 
-  /** 他是谁（和员工的家人关系优先，不然身份） */
-  function tagOf(id: string): string {
-    const p = cast?.person(id);
-    if (!p) return '';
-    for (const t of p.ties) {
-      if (t.kind !== 'family') continue;
-      const o = cast?.person(t.with);
-      if (o && (o.role === 'staff' || o.role === 'coach' || o.role === 'vendor'))
-        return TXT.family(o.name.split(' ')[0]);
-    }
-    if (p.member.kind === 'day' || p.member.kind === 'none') return TXT.guestTag;
-    return p.title.length <= 5 ? p.title : p.title.slice(0, 5);
+  /**
+   * 卡上点哪一排就选谁（kit 的卡没有"点一行"，这里在卡出来以后给那几排接上手指）：选中的那一排垫一层草帽色、
+   * 至少 44 px 高；标题换成他的名字。返回"卡关了"时调的收尾。
+   */
+  function pickRows(rowWho: (string | null)[], first: string, onPick: (id: string) => string): () => void {
+    let el: HTMLElement | null = null;
+    let raf = 0;
+    let tries = 0;
+    const paint = (rows: HTMLElement[], id: string) =>
+      rows.forEach((r, i) => {
+        r.style.background = rowWho[i] === id ? 'rgba(232, 184, 96, 0.38)' : '';
+        r.style.borderRadius = '3px';
+      });
+    const hook = () => {
+      const cards = [...document.querySelectorAll<HTMLElement>('.kit-card')].filter((c) => !c.dataset.s5);
+      el = cards[cards.length - 1] ?? null;
+      if (!el) {
+        if (++tries < 120) raf = requestAnimationFrame(hook);
+        return;
+      }
+      el.dataset.s5 = '1';
+      const rows = [...el.querySelectorAll<HTMLElement>('.kit-rows .kit-row')];
+      const name = el.querySelector<HTMLElement>('.pxs-name');
+      paint(rows, first);
+      rows.forEach((r, i) => {
+        const id = rowWho[i];
+        if (!id) return;
+        r.style.minHeight = '44px';
+        r.style.cursor = 'pointer';
+        r.style.touchAction = 'none';
+        r.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        });
+        r.addEventListener('pointerup', (e) => {
+          e.stopPropagation();
+          paint(rows, id);
+          const t = onPick(id);
+          if (name) name.textContent = t;
+        });
+      });
+    };
+    raf = requestAnimationFrame(hook);
+    return () => cancelAnimationFrame(raf);
   }
 
-  function tabletCard(v: TabletView, focus: string, g: GroupNow) {
+  function cardTitle(v: TabletView, focus: string): string {
+    return v.stage >= 1 ? `${nameOf(focus)} · ${TXT.today(v.day, v.now)}` : nameOf(focus);
+  }
+
+  /** 平板：订场一排（谁订的、几个人、几点到几点）+ 每个人一排图标格子。只有原始事实，结论不替玩家写 */
+  function tabletCard(v: TabletView, focus: string): { card: KitCard; rowWho: (string | null)[] } {
     const rows: KitRow[] = [];
+    const rowWho: (string | null)[] = [];
     const by = v.bookedBy ? cast?.person(v.bookedBy) : undefined;
     if (by) {
       const slot = v.booked
         ? `${hm(v.from)}–${v.to >= CLOSE_MIN ? '22:00' : hm(v.to)}`
         : // 别人的订场：另一个时段
           `${hm(16 * 60)}–${hm(18 * 60)}`;
-      rows.push({ icon: faceIcon(by), text: TXT.bookedBy(by.name.split(' ')[0], v.registered), value: slot });
+      rows.push({ icon: faceIcon(by), text: TXT.booked(v.registered), value: slot });
     } else rows.push({ icon: 's5-booked', text: TXT.noBook });
-    if (v.stage >= 1) rows.push({ icon: 's5-overtime', text: TXT.dayNow(v.day), value: hm(v.now) });
+    rowWho.push(null);
     for (const p of v.people) {
       const cp = cast?.person(p.id);
       if (!cp) continue;
@@ -465,56 +607,51 @@ export function presentPatrol(host: GameHost): void {
           : rec.spared
             ? ` 放${rec.spared}`
             : '';
-      const facts: string[] = [`♥${Math.round(cast?.favor(p.id) ?? 5)}`];
-      if (!p.looked) facts.push('?');
-      else {
-        facts.push(p.band ? '环' : '无环');
-        if (p.shoes !== undefined) facts.push(p.shoes ? '黑底' : '白底');
-        if (p.dog) facts.push('狗');
-      }
-      if (p.expiry !== undefined) facts.push(p.expiry === null ? '无卡' : `卡到${p.expiry}`);
+      const seen = (x: boolean | null | undefined, good: boolean): Cell['state'] =>
+        x === null || x === undefined ? 'unknown' : x === good ? 'ok' : 'bad';
+      const cells: Cell[] = [{ kind: 'band', state: seen(p.band, true) }];
+      if (p.shoes !== undefined) cells.push({ kind: 'shoes', state: seen(p.shoes, false) });
+      if (p.expiry !== undefined) cells.push({ kind: 'card', state: 'plain' });
+      if (p.dog !== undefined) cells.push({ kind: 'dog', state: seen(p.dog, false) });
       rows.push({
-        icon: faceIcon(cp),
-        text: `${p.id === focus ? '▸' : ''}${cp.name.split(' ')[0]}·${tagOf(p.id)}${recTxt}`,
-        value: facts.join(' '),
+        icon: rowIcon(cp, cells),
+        text: `${cp.name.split(' ')[0]}${recTxt}`,
+        value: p.expiry === undefined ? undefined : p.expiry === null ? '—' : TXT.until(p.expiry),
       });
+      rowWho.push(p.id);
     }
-    const pv = preview(game, v.gid, focus, pctx(g));
-    const tg: KitButton['gives'] = [{ icon: 'heart', value: pv.ticket.favor }];
-    if (pv.ticket.cancel) tg.push({ icon: 's5-cancel', value: -pv.ticket.cancel });
-    const pg: KitButton['gives'] = [];
-    if (pv.pass.favor) pg.push({ icon: 'heart', value: `+${pv.pass.favor}` });
-    if (pv.pass.queue) pg.push({ icon: 'grr', value: `-0.4×${pv.pass.queue}` });
-    if (pv.pass.rep) pg.push({ icon: 's5-rep', value: pv.pass.rep });
-    if (pv.pass.bring) pg.push({ icon: 'coin', value: pv.pass.bring });
+    const pv = preview(game);
+    const fee =
+      pv.ticket.feeMin === pv.ticket.feeMax ? `+${pv.ticket.feeMin}` : `${pv.ticket.feeMin}–${pv.ticket.feeMax}`;
     return {
-      icon: 's5-tablet',
-      title: `${v.name} · ${nameOf(focus)}`,
-      rows,
-      buttons: [
-        { id: 'later', label: TXT.later },
-        { id: 'pass', label: TXT.pass, icon: 's5-pass', gives: pg },
-        { id: 'ticket', label: TXT.ticket, icon: 's5-ticket', primary: true, gives: tg },
-      ],
+      rowWho,
+      card: {
+        icon: 's5-tablet',
+        title: cardTitle(v, focus),
+        rows,
+        buttons: [
+          { id: 'later', label: TXT.later },
+          { id: 'pass', label: TXT.pass, icon: 's5-pass' },
+          { id: 'ticket', label: TXT.ticket, icon: 's5-ticket', primary: true, gives: [{ icon: 'coin', value: fee }] },
+        ],
+      },
     };
   }
 
-  /** 好感变化：演员表里改（留一行记忆），人头上冒心和数；排队的人只冒小圆牌 */
+  /** 好感变化：演员表里改（人物卡"最近"留一行），人头上只冒心 / 皱眉脸，不飘数（第 0 条） */
   function applyEffects(list: readonly Effect[]) {
-    const n = new Map<string, number>();
+    let k = 0;
+    const shown = new Set<string>();
     for (const e of list) {
       const d = cast?.nudge(e.who, e.delta, e.line) ?? 0;
       const obj = cast?.objOf(e.who);
-      if (!obj || Math.abs(d) < 0.05) continue;
-      if (e.why === 'witness') {
-        tempMark(`s5:t:w:${e.who}`, obj, d >= 0 ? 'heart' : 'grr', d >= 0 ? 'gain' : 'loss', 4);
-        continue;
-      }
-      const k = n.get(e.who) ?? 0;
-      n.set(e.who, k + 1);
-      const show = () => kit.float(obj, fmt(d), 'favor', 'heart');
-      if (k === 0) show();
-      else setTimeout(show, 350 * k);
+      if (!obj || Math.abs(d) < 0.05 || shown.has(e.who)) continue;
+      shown.add(e.who);
+      const good = d > 0;
+      const t = 250 * k++;
+      setTimeout(() => tempMark(`s5:t:f:${e.who}`, obj, good ? 'heart' : 'grr', good ? 'gain' : 'loss', 3.5), t);
+      if (!good && e.why !== 'witness') away.set(obj, simT + 2.5);
+      if (good) faceMe(obj, 2);
     }
   }
 
@@ -525,20 +662,25 @@ export function presentPatrol(host: GameHost): void {
     const s = st();
     if (r.fair) {
       if (obj) {
-        play.say(obj, say(TXT.saysFair), 2.6);
+        // 打算明天不来的人当场撂一句狠话（这是他的脸色，不是预告的数）
+        play.say(obj, r.cancel ? TXT.saysThreat : say(TXT.saysFair), 2.6);
         tempMark(`s5:t:t:${who}`, obj, 's5-ticket', 'loss', 4);
       }
+      // 排队的人看见了：有一个点头
+      const q = g.queue[0];
+      if (q) setTimeout(() => play.say(q.obj, TXT.saysQueueGlad, 2.2), 900);
       kit.float(host.director, `+${r.fee}`, 'coin', 'coin');
       setTimeout(() => applyEffects(r.effects), 450);
       const cp = cast?.person(who);
       const rows: KitRow[] = [
         { icon: cp ? faceIcon(cp) : 's5-ticket', text: r.items.map((v) => V_NAME[v]).join('、'), value: r.fee },
       ];
-      for (const e of r.effects.filter((x) => x.why === 'tie')) {
+      // 被牵连的人：只露脸和关系（不写好感的数）
+      const ties = r.effects.filter((x) => x.why === 'tie').slice(0, 2);
+      for (const e of ties) {
         const tp = cast?.person(e.who);
-        rows.push({ icon: tp ? faceIcon(tp) : 'heart', text: `${nameOf(e.who)}（${e.rel}）`, value: e.delta });
+        rows.push({ icon: tp ? faceIcon(tp) : 'grr', text: `${nameOf(e.who)}（${e.rel}）` });
       }
-      if (r.cancel) rows.push({ icon: 's5-cancel', text: TXT.cancelRow, value: -r.cancel });
       if (r.stageUp) rows.push({ icon: 's5-tablet', text: stageName(s.stage), value: '↑' });
       else if (r.counts)
         rows.push({ icon: 's5-tablet', text: TXT.progress, value: `${s.progress}/${view(game, g.spec.id)?.need}` });
@@ -551,16 +693,16 @@ export function presentPatrol(host: GameHost): void {
     } else {
       if (obj) {
         play.say(obj, say(TXT.saysFake), 2.8);
-        tempMark(`s5:t:grr:${who}`, obj, 'grr', 'loss', 4);
       }
       applyEffects(r.effects);
-      kit.float(host.director, '-1', 'loss', 's5-rep');
+      g.queue.forEach((q, i) => {
+        setTimeout(() => tempMark(`s5:t:q:${q.id}`, q.obj, 'grr', 'loss', 3), 400 + i * 300);
+      });
       await kit.card({
         icon: 's5-wrong',
         title: TXT.fakeTitle,
         rows: [
           { icon: V_ICON[r.wrong[0]], text: TXT.fakeRow(nameOf(who), r.wrong[0]) },
-          { icon: 's5-rep', text: TXT.repRow, value: -1 },
           {
             icon: 's5-wrong',
             text: TXT.fakes,
@@ -590,23 +732,18 @@ export function presentPatrol(host: GameHost): void {
     const obj = r.who ? cast?.objOf(r.who) : null;
     if (r.items.length) {
       if (obj) play.say(obj, TXT.saysSpared, 2.4);
-      // 排队的人：一个个冒皱眉脸、说话（这是最像取舍的一刻）
+      // 排队的人：一个个说话、冒皱眉脸（这是最像取舍的一刻）
       g.queue.forEach((q, i) => {
         setTimeout(() => play.say(q.obj, TXT.saysWitness[i % TXT.saysWitness.length], 2.6), 500 + i * 450);
       });
       applyEffects(r.effects);
-      if (r.rep) kit.float(host.director, `${r.rep}`, 'loss', 's5-rep');
       const cp = r.who ? cast?.person(r.who) : undefined;
-      const rows: KitRow[] = [
-        { icon: cp ? faceIcon(cp) : 's5-pass', text: r.items.map((v) => V_NAME[v]).join('、'), value: '+0.4' },
-      ];
-      const qn = r.effects.filter((e) => e.why === 'witness').length;
-      if (qn) rows.push({ icon: 'grr', text: TXT.queueRow(qn), value: `-0.4×${qn}` });
-      if (r.rep) rows.push({ icon: 's5-rep', text: TXT.repRow, value: r.rep });
-      if (r.bring)
-        rows.push({ icon: 'coin', text: r.bringKind === 'lesson' ? TXT.lessonRow : TXT.bringRow, value: r.bring });
-      rows.push({ icon: 'clock', text: TXT.again });
-      await kit.card({ icon: 's5-pass', title: TXT.passTitle, rows, sec: 4 });
+      await kit.card({
+        icon: 's5-pass',
+        title: TXT.passTitle,
+        rows: [{ icon: cp ? faceIcon(cp) : 's5-pass', text: r.items.map((v) => V_NAME[v]).join('、') }],
+        sec: 3,
+      });
     } else if (obj) {
       kit.float(obj, TXT.clear, 'gain', 's5-ok');
     }
@@ -706,7 +843,6 @@ export function presentPatrol(host: GameHost): void {
     if (stage >= 1)
       setTimeout(() => kit.float(best.obj, '', r.shoes ? 'loss' : 'gain', r.shoes ? 's5-sole-bad' : 's5-sole-ok'), 300);
     if (stage >= 2 && r.dog) setTimeout(() => kit.float(best.obj, '', 'loss', 's5-dog'), 700);
-    hint('look', TXT.lookHint);
   }
 
   // ── 狗：趴在场边（主人的包旁边）；是谁的要走近看人才知道 ──
@@ -729,24 +865,55 @@ export function presentPatrol(host: GameHost): void {
   }
 
   // ── 第二天的后果 ──
+  // 退场 / 带朋友来：那个人来找总监（来访队列 host.visits；没有时退回"走到他附近他说一句"）。
+  // 第一次因为某种性子出事：纯逻辑发 s5/learn，这里记进人物卡（cast.learn）。
+  game.on('s5/learn', (e) => {
+    const d = e.data as { who: string; icon: string; line: string };
+    learnOn?.(d.who, d.icon, d.line);
+  });
+  function visitCard(a: { who: string; kind: 'cancel' | 'bring' | 'lesson'; amount: number; why?: Trait }): KitCard {
+    const line = a.why ? TXT.visit[a.why] : a.kind === 'cancel' ? TXT.saysCancel : TXT.saysBring;
+    return {
+      icon: a.kind === 'cancel' ? 's5-cancel' : 'coin',
+      who: a.who,
+      title: nameOf(a.who),
+      rows: [
+        { icon: a.why ? TRAIT_LEARN[a.why].icon : 's5-cancel', text: line },
+        {
+          icon: a.kind === 'cancel' ? 's5-cancel' : 'coin',
+          text: TXT.visitRow[a.kind],
+          value: a.kind === 'cancel' ? -a.amount : a.amount,
+        },
+      ],
+      sec: 5,
+    };
+  }
   function stepMarks() {
     for (const m of pendingMarks(game)) {
       const obj = cast?.objOf(m.who);
       if (!obj || flat(obj) > 9) continue;
       markShown(game, m);
-      if (m.kind === 'spared') play.say(obj, TXT.saysThanks, 2.6);
-      else play.say(obj, m.kind === 'fake' ? TXT.saysWronged : TXT.saysGrudge, 2.6);
+      if (m.kind === 'spared') {
+        play.say(obj, TXT.saysThanks, 2.6);
+        faceMe(obj, 2);
+      } else play.say(obj, m.kind === 'fake' ? TXT.saysWronged : TXT.saysGrudge, 2.6);
     }
     for (const a of pendingAfter(game)) {
+      if (visits) {
+        afterShown(game, a);
+        visits.push({ who: a.who, f: 's5', card: visitCard(a) });
+        continue;
+      }
       const obj = cast?.objOf(a.who);
       if (!obj || flat(obj) > 9) continue;
       afterShown(game, a);
       if (a.kind === 'cancel') {
-        play.say(obj, TXT.saysCancel, 2.6);
+        play.say(obj, a.why ? TXT.visit[a.why] : TXT.saysCancel, 3);
         kit.float(obj, `-${a.amount}`, 'loss', 's5-cancel');
       } else {
         play.say(obj, a.kind === 'bring' ? TXT.saysBring : TXT.saysLesson, 2.6);
         kit.float(obj, `+${a.amount}`, 'coin', 'coin');
+        faceMe(obj, 2);
       }
     }
     for (const b of cast?.bound() ?? []) {
@@ -775,6 +942,8 @@ export function presentPatrol(host: GameHost): void {
     }
   }
   const awayPt = new THREE.Vector3();
+  const headPt = new THREE.Vector3();
+  /** 扭头（不想看你）/ 回头看你一眼 */
   function stepAway() {
     for (const [obj, until] of away) {
       if (simT > until) {
@@ -788,6 +957,15 @@ export function presentPatrol(host: GameHost): void {
       const d = Math.hypot(dx, dz) || 1;
       awayPt.set(awayPt.x + (dx / d) * 3, awayPt.y + 1.4, awayPt.z + (dz / d) * 3);
       obj.userData.lookAt?.(awayPt);
+    }
+    for (const [obj, until] of facing) {
+      if (simT > until) {
+        obj.userData.lookAt?.(null);
+        facing.delete(obj);
+        continue;
+      }
+      headPt.set(dpos().x, dpos().y + 1.4, dpos().z);
+      obj.userData.lookAt?.(headPt);
     }
   }
 

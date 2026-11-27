@@ -176,32 +176,66 @@ describe('S5 场地巡查', () => {
     expect(r.counts).toBe(true);
   });
 
-  it('预览不泄露答案：干净的组和违规的组两个键一样', () => {
+  it('按钮上只有罚款的范围：不看组、不看人，什么后果都不写', () => {
     const g = game();
-    force(g, 'member', [], MEMBER);
-    force(g, 'pickle', ['nobook'], ['deb', 'curtis', 'tina', 'reg:59']);
-    const ctx = { witnesses: ['reg:24', 'reg:81'], favor: fav() };
-    expect(preview(g, 'member', ctx)).toEqual(preview(g, 'pickle', ctx));
+    expect(preview(g)).toEqual({ ticket: { feeMin: FEE.guest, feeMax: FEE.nobook } });
+    s5(g).stage = 2;
+    expect(preview(g).ticket).toEqual({ feeMin: FEE.shoes, feeMax: FEE.expired });
   });
 
   it('排队的会员被气到底：明天退订', () => {
     const g = game();
     force(g, 'member', ['nobook'], MEMBER);
-    const r = pass(g, 'member', 'marcus', { witnesses: ['reg:24'], favor: fav({ 'reg:24': 2.5 }) });
+    const r = pass(g, 'member', 'marcus', { witnesses: ['reg:24'], favor: fav({ 'reg:24': 2.5, marcus: 4 }) });
     expect(r.queueCancel).toEqual(['reg:24']);
     const cash1 = g.s.cash;
     g.setClock(1, 23 * 60);
     g.setClock(2, 7 * 60);
     expect(g.s.cash).toBeLessThan(cash1);
-    expect(g.s.log.some((l) => l.key === 'cancel' && l.who === 'reg:24' && l.text.startsWith('−40'))).toBe(true);
+    expect(g.s.log.some((l) => l.key === 'cancel' && l.who === 'reg:24')).toBe(true);
+    expect(g.s.log.some((l) => l.key === 'learn' && l.who === 'reg:24' && l.text.startsWith('因为'))).toBe(true);
+  });
+
+  it('规律第一次发生时点破一次（日志"因为……" + s5/learn），第二次只记账', () => {
+    const g = game();
+    const learned: { who: string; line: string }[] = [];
+    g.on('s5/learn', (e) => learned.push(e.data as { who: string; line: string }));
+    force(g, 'clay', ['nobook'], CLAY);
+    ticket(g, 'clay', 'hector', ['nobook'], { favor: fav() });
+    g.setClock(1, 23 * 60);
+    g.setClock(2, 9 * 60);
+    expect(learned).toEqual([expect.objectContaining({ who: 'hector', line: '记仇' })]);
+    force(g, 'clay', ['nobook'], CLAY);
+    s5(g).lesson = {};
+    ticket(g, 'clay', 'hector', ['nobook'], { favor: fav() });
+    g.setClock(2, 23 * 60);
+    g.setClock(3, 9 * 60);
+    expect(learned).toHaveLength(1);
+    expect(g.s.log.filter((l) => l.key === 'cancel' && l.who === 'hector')).toHaveLength(2);
+    expect(g.s.log.filter((l) => l.key === 'learn' && l.who === 'hector')).toHaveLength(1);
+  });
+
+  it('日志和结果里不报好感、声望的数（第 0 条）', () => {
+    const g = game();
+    force(g, 'pickle', ['nobook'], ['deb', 'curtis', 'tina', 'reg:59']);
+    pass(g, 'pickle', 'deb', { witnesses: ['reg:41'], favor: fav({ deb: 6 }) });
+    force(g, 'clay', ['nobook'], CLAY);
+    ticket(g, 'clay', 'carmen', ['nobook'], { favor: fav() });
+    force(g, 'member', [], MEMBER);
+    ticket(g, 'member', 'raj', ['nobook']);
+    g.setClock(1, 23 * 60);
+    g.setClock(2, 9 * 60);
+    for (const l of g.s.log) {
+      if (l.f !== 's5') continue;
+      expect(l.text).not.toMatch(/声望|好感|[+−-]\d+\.\d/);
+      expect(l.favor).toBeUndefined();
+    }
   });
 
   it('放过：他好感 +；排队的人好感 −、声望 −1；好感够高又爱交朋友的明天带朋友来；没违规的放过什么都不变', () => {
     const g = game();
     force(g, 'pickle', ['nobook'], ['deb', 'curtis', 'tina', 'reg:59']);
     const rep0 = g.s.rep;
-    const pv = preview(g, 'pickle', { witnesses: ['reg:41', 'reg:42'], favor: fav() });
-    expect(pv.pass).toMatchObject({ queue: 2, rep: -1 });
     expect(riskOf('deb', 6).bring).toBe(60);
     const r = pass(g, 'pickle', 'deb', { witnesses: ['reg:41', 'reg:42'], favor: fav({ deb: 6 }) });
     expect(r.items).toEqual(['nobook']);
