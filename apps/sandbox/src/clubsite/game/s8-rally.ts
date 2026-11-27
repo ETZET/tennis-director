@@ -83,6 +83,8 @@ export interface HearingResult {
   /** 到场作证的 */
   attended: string[];
   neighbors: number;
+  /** 劝不走、留下反对的街坊（neighbors − 被牌子和公告劝走的） */
+  stay: number;
   /** 好感的变化（演出层改演员表） */
   favor: { id: string; d: number; line: string }[];
   /** 四件事各做了多少（0..1） */
@@ -198,7 +200,15 @@ export function parts(s: Pick<S8State, 'signed' | 'placed' | 'notice'>, attended
   };
 }
 
-/** 支持度（四件事加权，没到场扣一截）、反对（街坊人数）、结果 */
+/**
+ * 牌子和公告劝走的街坊：做得越足，开会时越多街坊"算了"、离席（最多走 45%）。剩下的才算反对。
+ * 大厅里右边坐着的人数 = 剩下的（第 2 轮评判：眼睛看到的要和结果一致）
+ */
+export function swayed(p: Pick<ReturnType<typeof parts>, 'signs' | 'notice'>, neighbors: number): number {
+  return Math.round(neighbors * 0.45 * (0.5 * p.signs + 0.5 * p.notice));
+}
+
+/** 支持度（四件事加权，没到场扣一截）、反对（劝不走的街坊）、结果 */
 export function judge(p: ReturnType<typeof parts>, present: boolean, neighbors: number) {
   const support =
     WEIGHT.sign * p.sign +
@@ -206,11 +216,21 @@ export function judge(p: ReturnType<typeof parts>, present: boolean, neighbors: 
     WEIGHT.witness * p.witness +
     WEIGHT.notice * p.notice -
     (present ? 0 : ABSENT);
-  const oppose = 0.06 + 0.025 * neighbors;
+  const stay = neighbors - swayed(p, neighbors);
+  const oppose = 0.06 + 0.025 * stay;
   const score = Math.round((support - oppose) * 1000) / 1000;
   const result: Verdict = score >= WIN_22 ? '22' : score >= WIN_21 ? '21' : 'none';
-  return { support: Math.round(support * 1000) / 1000, oppose: Math.round(oppose * 1000) / 1000, score, result };
+  return {
+    support: Math.round(support * 1000) / 1000,
+    oppose: Math.round(oppose * 1000) / 1000,
+    score,
+    result,
+    stay,
+  };
 }
+
+/** 大厅左边坐几个人：按支持度摆（15 个座，满支持坐 14 个）；真人（证人、签了名的）不够就由"看了牌子、报纸来的"镇民补 */
+export const crowdLeft = (support: number) => Math.max(0, Math.min(15, Math.round(Math.max(0, support) * 14)));
 
 const progress = (g: Game, task: RallyTask, n: number, of: number) =>
   g.emit({ f: 's8', type: 'progress', data: { task, n, of } });
@@ -239,26 +259,26 @@ export function shortfall(
   const base = judge(parts(s, attended), present, neighbors);
   const next = base.result === 'none' ? '21' : base.result === '21' ? '22' : null;
   if (!next) return null;
-  const need = (next === '22' ? WIN_22 : WIN_21) - base.score;
+  const line = next === '22' ? WIN_22 : WIN_21;
+  const reach = (p: ReturnType<typeof parts>) => judge(p, present, neighbors).score >= line;
+  const p0 = parts(s, attended);
   const opts: { task: RallyTask; n: number }[] = [];
-  // 证人：一位 0.35 / WIT_GOAL
+  // 每件事一个单位一个单位地加，看加几个能到（牌子、公告也会劝走街坊，所以按真的结果算，不按权重除）
+  const tryTask = (task: RallyTask, max: number, at: (n: number) => ReturnType<typeof parts>) => {
+    for (let n = 1; n <= max; n++)
+      if (reach(at(n))) {
+        opts.push({ task, n });
+        return;
+      }
+  };
   const wLeft = WIT_GOAL - Math.min(WIT_GOAL, attended);
-  const wUnit = WEIGHT.witness / WIT_GOAL;
-  if (wLeft > 0 && wLeft * wUnit >= need - 1e-9) opts.push({ task: 'witness', n: Math.ceil((need - 1e-9) / wUnit) });
+  tryTask('witness', wLeft, (n) => ({ ...p0, witness: Math.min(1, (attended + n) / WIT_GOAL) }));
   const sLeft = SIGN_GOAL - Math.min(SIGN_GOAL, s.signed.length);
-  const sUnit = WEIGHT.sign / SIGN_GOAL;
-  if (sLeft > 0 && sLeft * sUnit >= need - 1e-9) opts.push({ task: 'sign', n: Math.ceil((need - 1e-9) / sUnit) });
+  tryTask('sign', sLeft, (n) => ({ ...p0, sign: Math.min(1, (s.signed.length + n) / SIGN_GOAL) }));
   const placedW = s.placed.reduce((a, id) => a + (SLOT_WEIGHT[id] ?? 1), 0);
-  const pUnit = WEIGHT.signs / SLOT_TOTAL;
-  if (SLOT_TOTAL - placedW > 0 && (SLOT_TOTAL - placedW) * pUnit >= need - 1e-9)
-    opts.push({ task: 'signs', n: Math.ceil((need - 1e-9) / pUnit) });
-  const nk = s.notice === 0 ? 0 : NOTICE[s.notice - 1].k;
-  if (nk < 1) {
-    const gain1 = s.notice === 0 ? NOTICE[0].k * WEIGHT.notice : 0;
-    const gain2 = (1 - nk) * WEIGHT.notice;
-    if (gain1 >= need - 1e-9) opts.push({ task: 'notice', n: 1 });
-    else if (gain2 >= need - 1e-9) opts.push({ task: 'notice', n: 2 });
-  }
+  tryTask('signs', SLOT_TOTAL - placedW, (n) => ({ ...p0, signs: Math.min(1, (placedW + n) / SLOT_TOTAL) }));
+  if (s.notice < 2)
+    tryTask('notice', 2 - s.notice, (n) => ({ ...p0, notice: NOTICE[Math.min(1, s.notice + n - 1)].k }));
   // 一件补不上：给分量最重、还没做满的那件（n = 它剩下的），alone = false（"还差不少"）
   if (!opts.length) {
     if (wLeft > 0) return { next, task: 'witness', n: wLeft, alone: false };
@@ -266,7 +286,7 @@ export function shortfall(
     return null;
   }
   // 最省事：件数最少；一样多时证人优先（分量最重）
-  opts.sort((a, b) => a.n - b.n || (a.task === 'witness' ? -1 : 0));
+  opts.sort((a, b) => a.n - b.n || (a.task === 'witness' ? -1 : b.task === 'witness' ? 1 : 0));
   return { next, ...opts[0], alone: true };
 }
 
@@ -335,9 +355,10 @@ export function decline(g: Game): boolean {
   return true;
 }
 
+/** 签满了就不再签（第 2 轮评判：签到 9/8） */
 export function canSign(g: Game, id: string): boolean {
   const s = st(g);
-  return s.phase === 'rally' && !s.signed.includes(id) && !s.refused.includes(id);
+  return s.phase === 'rally' && s.signed.length < SIGN_GOAL && !s.signed.includes(id) && !s.refused.includes(id);
 }
 
 /** 来找你的那个人陪你练手（第一次握手）：握砸了不算，他再伸一次手 */

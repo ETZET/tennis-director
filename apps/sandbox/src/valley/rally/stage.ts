@@ -350,7 +350,7 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
       });
       lastSeats = {
         friends: seats('friends').map(([x, z]) => at(x, z)),
-        neighbors: ns.map(([x, z]) => at(x, z)),
+        neighbors: seats('neighbors').map(([x, z]) => at(x, z)),
         committee,
         seatH: SEAT_H,
       };

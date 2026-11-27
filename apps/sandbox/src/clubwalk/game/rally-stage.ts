@@ -6,7 +6,7 @@ import type * as THREE from 'three';
 export interface HallSeats {
   /** 你的人坐哪（世界坐标）：前排、靠过道的先坐；一共 15 个座 */
   friends: [number, number][];
-  /** 反对的街坊坐哪（已经坐好了，烘在大厅里） */
+  /** 街坊那边的 15 个座（世界坐标，前排靠过道的先坐）：前 cfg.neighbors 个烘好坐着人，后面的空着（演出模块可以放会离席的人） */
   neighbors: [number, number][];
   /** 三位委员（没烘：userData.pose / setSeat，clubsite/people）：举手表决 */
   committee: THREE.Object3D[];

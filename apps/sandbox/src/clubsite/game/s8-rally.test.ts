@@ -21,6 +21,8 @@ import {
   SLOT_IDS,
   setTown,
   shortfall,
+  swayed,
+  crowdLeft,
   sign,
   takeSigns,
   WIT_GOAL,
@@ -229,6 +231,18 @@ describe('S8 听证会集结', () => {
     const none = shortfall({ signed: [], placed: [], notice: 0 }, 0, true, 6);
     expect(none?.next).toBe('21');
     expect(shortfall({ signed: Array(8).fill('x'), placed: [...SLOT_IDS], notice: 2 }, WIT_GOAL, true, 9)).toBeNull();
+  });
+
+  it('牌子和公告劝走街坊；大厅左右的人数和结果一个方向；签满了不再签', () => {
+    expect(swayed({ signs: 0, notice: 0 }, 8)).toBe(0);
+    expect(swayed({ signs: 1, notice: 1 }, 8)).toBeGreaterThan(2);
+    const full = judge({ sign: 1, signs: 1, witness: 1, notice: 1 }, true, 9);
+    const none = judge({ sign: 0.1, signs: 0, witness: 0, notice: 0 }, true, 9);
+    expect(crowdLeft(full.support)).toBeGreaterThan(full.stay);
+    expect(crowdLeft(none.support)).toBeLessThan(none.stay);
+    const g = started(11);
+    for (let i = 0; i < SIGN_GOAL + 2; i++) sign(g, `town:y:${i}`, firm(`town:y:${i}`, null), null);
+    expect(s8(g).signed.length).toBe(SIGN_GOAL);
   });
 
   it('S7 陪他做过的事记下来（证人说话用）', () => {
