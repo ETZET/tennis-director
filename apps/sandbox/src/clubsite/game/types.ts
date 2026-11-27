@@ -114,3 +114,31 @@ export interface GameState {
 /** 营业时间（分钟）：6:00 开门，22:00 收盘 */
 export const OPEN_MIN = 6 * 60;
 export const CLOSE_MIN = 22 * 60;
+
+/** 活的中文名（日志、卡片上给人看） */
+export const CHORE_NAME: Record<ChoreKind, string> = {
+  'valet.key': '接钥匙',
+  'valet.bag': '送球包',
+  'desk.checkin': '签到',
+  'desk.towel': '递毛巾',
+  'water.refill': '换水桶',
+  'clay.drag': '拖场',
+  'clay.line': '扫线',
+  'clay.water': '浇水',
+  'pickle.net': '摇网',
+  'pickle.balls': '捡球',
+  'pickle.umbrella': '撑伞',
+  'plaza.leaf': '捞叶子',
+  'plaza.flower': '浇花',
+  'stadium.sand': '吹沙',
+  'stadium.line': '补线',
+  'stadium.cups': '收杯子',
+  'courts.sand': '吹沙',
+  'courts.squeegee': '刮水',
+  'courts.balls': '捡球',
+  'courts.machine': '加球',
+  'food.serve': '出餐',
+  'food.tray': '收托盘',
+  'food.trash': '倒垃圾',
+  'food.stock': '补货',
+};
