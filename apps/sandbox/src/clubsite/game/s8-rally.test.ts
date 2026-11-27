@@ -9,22 +9,26 @@ import {
   decline,
   forecast,
   gripSpec,
+  HALL_SEATS,
   hold,
   isPractice,
-  judge,
-  parts,
+  NEIGHBORS_MIN,
+  NEIGHBORS_SPAN,
+  placedWeight,
   placeSign,
   pledge,
   postNotice,
+  remark,
   type S8State,
   SIGN_GOAL,
   SLOT_IDS,
+  SLOT_TOTAL,
   setTown,
-  shortfall,
-  swayed,
-  crowdLeft,
   sign,
   takeSigns,
+  tally,
+  WIN_21,
+  WIN_22,
   WIT_GOAL,
 } from './s8-rally';
 
@@ -81,8 +85,8 @@ describe('S8 听证会集结', () => {
     accept(g);
     expect(seen).toEqual(['offer', 'start']);
     expect(s8(g).hearingDay).toBe(2);
-    expect(s8(g).neighbors).toBeGreaterThanOrEqual(4);
-    expect(s8(g).neighbors).toBeLessThanOrEqual(9);
+    expect(s8(g).neighbors).toBeGreaterThanOrEqual(NEIGHBORS_MIN);
+    expect(s8(g).neighbors).toBeLessThan(NEIGHBORS_MIN + NEIGHBORS_SPAN);
   });
 
   it('不接：一周后才再来找', () => {
@@ -130,15 +134,15 @@ describe('S8 听证会集结', () => {
     expect(placeSign(g, 'club.gate')).toBe(true);
     expect(placeSign(g, 'club.gate')).toBe(false);
     expect(takeSigns(g)).toBe(1);
-    const p1 = parts(s8(g), 0).signs;
+    const p1 = placedWeight(s8(g).placed);
     placeSign(g, 'club.plaza');
-    expect(parts(s8(g), 0).signs - p1).toBeLessThan(p1);
+    expect(placedWeight(s8(g).placed) - p1).toBeLessThan(p1);
     for (const id of SLOT_IDS.slice(2, 4)) placeSign(g, id);
     expect(s8(g).held).toBe(0);
     expect(takeSigns(g)).toBe(2);
     for (const id of SLOT_IDS.slice(4)) placeSign(g, id);
     expect(s8(g).placed.length).toBe(SLOT_IDS.length);
-    expect(parts(s8(g), 0).signs).toBe(1);
+    expect(placedWeight(s8(g).placed)).toBe(SLOT_TOTAL);
     expect(takeSigns(g)).toBe(0);
   });
 
@@ -154,27 +158,97 @@ describe('S8 听证会集结', () => {
     expect(cash - g.s.cash).toBe(240);
   });
 
-  it('结果跟着完成度走：全做完 22 点，做一半看街坊，啥也不做驳回', () => {
-    const full = judge({ sign: 1, signs: 1, witness: 1, notice: 1 }, true, 9);
+  it('结果就是大厅两边的人头：越做越多，左边只会多、右边只会少', () => {
+    const base = { witnesses: 0, signers: 0, placedW: 0, notice: 0 as const, present: true, neighbors: 9 };
+    expect(tally(base).result).toBe('none');
+    expect(tally(base).right).toBe(9);
+    const full = tally({ witnesses: 3, signers: 8, placedW: SLOT_TOTAL, notice: 2, present: true, neighbors: 10 });
     expect(full.result).toBe('22');
-    const none = judge({ sign: 0, signs: 0, witness: 0, notice: 0 }, true, 4);
-    expect(none.result).toBe('none');
-    const half = { sign: 0.5, signs: 0.5, witness: 0.5, notice: 0.6 };
-    expect(judge(half, true, 4).result).toBe('21');
-    expect(judge(half, true, 9).result).toBe('none');
-    // 没到场扣一截
-    expect(judge(half, false, 4).score).toBeLessThan(judge(half, true, 4).score);
-    // 越做越高（单调）
-    let last = -1;
-    for (let k = 0; k <= 10; k++) {
-      const p = parts(
-        { signed: Array(Math.round(0.8 * k)).fill('x'), placed: SLOT_IDS.slice(0, Math.round(0.6 * k)), notice: 0 },
-        0,
-      );
-      const sc = judge(p, true, 6).score;
-      expect(sc).toBeGreaterThanOrEqual(last);
-      last = sc;
+    expect(full.left).toBe(HALL_SEATS);
+    // 单调：多一样东西，结果不会变差
+    for (const k of ['witnesses', 'signers', 'placedW'] as const)
+      for (let n = 0; n < 8; n++) {
+        const a = tally({ ...base, [k]: n });
+        const b = tally({ ...base, [k]: n + 1 });
+        expect(b.margin).toBeGreaterThanOrEqual(a.margin);
+        expect(b.left).toBeGreaterThanOrEqual(a.left);
+        expect(b.right).toBeLessThanOrEqual(a.right);
+      }
+    // 没到场：证人没人请上台、一半回家
+    const mid = { witnesses: 2, signers: 6, placedW: 4, notice: 1 as const, present: true, neighbors: 9 };
+    expect(tally({ ...mid, present: false }).margin).toBeLessThan(tally(mid).margin);
+    expect(tally({ ...mid, present: false }).swayed).toBe(0);
+  });
+
+  it('三种做法分得开：只签名驳回、全做但没证人 21 点、重点找证人 22 点（街坊多少都一样）', () => {
+    for (let n = NEIGHBORS_MIN; n < NEIGHBORS_MIN + NEIGHBORS_SPAN; n++) {
+      const onlySign = tally({ witnesses: 0, signers: SIGN_GOAL, placedW: 0, notice: 0, present: true, neighbors: n });
+      const allNoWit = tally({
+        witnesses: 0,
+        signers: SIGN_GOAL,
+        placedW: SLOT_TOTAL,
+        notice: 2,
+        present: true,
+        neighbors: n,
+      });
+      const witFocus = tally({
+        witnesses: WIT_GOAL,
+        signers: SIGN_GOAL,
+        placedW: 0,
+        notice: 1,
+        present: true,
+        neighbors: n,
+      });
+      expect([onlySign.result, allNoWit.result, witFocus.result]).toEqual(['none', '21', '22']);
+      // 大厅两边的人数和结果一致：驳回 = 左边没比右边多出 WIN_21；21 点 = 多出 WIN_21..WIN_22；22 点 = 多出 ≥ WIN_22
+      for (const t of [onlySign, allNoWit, witFocus]) {
+        expect(t.left).toBeLessThanOrEqual(HALL_SEATS);
+        expect(t.right).toBeGreaterThanOrEqual(0);
+        expect(t.left - t.right).toBe(t.margin);
+        if (t.result === 'none') expect(t.left - t.right).toBeLessThan(WIN_21);
+        if (t.result === '21') expect(t.left - t.right).toBeGreaterThanOrEqual(WIN_21);
+        if (t.result === '22') expect(t.left - t.right).toBeGreaterThanOrEqual(WIN_22);
+      }
+      // 只签名：左边不比右边多；重点找证人：右边几乎走空
+      expect(onlySign.left).toBeLessThanOrEqual(onlySign.right);
+      expect(witFocus.right).toBeLessThanOrEqual(1);
+      expect(allNoWit.walkout).toBeGreaterThan(0);
     }
+  });
+
+  it('三种做法真玩一遍（命令走到底）：hold 的结果和左右人数一致', () => {
+    const run = (seed: number, plan: 'sign' | 'allNoWit' | 'witFocus') => {
+      const g = started(seed);
+      for (let i = 0; i < SIGN_GOAL; i++) sign(g, `town:p:${i}`, firm(`town:p:${i}`, null), null);
+      if (plan === 'allNoWit') {
+        for (const id of SLOT_IDS) {
+          if (!s8(g).held) takeSigns(g);
+          placeSign(g, id);
+        }
+        postNotice(g, 2);
+      }
+      if (plan === 'witFocus') {
+        for (let i = 0; i < WIT_GOAL; i++) pledge(g, members[i], 8);
+        postNotice(g, 1);
+      }
+      g.setClock(2, 19 * 60 + 5);
+      return hold(g, true);
+    };
+    for (const seed of [21, 22, 23, 24]) {
+      expect(run(seed, 'sign')?.result).toBe('none');
+      expect(run(seed, 'allNoWit')?.result).toBe('21');
+      const w = run(seed, 'witFocus');
+      expect(w?.result).toBe('22');
+      expect(w?.left).toBe(SIGN_GOAL + WIT_GOAL + 1);
+    }
+  });
+
+  it('差一点时委员说一句（差的是证人就说证人）；差得远不说', () => {
+    const near = { witnesses: 2, signers: 8, placedW: 0, notice: 0 as const, present: true, neighbors: 10 };
+    expect(tally(near).result).toBe('21');
+    expect(remark(near)).toBe('witness');
+    expect(remark({ ...near, witnesses: 0, signers: 0 })).toBeNull();
+    expect(remark({ ...near, witnesses: 3 })).toBeNull();
   });
 
   it('听证会那晚：上了讲台 → 结果、灯开到几点、到场的人、好感变化；第二天收盘有夜场', () => {
@@ -220,29 +294,17 @@ describe('S8 听证会集结', () => {
     expect(r?.favor.find((f) => f.id === members[0])?.d).toBeLessThan(0);
   });
 
-  it('还差什么：差一位证人就说证人；估算和开会的结果一致', () => {
+  it('估算和开会的结果一致；签满了不再签', () => {
     const g = started(9);
     doTasks(g, 1, 2, WIT_GOAL - 1);
-    const s = s8(g);
     const f = forecast(g);
-    const sh = shortfall(s, s.pledged.length, true, s.neighbors);
-    if (f.result === '22') expect(sh).toBeNull();
-    else expect(sh?.task).toBe('witness');
-    const none = shortfall({ signed: [], placed: [], notice: 0 }, 0, true, 6);
-    expect(none?.next).toBe('21');
-    expect(shortfall({ signed: Array(8).fill('x'), placed: [...SLOT_IDS], notice: 2 }, WIT_GOAL, true, 9)).toBeNull();
-  });
-
-  it('牌子和公告劝走街坊；大厅左右的人数和结果一个方向；签满了不再签', () => {
-    expect(swayed({ signs: 0, notice: 0 }, 8)).toBe(0);
-    expect(swayed({ signs: 1, notice: 1 }, 8)).toBeGreaterThan(2);
-    const full = judge({ sign: 1, signs: 1, witness: 1, notice: 1 }, true, 9);
-    const none = judge({ sign: 0.1, signs: 0, witness: 0, notice: 0 }, true, 9);
-    expect(crowdLeft(full.support)).toBeGreaterThan(full.stay);
-    expect(crowdLeft(none.support)).toBeLessThan(none.stay);
-    const g = started(11);
-    for (let i = 0; i < SIGN_GOAL + 2; i++) sign(g, `town:y:${i}`, firm(`town:y:${i}`, null), null);
-    expect(s8(g).signed.length).toBe(SIGN_GOAL);
+    g.setClock(2, 19 * 60 + 5);
+    const r = hold(g, true);
+    expect(r?.result).toBe(f.result);
+    expect([r?.left, r?.right]).toEqual([f.left, f.right]);
+    const g2 = started(11);
+    for (let i = 0; i < SIGN_GOAL + 2; i++) sign(g2, `town:y:${i}`, firm(`town:y:${i}`, null), null);
+    expect(s8(g2).signed.length).toBe(SIGN_GOAL);
   });
 
   it('S7 陪他做过的事记下来（证人说话用）', () => {

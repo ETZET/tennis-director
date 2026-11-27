@@ -261,6 +261,7 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
 
   let hearing: THREE.Group | null = null;
   let key = '';
+  const leaveRng = d.rng('s8:hall:leave');
   let lastSeats: HallSeats | null = null;
   const hall: RallyHall = {
     origin: [ox, oz],
@@ -273,6 +274,33 @@ export function createRallyStage(scene: THREE.Scene): RallyStage | null {
       ...[5.0, 6.5, 8, 9.5, 11].map((x) => ({ x: ox + x, z: oz + DAIS_Z + 0.9, r: 0.95 })),
       { x: ox + PODIUM_AT[0], z: oz + PODIUM_AT[1], r: 0.45 },
     ],
+    view: (hearingOn) =>
+      hearingOn
+        ? { x0: ox - 1, x1: ox + W + 1, z0: oz + 1.0, z1: oz + (def?.d ?? 12) + 1.5 }
+        : { x0: ox - 1, x1: ox + W + 1, z0: oz - 5, z1: oz + (def?.d ?? 12) + 1.5 },
+    makeNeighbor() {
+      const rnd = leaveRng;
+      const pick = <T>(arr: readonly T[]) => arr[Math.floor(rnd() * arr.length) % arr.length];
+      const o = person(
+        look({
+          skin: pick(SKINS),
+          hair: pick(HAIRS),
+          hairStyle: pick(STYLES),
+          shirt: pick(DULL),
+          bottom: pick(['navy', 'khaki', 'gray', 'charcoal'] as const),
+          longSleeves: rnd() < 0.5,
+        }),
+        0,
+        0,
+        0,
+        SEAT_H,
+      );
+      d.asset(o, 'none');
+      o.traverse((m) => {
+        m.castShadow = false;
+      });
+      return o;
+    },
     setHearing(on, cfg) {
       const day = findDay();
       if (!on) {

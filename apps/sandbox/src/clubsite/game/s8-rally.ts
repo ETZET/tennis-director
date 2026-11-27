@@ -7,12 +7,14 @@
 //   2. 立牌子：大门口的一摞牌子一次只拿 3 块，6 个牌位（人多的地方算 2 块），立完了回去补。
 //   3. 请人出席作证：好感 ≥ 7 的人才答应，答应了欠他个人情（好感 −1）；那晚他真的坐在大厅里、站起来替你说话。
 //   4. 登公告：报社登小广告（便宜、效果一般）或整版（贵）。
-// 结果跟着完成度走，不是定死能赢（准则 3，不学大脚怪"永远赢一票"）：街坊里反对的人数开局随机，
-// 支持度 − 反对 ≥ 0.55 灯开到 22:00；≥ 0.30 开到 21:00；不够 = 驳回，半年后才能再申请。总监那晚没去，支持度扣一截。
+// 结果就是大厅两边的人头（第 3 版，review-2 第 0 条：不画拔河条、不写差几分）：
+//   左边 = 到场的证人 + 来了的签名的人 + 看了牌子 / 报纸来的镇民（最多 15 个座）；
+//   右边 = 反对的街坊（开局随机 8–10 个）− 看了牌子 / 报纸"算了"离席的 − 每位证人说完劝走的。
+//   左 − 右 ≥ 10 灯开到 22:00；≥ 3 开到 21:00；不够 = 驳回，半年后才能再申请。总监那晚没去：证人没人请上台、一半的人坐不住回家。
 //
 // 契约（README「跨玩法的事件和查询」）：
 //   事件 s8/offer { asker }（有人来找）、s8/start { hearingDay }、s8/progress { task, n, of }、
-//        s8/hearing { result: 'none' | '21' | '22', supporters, attended, favor, score, present, neighbors }
+//        s8/hearing { result: 'none' | '21' | '22', left, right, margin, drawn, walkout, swayed, supporters, attended, favor, present, neighbors, remark }
 //   查询 's8.lightsUntil' () => minute | null   球场灯最晚开到几点（分钟）：没开过听证会 = 现在的许可 20:00
 // 命令（演出层调）：setTown、accept、decline、sign、takeSigns、placeSign、pledge、postNotice、hold
 // 纯：不 import three / DOM；随机只用 g.rng；好感在演员表（clubwalk/cast）里，演出层把当时的好感传进来，好感的变化放在事件里由演出层改。
@@ -43,7 +45,7 @@ export const SLOT_WEIGHT: Record<SlotId, number> = {
   'town.diner': 2,
   'town.bank': 1,
 };
-const SLOT_TOTAL = Object.values(SLOT_WEIGHT).reduce((a, b) => a + b, 0);
+export const SLOT_TOTAL = Object.values(SLOT_WEIGHT).reduce((a, b) => a + b, 0);
 /** 作证要几个人、好感门槛、答应了欠的人情 */
 export const WIT_GOAL = 3;
 export const WIT_FAVOR = 7;
@@ -61,36 +63,44 @@ export const HEARING_END = 21 * 60;
 export const RETRY_DAYS = 180;
 /** 不接：几天以后再有人来找 */
 export const DECLINE_DAYS = 7;
-/** 结果的门槛（支持度 − 反对） */
-export const WIN_22 = 0.55;
-export const WIN_21 = 0.3;
-/** 四件事的权重（加起来 1）；没到场扣多少 */
-export const WEIGHT = { sign: 0.3, signs: 0.2, witness: 0.35, notice: 0.15 } as const;
-export const ABSENT = 0.15;
+/** 结果的门槛：大厅里左边比右边多几个人 */
+export const WIN_22 = 10;
+export const WIN_21 = 3;
+/** 大厅一边几个座 */
+export const HALL_SEATS = 15;
+/** 反对的街坊：开局随机 NEIGHBORS_MIN .. NEIGHBORS_MIN + NEIGHBORS_SPAN − 1 个 */
+export const NEIGHBORS_MIN = 8;
+export const NEIGHBORS_SPAN = 3;
+/** 一位证人说完，劝走几个街坊 */
+export const WIT_SWAY = 3;
 /** 灯每晚多开一小时，夜场多收多少（电费已经扣了） */
 export const NIGHT_PER_HOUR = 70;
 
 export interface HearingResult {
   day: number;
   result: Verdict;
-  /** 支持度 − 反对 */
-  score: number;
-  support: number;
-  oppose: number;
+  /** 左 − 右 */
+  margin: number;
+  /** 表决时大厅左边坐几个、右边还剩几个（演出照这个摆） */
+  left: number;
+  right: number;
+  /** 看了牌子 / 报纸来的镇民（坐左边，不是演员表的人） */
+  drawn: number;
+  /** 开会时看了牌子 / 报纸"算了"离席的街坊；证人说完劝走的街坊（每位 WIT_SWAY，按顺序） */
+  walkout: number;
+  swayed: number;
+  /** 没到场时坐不住、先回家的（左边少掉的） */
+  wentHome: number;
   present: boolean;
   /** 那晚坐在大厅里的人（演员表 id：到场的证人 + 签了名的会员） */
   supporters: string[];
   /** 到场作证的 */
   attended: string[];
   neighbors: number;
-  /** 劝不走、留下反对的街坊（neighbors − 被牌子和公告劝走的） */
-  stay: number;
   /** 好感的变化（演出层改演员表） */
   favor: { id: string; d: number; line: string }[];
-  /** 四件事各做了多少（0..1） */
-  parts: { sign: number; signs: number; witness: number; notice: number };
-  /** 离下一档还差什么（22 点了就是 null） */
-  short: Short | null;
+  /** 差一点：委员说一句人话（差的是哪样）；差得远、或者 22 点了 = null */
+  remark: Remark | null;
 }
 
 export interface S8State {
@@ -190,104 +200,82 @@ export function grade(grip: number, zone: [number, number]): 'ok' | 'soft' | 'ha
   return 'ok';
 }
 
-/** 四件事各完成了多少（0..1） */
-export function parts(s: Pick<S8State, 'signed' | 'placed' | 'notice'>, attended: number) {
-  return {
-    sign: Math.min(1, s.signed.length / SIGN_GOAL),
-    signs: Math.min(1, s.placed.reduce((a, id) => a + (SLOT_WEIGHT[id] ?? 1), 0) / SLOT_TOTAL),
-    witness: Math.min(1, attended / WIT_GOAL),
-    notice: s.notice === 0 ? 0 : NOTICE[s.notice - 1].k,
-  };
+/** 立了的牌子算几块（人多的牌位算 2） */
+export const placedWeight = (placed: readonly SlotId[]) => placed.reduce((a, id) => a + (SLOT_WEIGHT[id] ?? 1), 0);
+
+/** 算大厅两边的人头要的东西 */
+export interface TallyIn {
+  /** 到场的证人 */
+  witnesses: number;
+  /** 来了的签名的人（不算已经算进证人的） */
+  signers: number;
+  /** 立了的牌子算几块（0..SLOT_TOTAL） */
+  placedW: number;
+  notice: 0 | 1 | 2;
+  present: boolean;
+  /** 反对的街坊 */
+  neighbors: number;
 }
 
 /**
- * 牌子和公告劝走的街坊：做得越足，开会时越多街坊"算了"、离席（最多走 45%）。剩下的才算反对。
- * 大厅里右边坐着的人数 = 剩下的（第 2 轮评判：眼睛看到的要和结果一致）
+ * 大厅两边的人头 = 结果（第 3 版）。纯算术，演出照着摆：
+ *   左 = 证人 + 签名的人 + 看了牌子 / 报纸来的（牌子每 3 块一个、公告小 1 整 2），最多 15；没到场的话一半坐不住回家
+ *   右 = 街坊 − 看了牌子 / 报纸离席的（牌子每 4.5 块一个、公告小 1 整 2）− 证人说完劝走的（每位 3；总监没到场就没人请证人上台）
  */
-export function swayed(p: Pick<ReturnType<typeof parts>, 'signs' | 'notice'>, neighbors: number): number {
-  return Math.round(neighbors * 0.45 * (0.5 * p.signs + 0.5 * p.notice));
+export function tally(t: TallyIn) {
+  const drawn = Math.round(t.placedW / 3) + t.notice;
+  const seated = Math.min(HALL_SEATS, t.witnesses + t.signers + drawn);
+  const wentHome = t.present ? 0 : Math.ceil(seated / 2);
+  const left = seated - wentHome;
+  const walkout = Math.min(t.neighbors, Math.round(t.placedW / 4.5) + t.notice);
+  const swayed = t.present ? Math.min(t.neighbors - walkout, t.witnesses * WIT_SWAY) : 0;
+  const right = t.neighbors - walkout - swayed;
+  const margin = left - right;
+  const result: Verdict = margin >= WIN_22 ? '22' : margin >= WIN_21 ? '21' : 'none';
+  return { left, right, margin, result, drawn, walkout, swayed, wentHome };
 }
 
-/** 支持度（四件事加权，没到场扣一截）、反对（劝不走的街坊）、结果 */
-export function judge(p: ReturnType<typeof parts>, present: boolean, neighbors: number) {
-  const support =
-    WEIGHT.sign * p.sign +
-    WEIGHT.signs * p.signs +
-    WEIGHT.witness * p.witness +
-    WEIGHT.notice * p.notice -
-    (present ? 0 : ABSENT);
-  const stay = neighbors - swayed(p, neighbors);
-  const oppose = 0.06 + 0.025 * stay;
-  const score = Math.round((support - oppose) * 1000) / 1000;
-  const result: Verdict = score >= WIN_22 ? '22' : score >= WIN_21 ? '21' : 'none';
-  return {
-    support: Math.round(support * 1000) / 1000,
-    oppose: Math.round(oppose * 1000) / 1000,
-    score,
-    result,
-    stay,
-  };
-}
+/** 委员那句人话说的是哪样：证人少、来的人少、反对的多 */
+export type Remark = 'witness' | 'crowd' | 'neighbors';
 
-/** 大厅左边坐几个人：按支持度摆（15 个座，满支持坐 14 个）；真人（证人、签了名的）不够就由"看了牌子、报纸来的"镇民补 */
-export const crowdLeft = (support: number) => Math.max(0, Math.min(15, Math.round(Math.max(0, support) * 14)));
+/**
+ * 差一点（离下一档 ≤ 4 个人头：一位证人的分量）时委员说什么：补哪一样最快够得着下一档就说哪一样（证人优先，分量最重）。
+ * 差得远、或者已经 22 点 = null（不说，由主席宣布）
+ */
+export function remark(t: TallyIn): Remark | null {
+  const base = tally(t);
+  if (base.result === '22') return null;
+  const line = base.result === 'none' ? WIN_21 : WIN_22;
+  if (line - base.margin > WIT_SWAY + 1) return null;
+  const reach = (u: Partial<TallyIn>) => tally({ ...t, ...u }).margin >= line;
+  if (t.witnesses < WIT_GOAL && reach({ witnesses: t.witnesses + 1 })) return 'witness';
+  if (reach({ signers: t.signers + 2 })) return 'crowd';
+  return t.witnesses < WIT_GOAL ? 'witness' : base.right > 0 ? 'neighbors' : 'crowd';
+}
 
 const progress = (g: Game, task: RallyTask, n: number, of: number) =>
   g.emit({ f: 's8', type: 'progress', data: { task, n, of } });
 
-/** 集结中的估算（左上的条、结果卡的条）：现在去开会会是什么样（答应作证的都到场、总监到场） */
-export function forecast(g: Game) {
+/** 那晚的账（turnout 来的人）：present = 总监在不在 */
+export function tallyOf(g: Game, present: boolean): TallyIn {
   const s = st(g);
-  return judge(parts(s, s.pledged.length), true, s.neighbors);
-}
-
-export interface Short {
-  next: '21' | '22';
-  task: RallyTask;
-  n: number;
-  /** 只补这一件就够 */
-  alone: boolean;
-}
-
-/** 离下一档还差什么（最省事的那一件）：结果卡上"再 1 位证人就到 22:00" */
-export function shortfall(
-  s: Pick<S8State, 'signed' | 'placed' | 'notice'>,
-  attended: number,
-  present: boolean,
-  neighbors: number,
-): Short | null {
-  const base = judge(parts(s, attended), present, neighbors);
-  const next = base.result === 'none' ? '21' : base.result === '21' ? '22' : null;
-  if (!next) return null;
-  const line = next === '22' ? WIN_22 : WIN_21;
-  const reach = (p: ReturnType<typeof parts>) => judge(p, present, neighbors).score >= line;
-  const p0 = parts(s, attended);
-  const opts: { task: RallyTask; n: number }[] = [];
-  // 每件事一个单位一个单位地加，看加几个能到（牌子、公告也会劝走街坊，所以按真的结果算，不按权重除）
-  const tryTask = (task: RallyTask, max: number, at: (n: number) => ReturnType<typeof parts>) => {
-    for (let n = 1; n <= max; n++)
-      if (reach(at(n))) {
-        opts.push({ task, n });
-        return;
-      }
+  const { attended, supporters } = turnout(g);
+  const away = g.query<(id: string) => boolean>('s7.away', () => false);
+  // 签名的人：演员表里的会员在 supporters 里；镇上的生人（不是演员表的人）也来
+  const townSigners = s.signed.filter((id) => !CAST.get(id) && !away(id)).length;
+  return {
+    witnesses: attended.length,
+    signers: supporters.length - attended.length + townSigners,
+    placedW: placedWeight(s.placed),
+    notice: s.notice,
+    present,
+    neighbors: s.neighbors,
   };
-  const wLeft = WIT_GOAL - Math.min(WIT_GOAL, attended);
-  tryTask('witness', wLeft, (n) => ({ ...p0, witness: Math.min(1, (attended + n) / WIT_GOAL) }));
-  const sLeft = SIGN_GOAL - Math.min(SIGN_GOAL, s.signed.length);
-  tryTask('sign', sLeft, (n) => ({ ...p0, sign: Math.min(1, (s.signed.length + n) / SIGN_GOAL) }));
-  const placedW = s.placed.reduce((a, id) => a + (SLOT_WEIGHT[id] ?? 1), 0);
-  tryTask('signs', SLOT_TOTAL - placedW, (n) => ({ ...p0, signs: Math.min(1, (placedW + n) / SLOT_TOTAL) }));
-  if (s.notice < 2)
-    tryTask('notice', 2 - s.notice, (n) => ({ ...p0, notice: NOTICE[Math.min(1, s.notice + n - 1)].k }));
-  // 一件补不上：给分量最重、还没做满的那件（n = 它剩下的），alone = false（"还差不少"）
-  if (!opts.length) {
-    if (wLeft > 0) return { next, task: 'witness', n: wLeft, alone: false };
-    if (sLeft > 0) return { next, task: 'sign', n: sLeft, alone: false };
-    return null;
-  }
-  // 最省事：件数最少；一样多时证人优先（分量最重）
-  opts.sort((a, b) => a.n - b.n || (a.task === 'witness' ? -1 : b.task === 'witness' ? 1 : 0));
-  return { next, ...opts[0], alone: true };
+}
+
+/** 集结中的估算：现在去开会会是什么样（答应作证的都到场、总监到场）；演出摆大厅用 */
+export function forecast(g: Game) {
+  return tally(tallyOf(g, true));
 }
 
 /** 演出层挂上时调：这里有镇子（山谷）才开这条线 */
@@ -318,7 +306,7 @@ export function accept(g: Game): boolean {
   s.phase = 'rally';
   s.startDay = day;
   s.hearingDay = day + HEARING_AFTER;
-  s.neighbors = 4 + Math.floor(g.rng('s8.neighbors')() * 6);
+  s.neighbors = NEIGHBORS_MIN + Math.floor(g.rng('s8.neighbors')() * NEIGHBORS_SPAN);
   s.signed = [];
   s.refused = [];
   s.held = 0;
@@ -460,7 +448,7 @@ export function postNotice(g: Game, tier: 1 | 2): boolean {
   g.log({
     f: 's8',
     key: 'notice',
-    text: `在报社登了${tier === 2 ? '整版' : '小广告'}：街坊都知道后天开听证会了`,
+    text: `在报社登了${tier === 2 ? '整版' : '小广告'}：街坊都知道要开听证会了`,
     cash: -price,
   });
   progress(g, 'notice', tier, 2);
@@ -489,9 +477,8 @@ export function hold(g: Game, present: boolean): HearingResult | null {
   if (s.phase !== 'rally') return null;
   const day = g.s.clock.day;
   const { attended, supporters } = turnout(g);
-  const p = parts(s, attended.length);
-  const j = judge(p, present, s.neighbors);
-  const short = shortfall(s, attended.length, present, s.neighbors);
+  const tin = tallyOf(g, present);
+  const j = tally(tin);
   const favor: HearingResult['favor'] = [];
   const won = j.result !== 'none';
   for (const id of s.pledged)
@@ -510,8 +497,7 @@ export function hold(g: Game, present: boolean): HearingResult | null {
     attended,
     neighbors: s.neighbors,
     favor,
-    parts: p,
-    short,
+    remark: remark(tin),
   };
   s.result = res;
   if (won) {
@@ -526,8 +512,10 @@ export function hold(g: Game, present: boolean): HearingResult | null {
     f: 's8',
     key: `hearing.${j.result}`,
     text: won
-      ? `听证会批了：球场灯开到 ${j.result}:00（到场 ${supporters.length} 人，作证 ${attended.length} 人，反对 ${s.neighbors} 户）`
-      : `听证会驳回了夜场灯：支持不够（作证 ${attended.length} 人，反对 ${s.neighbors} 户），半年后才能再申请`,
+      ? `听证会批了：球场灯开到 ${j.result}:00（大厅里支持的坐了 ${j.left} 个，反对的剩 ${j.right} 个）`
+      : present
+        ? `听证会驳回了夜场灯：支持的坐了 ${j.left} 个，反对的 ${j.right} 个，半年后才能再申请`
+        : '总监没去听证会，夜场灯驳回了，半年后才能再申请',
   });
   g.emit({ f: 's8', type: 'hearing', data: { ...res } });
   return res;

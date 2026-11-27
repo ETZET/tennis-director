@@ -3,21 +3,22 @@
 //
 // 玩家看到的：
 //   - 第一天 20:00 球场灯一关，一个会员来找总监（拇指区一张卡：去申请 / 算了）。接了就先陪他握一次手练练。
-//   - 左上日钟下面一列进度 + 一根小拔河条（点它 = 上方一行提示下一步）：听证还有多久、签名、牌子、作证、公告。
-//   - 头上有黄色 ! 的人：走过去点他 → 握手（按住大按钮，你的手往他的手那儿走，在金色那段松开；每个人力道不一样）。
-//     头上有心的人：好感够，肯来作证（欠个人情）。
+//   - 没有进度列（第 3 版，review-2 第 0 条）：做了多少看世界——立好的牌子、左下那块签名板（越签越满，点开看名字）。
+//   - 头上有黄色 ! 的人：走过去点他 → 握手（按住大按钮，你的手往他的手那儿走，在金色那段松开；每个人力道不一样，卡上不写提示）。
+//     肯来作证的人不标：他见了总监会转过来招呼一声；来找你的人随口提一两个名字。
 //   - 大门口一摞牌子（一次拿 3 块），6 个牌位（人多的地方算两块）；报社总编桌前"登公告"（小广告 / 整版）。
 //   - 听证会那晚（第二天）：18:30 起你认识的人一个个从门口走进市政厅大厅、坐到左边（面朝镜头），右边坐着反对的街坊。
 //     19:00 主席喊"俱乐部请上台"（你在大厅里就自动开会；不在，进门就开）。作证的人一个个站出来、转向镜头，头上说他和你的交情、他为什么要夜场；
-//     街坊嚷一句；三位委员举手表决（1 票驳回、2 票 21 点、3 票 22 点）；赢了全场站起来鼓掌。结果卡是一根拔河条 + "还差什么"。
+//     看了牌子 / 报纸的街坊开会时"算了"离席，证人每说完一位又走几个；大厅两边的人头就是结果（s8-rally.ts 的 tally）。
+//     三位委员一个个举手（1 票驳回、2 票 21 点、3 票 22 点），差一点时委员说一句人话；赢了全场站起来鼓掌。
 //   - 结果在俱乐部里看得见：球场灯晚上真的亮到几点（20:00 / 21:00 / 22:00）。
 import * as THREE from 'three';
 import { CAST } from '../../clubsite/cast';
 import { CLOTH, HAIR, SKIN } from '../../clubsite/cast/colors';
 import type { CastPerson } from '../../clubsite/cast/types';
 import {
-  ABSENT,
   accept,
+  askers,
   BASE_UNTIL,
   CARRY,
   canSign,
@@ -28,39 +29,31 @@ import {
   HEARING_END,
   type HearingResult,
   hearingOpen,
-  hhmm,
   hold,
   isPractice,
   NOTICE,
   PLEDGE_COST,
-  parts,
   placeSign,
   pledge,
   postNotice,
+  type Remark,
   type S8State,
-  type Short,
-  SIGN_GOAL,
   SLOT_IDS,
-  SLOT_WEIGHT,
   type SlotId,
   setAsker,
   setTown,
-  shortfall,
   sign,
   slotsLeft,
   takeSigns,
   turnout,
-  WEIGHT,
-  WIN_21,
-  WIN_22,
   WIT_FAVOR,
-  WIT_GOAL,
+  WIT_SWAY,
   wire,
 } from '../../clubsite/game/s8-rally';
-import { registerActionIcon, type Who } from '../../clubsite/hud';
+import { type KitCard, registerActionIcon, type Who } from '../../clubsite/hud';
 import type { GameHost } from './host';
 import { type HallSeats, rallyStage } from './rally-stage';
-import { ICON, mountRallyUi, type PanelRow, type TugData } from './rally-ui';
+import { ICON, mountRallyUi } from './rally-ui';
 
 /** 中文先写死在这里（demo），以后进 i18n。一句 ≤ 14 字 */
 const TXT = {
@@ -70,16 +63,14 @@ const TXT = {
   yes: '去申请',
   no: '算了',
   declined: '想打夜场，总监没接',
+  declinedLine: '……那就算了吧',
   started: (w: string) => `${w} 19:00 听证`,
-  startHint: '四件事，先做哪件都行',
   practice: '先跟我握一个，练练手',
   practiceMem: '陪总监练了握手',
-  waitAtGate: (n: string) => `${n}明早在大门口等你练握手`,
-  recommend: (n: string) => `${n}最想打夜场，去找找`,
-  findWitness: (n: string) => `${n}肯来作证 →`,
-  noWitness: (n: string) => `${n}最想打夜场；好感 ≥7 才肯来`,
-  leaveLines: ['看了报纸……算了', '牌子说得在理，算了', '我不掺和了'],
-  absentShort: '你没到场（−0.15）',
+  meetAtGate: '明早我在大门口等你',
+  /** 来找你的人随口提的名字（传闻，不指路） */
+  rumor2: (a: string, b: string) => `${a}和${b}也念叨夜场`,
+  rumor1: (a: string) => `${a}也念叨夜场`,
   practiceAgain: '再来一次！',
   signLabel: '聊·签名',
   pledgeLabel: '聊·作证',
@@ -89,40 +80,52 @@ const TXT = {
   podiumLabel: '上台',
   askSign: '帮俱乐部签个名？',
   signed: '在夜场灯请愿书上签了名',
-  tips: {
-    soft: '老人家，轻轻握',
-    firm: '打球的人，握紧点',
-    shy: '生人，金色很窄',
-    practice: '练手：握砸了不算',
-    none: '两只手在金色里碰上',
-  },
   okLines: ['签！早该开到十点', '晚上才凉快', '算我一个', '好，我签'],
-  soft: '……软绵绵的，再说吧',
-  hard: '哎哟！手都捏疼了',
+  /** 握砸了：他自己的反应就是教学（老人嫌捏疼、打球的嫌软、生人缩手） */
+  react: {
+    soft: { soft: '……软绵绵的，再说吧', firm: '手跟没吃饭似的', shy: '……我们又不熟', none: '……软绵绵的，再说吧' },
+    hard: { soft: '哎哟，老骨头经不起捏！', firm: '哎哟！手劲不小', shy: '你干嘛！', none: '哎哟！手都捏疼了' },
+  },
   hurt: '握手被捏疼了',
+  /** 肯作证的人见了总监 */
+  wave: ['总监！听说要开听证会？', '总监，夜场的事我听说了', '总监！有啥要帮忙的？'],
   pledgeTitle: (n: string) => `请${n}来作证？`,
   pledgeWhen: (w: string) => `${w} 19:00 到场`,
-  pledgeCost: '欠个人情',
   ask: '请来',
   pledgeNo: '我们还没那么熟',
-  pledgeMem: '答应来听证会作证（欠个人情）',
+  pledgeNoMem: '总监请我作证，没答应',
+  /** 答应了：一句话里带着人情 */
+  pledgeYes: (w: string) => [`行，${w}我去。回头你也帮我一把`, `${w}见。这回算你欠我的`, `我去！下回轮到我找你`],
+  pledgeMem: '答应来听证会作证，总监欠我个人情',
   noticeTitle: '登听证公告',
   noticeRows: ['小广告', '整版'],
   noMoney: '账上的钱不够',
   noticeDone: (t: number) => (t === 2 ? '整版登好了' : '小广告登好了'),
   noSigns: '牌子都立完了',
+  boardTitle: (w: string) => `请愿书 · ${w} 19:00`,
+  boardEmpty: '还没有人签',
   chairCall: '俱乐部，请上台',
   chairOpen: '开会。俱乐部请讲',
   dirPitch: '夜场灯，想开到十点',
   neighborsLine: '太亮了，还吵！',
+  /** 看了牌子 / 报纸、听了证人以后离席的街坊 */
+  leaveEarly: ['看了报纸……算了', '牌子说得在理', '我不掺和了'],
+  leaveAfter: ['……他说得也对', '算了算了', '那就开吧'],
   chairVote: '表决',
   yesVote: '同意 ✋',
   noVote: '反对',
   chairVerdict: { '22': '批了：开到十点', '21': '批了：开到九点', none: '驳回。半年后再来' } as const,
+  /** 差一点时委员说的人话（不写差几分） */
+  remark: {
+    witness: '来作证的人不多啊',
+    crowd: '支持的人来得少了点',
+    neighbors: '街坊的意见不小啊',
+  } as Record<Remark, string>,
   verdict: { '22': '灯开到 22:00', '21': '灯开到 21:00', none: '驳回 · 半年后再来' } as const,
   absent: '没去听证会',
+  absentLine: '俱乐部的人都没来',
   stamp: (v: string) => `球场灯开到 ${v}:00`,
-  /** 证人为什么要夜场（按身份） */
+  /** 证人为什么要夜场（按身份；记忆里没有可说的时才用） */
   reason: {
     member: '白天四十度，只能晚上打',
     coach: '孩子们放学才来上课',
@@ -133,22 +136,6 @@ const TXT = {
     guest: '晚上打球的人越来越多',
     kid: '我想晚上也能打',
   } as Record<string, string>,
-  short: {
-    witness: (n: number) => `再 ${n} 位证人`,
-    sign: (n: number) => `再签 ${n} 个名`,
-    signs: (n: number) => `再立 ${n} 块牌子`,
-    notice: (n: number) => (n === 1 ? '登个小广告' : '登整版'),
-    unit: { witness: '证人', sign: '签名', signs: '牌子', notice: '公告' } as const,
-  },
-  hints: {
-    take: '大门口拿牌子（一次 3 块）',
-    place: '把牌子立到牌位上',
-    sign: '找头上有 ! 的人签名',
-    witness: '好感 ≥7 的人肯作证',
-    notice: '去报社登公告',
-    hearing: '19:00 去市政厅大厅',
-    offer: '会员在等你回话',
-  },
 };
 
 /** 牌位在哪（锚点 + 偏移，米）：模拟只认名字，位置在这里定 */
@@ -164,8 +151,6 @@ const SLOT_AT: Record<SlotId, { anchor: string; dx: number; dz: number }> = {
 const DEPOT = { anchor: 'gate', dx: -1.5, dz: -6 };
 /** 能找来签名 / 作证的人离总监多远才算（米） */
 const NEAR = 22;
-/** 大厅里坐几个你的人（座位一共 15 个） */
-const SEATS_MAX = 15;
 /** 一个人从门口走到座位用几分钟（游戏钟） */
 const WALK_MIN = 6;
 /** 18:30 开始进场，19:00 前坐齐 */
@@ -203,39 +188,24 @@ export function presentRally(host: GameHost): void {
   const personOf = (id: string) => cast?.person(id) ?? CAST.get(id);
   const canvas = document.getElementById('c') as HTMLCanvasElement;
   const wait = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
-  /**
-   * 结果卡是自己画的（拔河条），不在 kit 的卡片队列里：收盘卡、别的卡开着时先等它收起（第 1 轮评判：结果卡和收盘卡叠在一起），最多等 30 秒。
-   * kit.card 自己排队，不用等
-   */
-  const waitClear = async () => {
-    for (let i = 0; i < 120 && document.querySelector('.kit-dock'); i++) await wait(250);
-  };
 
-  let hintI = 0;
   const ui = mountRallyUi({
     play,
     canvas,
-    onPanelTap: () => {
+    onBoardTap: () => {
       const st = s();
-      if (st.phase === 'offer') {
-        void showOffer();
-        return;
-      }
-      const todo: [string, string][] = [];
-      if (st.phase === 'rally') {
-        if (day() === st.hearingDay) todo.push([TXT.hints.hearing, ICON.hall]);
-        if (st.held > 0) todo.push([TXT.hints.place, ICON.sign]);
-        else if (slotsLeft(st) > 0) todo.push([TXT.hints.take, ICON.sign]);
-        if (st.signed.length < SIGN_GOAL) todo.push([TXT.hints.sign, ICON.excl]);
-        if (st.pledged.length < WIT_GOAL) todo.push([TXT.hints.witness, ICON.heart]);
-        if (st.notice === 0) todo.push([TXT.hints.notice, ICON.paper]);
-        todo.push([TXT.hints.hearing, ICON.hall]);
-      }
-      if (!todo.length) return;
-      const [t, ic] = todo[hintI++ % todo.length];
-      hud.pop(t, ic as never, 2.4);
+      if (st.phase !== 'rally') return;
+      const names = st.signed.map((id) => personOf(id)?.nameZh ?? folkName(id));
+      void kit.sheet({
+        title: TXT.boardTitle(TXT.when(st.hearingDay - day())),
+        rows: names.length
+          ? names.map((n) => ({ icon: ICON.hand, text: n }))
+          : [{ icon: ICON.hand, text: TXT.boardEmpty }],
+      });
     },
   });
+  /** 镇上的生人（不是演员表的人）的名字 */
+  const folkName = (id: string) => stage?.townFolk.find((t) => t.id === id)?.name ?? '镇民';
 
   /** 头顶（世界点）：人 → 头顶上方；点 → 往上 dy */
   const headOf = (o: THREE.Object3D | null, at?: THREE.Vector3, dy = 2.2) => {
@@ -261,36 +231,39 @@ export function presentRally(host: GameHost): void {
     return new THREE.Vector3(x0, nav().height(x0, z0) ?? 0, z0);
   };
 
-  // ── 和总监的交情（证人说话、答应作证时）──
-  /** 人物卡"最近"里最近一条好的记忆 → 他自己说的一句（"第 2 天 · 总监和汉娜打了一局" → "昨天总监和我打了一局"） */
-  const fromMemory = (id: string): string | null => {
+  // ── 和总监的交情（证人说话、答应作证时）：全从这个人自己的事里取（S7 陪过的、陪练、人物卡"最近"、签名的先后），不用通用句 ──
+  /** 人物卡"最近"里好的记忆 → 他自己说的话（"第 2 天 · 总监和汉娜打了一局" → "昨天总监和我打了一局"），新的在前 */
+  const fromMemory = (id: string): string[] => {
     const p = personOf(id);
     const mems = cast?.memories(id) ?? [];
-    for (let i = mems.length - 1; i >= 0; i--) {
+    const out: string[] = [];
+    for (let i = mems.length - 1; i >= 0 && out.length < 2; i--) {
       const m = mems[i];
-      if (m.favor <= 0 || /作证|欠|试玩/.test(m.text)) continue;
+      if (m.favor <= 0 || /作证|欠|试玩|请愿|握手|夜场/.test(m.text)) continue;
       let t = m.text.replace(/^第 \d+ 天 · /, '').split(/[，（(]/)[0];
       if (p) t = t.split(p.nameZh).join('我');
+      if (!t || out.some((o) => o.endsWith(t))) continue;
       const ago = day() - m.day;
       const when = ago <= 0 ? '今天' : ago === 1 ? '昨天' : '上回';
-      if (t.startsWith('总监')) return `${when}${t}`.slice(0, 16);
-      return `${when}${t}`.slice(0, 16);
+      out.push(`${when}${t}`.slice(0, 16));
     }
-    return null;
+    return out;
   };
-  const bond = (id: string): string => {
-    const memo = s().memo?.[id];
-    if (memo) return `上回总监陪我${memo}`;
-    if (s().asker === id && s().practiced) return '昨天总监陪我练了握手';
-    const fm = fromMemory(id);
-    if (fm) return fm;
-    if (s().signed[0] === id) return '请愿书第一个是我签的';
-    if (s().asker === id) return '是我去找的总监';
-    const f = cast?.favor(id) ?? 5;
-    if (f >= 9) return '总监是我的老朋友';
-    if (f >= 8) return '总监待我们不薄';
-    return '我信得过总监';
+  /** 他能说的交情（最具体的在前）：S7 陪他做过的 → 陪练 → 记忆 → 签名的先后 → 来找你的 */
+  const bonds = (id: string): string[] => {
+    const st = s();
+    const out: string[] = [];
+    const memo = st.memo?.[id];
+    if (memo) out.push(`上回总监陪我${memo}`);
+    if (st.asker === id && st.practiced) out.push('总监头一个握手是跟我练的');
+    out.push(...fromMemory(id));
+    const k = st.signed.indexOf(id);
+    if (k === 0) out.push('请愿书第一个是我签的');
+    else if (k > 0) out.push(`请愿书上第 ${k + 1} 个是我`);
+    if (st.asker === id) out.push('是我去找的总监');
+    return out;
   };
+  const bond = (id: string): string => bonds(id)[0] ?? reason(id);
   const reason = (id: string) => TXT.reason[personOf(id)?.role ?? 'member'] ?? TXT.reason.member;
 
   // ── 球场灯（clubclay、clubcourts 的灯杆）：许可几点就几点关 ──
@@ -329,24 +302,25 @@ export function presentRally(host: GameHost): void {
     if (n) host.day.rescanLamps();
   });
 
-  /** 来找你的人推荐的证人：名单里（不含他自己）好感最高的那个 */
-  const recommend = (): string | null => {
+  /** 来找你的人随口提的名字：会员里（不含他自己、已经答应的）好感最高的两个——肯来的多半在里头，但不保证 */
+  const rumorNames = (): string[] => {
     const st = s();
-    if (st.phase !== 'rally' || !cast) return null;
-    let best: string | null = null;
-    let bf = -1;
-    for (const id of askers()) {
-      if (id === st.asker || st.pledged.includes(id)) continue;
-      const f = cast.favor(id);
-      if (f > bf) {
-        bf = f;
-        best = id;
-      }
-    }
-    return best;
+    if (!cast) return [];
+    return askers()
+      .filter((id) => id !== st.asker && !st.pledged.includes(id))
+      .map((id) => ({ id, f: cast.favor(id) }))
+      .sort((a, b) => b.f - a.f)
+      .slice(0, 2)
+      .map((x) => personOf(x.id)?.nameZh ?? '');
+  };
+  const rumorLine = () => {
+    const n = rumorNames();
+    return n.length >= 2 ? TXT.rumor2(n[0], n[1]) : n.length ? TXT.rumor1(n[0]) : null;
   };
 
-  // ── 有人来找：卡在拇指区；接了先陪他练一次握手 ──
+  // ── 有人来找：走来访队列（host.visits，INTEG 在做）；没有就自己出卡。接了先陪他练一次握手 ──
+  type Visits = { push(v: { who: string; f: string; card: KitCard }): Promise<string | null> | undefined };
+  const visits = (host as unknown as { visits?: Visits }).visits;
   let offerOpen = false;
   async function showOffer() {
     if (offerOpen || s().phase !== 'offer') return;
@@ -361,49 +335,46 @@ export function presentRally(host: GameHost): void {
     if (near) setAsker(g, near.b.id);
     const id = s().asker;
     const person = id ? personOf(id) : undefined;
-    const obj = id ? (cast?.objOf(id) ?? null) : null;
-    const who = person ? whoOfPerson(person) : null;
-    if (obj) ui.say('asker', headOf(obj), TXT.offerLine, who, 4);
-    else hud.pop(TXT.offerLine, ICON.bulb as never, 3.5);
-    const r = await kit.card({
+    const card: KitCard = {
       icon: ICON.bulb,
-      who: obj ?? undefined,
+      who: id ?? undefined,
       title: `${person?.nameZh ?? '会员'}：${TXT.offerTitle}`,
-      rows: [
-        { icon: ICON.bulb, text: '20:00 → 22:00？' },
-        { icon: ICON.hall, text: TXT.started(TXT.when(1)) },
-      ],
+      rows: [{ icon: ICON.hall, text: TXT.started(TXT.when(1)) }],
       buttons: [
-        { id: 'no', label: TXT.no, icon: ICON.heart0 },
+        { id: 'no', label: TXT.no },
         { id: 'yes', label: TXT.yes, primary: true, icon: ICON.hall },
       ],
-    });
+    };
+    let r: string | null;
+    const queued = id ? visits?.push({ who: id, f: 's8', card }) : undefined;
+    if (queued) r = await queued;
+    else {
+      const obj = id ? (cast?.objOf(id) ?? null) : null;
+      if (obj) ui.say('asker', headOf(obj), TXT.offerLine, person ? whoOfPerson(person) : null, 4);
+      else hud.pop(TXT.offerLine, ICON.bulb as never, 3.5);
+      r = await kit.card({ ...card, who: obj ?? id ?? undefined });
+    }
     offerOpen = false;
+    const obj = id ? (cast?.objOf(id) ?? null) : null;
+    const who = person ? whoOfPerson(person) : null;
     if (r === 'yes' && accept(g)) {
-      kit.stamp(ICON.hall, TXT.started(TXT.when(s().hearingDay - day())));
       sync();
       refreshPeople();
-      // 练手：他就在身边就当场握一个
       const a = id ? asks.get(id) : undefined;
-      const rec = recommend();
-      const recName = rec ? (personOf(rec)?.nameZh ?? '') : '';
       if (id && a && obj && obj.getWorldPosition(new THREE.Vector3()).distanceTo(host.director.position) < 8) {
+        // 练手：他就在身边就当场握一个；握完随口提一两个名字
         await wait(1900);
         ui.say('asker', headOf(obj), TXT.practice, who, 2.5);
         await wait(900);
         await doSign(id, a);
-        if (rec && obj) {
-          await wait(1200);
-          ui.say('asker', headOf(obj), TXT.recommend(recName), who, 3.2);
-        }
       } else {
-        // 他不在身边：明天一早在大门口等你练握手（stand-in，见 syncStandIn）
-        setTimeout(() => hud.pop(TXT.waitAtGate(person?.nameZh ?? '会员'), ICON.hand as never, 3.2), 1900);
-        if (rec) setTimeout(() => hud.pop(TXT.recommend(recName), ICON.heart as never, 3.2), 5400);
+        // 他不在身边：第二天一早在大门口等你练手（stand-in，见 syncStandIn）；名字到时候他再提
+        if (obj) ui.say('asker', headOf(obj), TXT.meetAtGate, who, 3.2);
+        else hud.pop(`${person?.nameZh ?? '会员'}：${TXT.meetAtGate}`, ICON.hand as never, 3.2);
       }
     } else if (r === 'no' && decline(g)) {
       if (id && cast) cast.nudge(id, -0.5, TXT.declined);
-      if (obj) kit.float(obj, '-0.5', 'loss', ICON.heart);
+      if (obj) ui.say('asker', headOf(obj), TXT.declinedLine, who, 2.4);
     }
     sync();
   }
@@ -483,8 +454,7 @@ export function presentRally(host: GameHost): void {
             canPickUp: () => s().held > 0 && !s().placed.includes(id),
             onPickUp: () => {
               if (!placeSign(g, id)) return;
-              const w = SLOT_WEIGHT[id];
-              kit.float(p, `+${w}`, 'gain', w > 1 ? ICON.sign2 : ICON.sign);
+              kit.float(p, '✓', 'gain', ICON.sign);
               sync();
             },
           }),
@@ -524,21 +494,28 @@ export function presentRally(host: GameHost): void {
     for (;;) {
       const practice = isPractice(s(), id);
       const spec = gripSpec(id, favor, practice);
-      const tip = practice ? TXT.tips.practice : spec.hint ? TXT.tips[spec.hint] : TXT.tips.none;
-      const v = await ui.grip({ who, name, zone: spec.zone, rise: spec.rise, tip });
+      // 卡上不写"老人家轻轻握"（第 0 条）：玩家看人判断；握错了他的反应就是教学
+      const v = await ui.grip({ who, name, zone: spec.zone, rise: spec.rise });
       if (v === null) break;
       const r = sign(g, id, v, favor, name);
       const anchor = a.obj ?? a.at;
       if (r === 'ok') {
-        kit.float(anchor, `${s().signed.length}/${SIGN_GOAL}`, 'gain', ICON.hand);
+        kit.float(anchor, '✓', 'gain', ICON.hand);
         if (isPerson && cast) cast.nudge(id, 0.2, practice ? TXT.practiceMem : TXT.signed);
         ui.say(`p:${id}`, askHead(a), pickOf(TXT.okLines), who, 2.4);
+        if (practice) {
+          // 练完手随口提一两个名字（传闻，不指路），在大门口等的那位说完再走
+          standKeep = performance.now() + 7000;
+          const rumor = rumorLine();
+          if (rumor) setTimeout(() => ui.say(`p:${id}`, askHead(a), rumor, who, 3.6), 2600);
+        }
         break;
       }
-      ui.say(`p:${id}`, askHead(a), r === 'soft' ? TXT.soft : TXT.hard, who, 2.4);
+      if (r === null) break;
+      ui.say(`p:${id}`, askHead(a), TXT.react[r][spec.hint ?? 'none'], who, 2.6);
       kit.float(anchor, '✗', 'loss', ICON.no);
       if (practice && tries++ < 3) {
-        await wait(1200);
+        await wait(1300);
         ui.say(`p:${id}`, askHead(a), TXT.practiceAgain, who, 1.6);
         await wait(600);
         continue;
@@ -551,38 +528,39 @@ export function presentRally(host: GameHost): void {
     refreshPeople();
     sync();
   }
+  /** 问过、没答应作证的（这一轮集结里不再问） */
+  const declinedPledge = new Set<string>();
   async function doPledge(id: string, a: Ask) {
     if (busy || !cast) return;
     busy = true;
     const p = cast.person(id);
     const who = whoFor(id);
     const name = p?.nameZh ?? a.name;
-    ui.say(`p:${id}`, askHead(a), bond(id), who, 3);
+    const willing = cast.favor(id) >= WIT_FAVOR;
+    // 肯来的人先说一句交情；不熟的只客气一句
+    ui.say(`p:${id}`, askHead(a), willing ? bond(id) : '嗯？', who, 3);
     hud.focus(a.obj ?? a.at);
+    // 按钮上只写当下确定要付的：什么都不付（人情不写，用他答应时的话和之后的态度演）
     const r = await kit.card({
       icon: ICON.heart,
       who: a.obj ?? id,
       title: TXT.pledgeTitle(name),
-      rows: [
-        { icon: ICON.hall, text: TXT.pledgeWhen(TXT.when(s().hearingDay - day())) },
-        { icon: ICON.heart, text: TXT.pledgeCost, value: -PLEDGE_COST },
-      ],
+      rows: [{ icon: ICON.hall, text: TXT.pledgeWhen(TXT.when(s().hearingDay - day())) }],
       buttons: [
         { id: 'no', label: TXT.no },
-        { id: 'ask', label: TXT.ask, primary: true, icon: ICON.heart },
+        { id: 'ask', label: TXT.ask, primary: true, icon: ICON.mic },
       ],
     });
     busy = false;
     hud.focus(null);
     if (r !== 'ask') return;
     const res = pledge(g, id, cast.favor(id));
-    const anchor = a.obj ?? a.at;
     if (res === 'yes') {
       cast.nudge(id, -PLEDGE_COST, TXT.pledgeMem);
-      kit.float(anchor, `${s().pledged.length}/${WIT_GOAL}`, 'favor', ICON.heart);
-      ui.say(`p:${id}`, askHead(a), `${TXT.when(s().hearingDay - day())}我一定到`, who, 2.6);
+      ui.say(`p:${id}`, askHead(a), pickOf(TXT.pledgeYes(TXT.when(s().hearingDay - day()))), who, 3);
     } else if (res === 'no') {
-      kit.float(anchor, `♥${WIT_FAVOR}`, 'loss', ICON.heart0);
+      declinedPledge.add(id);
+      cast.nudge(id, 0, TXT.pledgeNoMem);
       ui.say(`p:${id}`, askHead(a), TXT.pledgeNo, who, 2.4);
     }
     refreshPeople();
@@ -590,9 +568,16 @@ export function presentRally(host: GameHost): void {
   }
   /** 来找你的人不在身边时：他在大门口等你练握手（用他的长相建一个，练完就走） */
   let standIn: THREE.Object3D | null = null;
+  let standKeep = 0;
   const syncStandIn = () => {
     const st = s();
-    const want = st.phase === 'rally' && !!st.asker && !st.practiced && !st.signed.includes(st.asker);
+    // 第二天一早（6:00 起）才在大门口等；接下来的那晚他不在身边就是不在
+    const want =
+      st.phase === 'rally' &&
+      !!st.asker &&
+      (!st.practiced || performance.now() < standKeep) &&
+      day() > st.startDay &&
+      minute() >= 6 * 60;
     if (want && !standIn && st.asker) {
       const at = spot('gate', -4, 3.5);
       if (!at) return;
@@ -626,9 +611,14 @@ export function presentRally(host: GameHost): void {
         if (standIn && b.id === st.asker) continue;
         if (b.obj.getWorldPosition(tmpV).distanceTo(p0) > NEAR) continue;
         const name = personOf(b.id)?.nameZh ?? b.id;
-        if (!st.pledged.includes(b.id) && (cast?.favor(b.id) ?? 0) >= WIT_FAVOR)
-          want.set(b.id, { mode: 'pledge', obj: b.obj, at: null, name });
-        else if (canSign(g, b.id)) want.set(b.id, { mode: 'sign', obj: b.obj, at: null, name });
+        // 作证：肯来的人（他见了总监会招呼，不标）+ 签过名的会员（问了才知道肯不肯：玩家自己试）
+        const canAsk =
+          !st.pledged.includes(b.id) &&
+          !declinedPledge.has(b.id) &&
+          personOf(b.id)?.role === 'member' &&
+          ((cast?.favor(b.id) ?? 0) >= WIT_FAVOR || st.signed.includes(b.id));
+        if (canSign(g, b.id)) want.set(b.id, { mode: 'sign', obj: b.obj, at: null, name });
+        else if (canAsk) want.set(b.id, { mode: 'pledge', obj: b.obj, at: null, name });
       }
       if (standIn && st.asker && canSign(g, st.asker) && standIn.getWorldPosition(tmpV).distanceTo(p0) < NEAR)
         want.set(st.asker, { mode: 'sign', obj: standIn, at: null, name: personOf(st.asker)?.nameZh ?? '' });
@@ -678,7 +668,8 @@ export function presentRally(host: GameHost): void {
       id: 's8:notice',
       at: () => at,
       radius: 1.6,
-      priority: 7,
+      // 比总编的"聊聊"（S3，7）高：集结期间站在桌前先是登公告
+      priority: 8,
       label: () => (s().phase === 'rally' && s().notice < 2 ? TXT.noticeLabel : ''),
       canUse: () => s().phase === 'rally' && s().notice < 2 && !busy,
       autoUse: true,
@@ -686,17 +677,22 @@ export function presentRally(host: GameHost): void {
         busy = true;
         const st = s();
         const price = (t: 1 | 2) => NOTICE[t - 1].price - (st.notice ? NOTICE[st.notice - 1].price : 0);
+        // 按钮上只写钱（第 0 条）：不写星、不写效果
         const r = await kit.card({
           icon: ICON.paper,
           title: TXT.noticeTitle,
-          rows: [
-            ...(st.notice < 1 ? [{ icon: ICON.paper, text: TXT.noticeRows[0], stars: 1, value: -price(1) }] : []),
-            { icon: ICON.paper, text: TXT.noticeRows[1], stars: 2, value: -price(2) },
-          ],
           buttons: [
             { id: 'no', label: TXT.no },
-            ...(st.notice < 1 ? [{ id: '1', label: TXT.noticeRows[0] }] : []),
-            { id: '2', label: TXT.noticeRows[1], primary: true },
+            ...(st.notice < 1
+              ? [{ id: '1', label: TXT.noticeRows[0], icon: ICON.paper, gives: [{ icon: 'coin', value: -price(1) }] }]
+              : []),
+            {
+              id: '2',
+              label: TXT.noticeRows[1],
+              icon: ICON.paper,
+              primary: true,
+              gives: [{ icon: 'coin', value: -price(2) }],
+            },
           ],
         });
         busy = false;
@@ -738,20 +734,28 @@ export function presentRally(host: GameHost): void {
   };
   if (hall) play.addBlocker(() => (hallOn ? hall.blockers() : null));
   // 开会、握手、问话时：场景里的人不抢动作键、点屏幕也不选人（cast.mute）
-  cast?.mute(() => running || busy || ui.gripping);
+  // 集结期间总监跟前有能签名 / 作证的人：也静音（第 2 轮评判："说话"抢了签名键）
+  let nearAsk = false;
+  cast?.mute(() => running || busy || ui.gripping || nearAsk);
   /** 镇民的长相：演员表里的常客（regular），按顺序借（签了名的镇上生人、"看了牌子 / 报纸来的"、会离席的街坊） */
   const LOOKS = CAST.roster()
     .filter((p) => p.tier === 'regular' && p.look.body === 'adult' && p.role !== 'kid')
     .map((p) => p.id);
+  /** 今晚两边的人头：开过会了按结果，没开按估算（答应的都来、总监到场）；和 s8-rally.ts 的 tally 是同一笔账 */
+  const tonight = () => {
+    const st = s();
+    const r = st.result && st.result.day === day() ? st.result : null;
+    if (r) return { left: r.left, right: r.right, walkout: 0, swayed: 0, supporters: r.supporters };
+    const f = forecast(g);
+    return { left: f.left, right: f.right, walkout: f.walkout, swayed: f.swayed, supporters: turnout(g).supporters };
+  };
   /**
-   * 大厅里左边坐谁（第 2 轮评判：眼睛看到的要和结果一致）：真人（到场的证人、签了名的会员、签了名的镇上生人）在前，
-   * 不够按支持度补"看了牌子、报纸来的"镇民。人数 = crowdLeft(支持度)，真人比它多就都坐
+   * 大厅里左边坐谁（第 3 版：人头就是结果）：到场的证人、签了名的会员、签了名的镇上生人（借常客的长相）在前，
+   * 再补"看了牌子、报纸来的"镇民，一共 tonight().left 个
    */
   const crowd = (): { key: string; look: string | null; real: boolean }[] => {
     const st = s();
-    const r = st.result && st.result.day === day() ? st.result : null;
-    const t = r ?? turnout(g);
-    const support = r ? r.support + (r.present ? 0 : ABSENT) : forecast(g).support;
+    const t = tonight();
     const out: { key: string; look: string | null; real: boolean }[] = [];
     const used = new Set<string>();
     for (const id of t.supporters)
@@ -765,25 +769,18 @@ export function presentRally(host: GameHost): void {
       return LOOKS[li++] ?? null;
     };
     for (const id of st.signed) if (!personOf(id)) out.push({ key: id, look: nextLook(), real: true });
-    const n = Math.max(out.length, crowdLeft(support));
-    for (let i = out.length; i < n; i++) out.push({ key: `fill:${i}`, look: nextLook(), real: false });
-    return out.slice(0, SEATS_MAX);
+    for (let i = out.length; i < t.left; i++) out.push({ key: `fill:${i}`, look: nextLook(), real: false });
+    return out.slice(0, Math.max(0, t.left));
   };
-  /** 右边：烘好的（劝不走的）+ 会离席的（被牌子、公告劝动的，开会时说"算了"走掉） */
-  const rightSide = () => {
-    const st = s();
-    const r = st.result && st.result.day === day() ? st.result : null;
-    const stay = r ? r.stay : forecast(g).stay;
-    return { stay, leave: r ? 0 : st.neighbors - stay };
-  };
-  const leavers: Friend[] = [];
+  /** 右边：烘好的（留到最后的）+ 会离席的（开会时看了牌子 / 报纸走的、听完证人走的；演出里站起来走出门） */
+  const leavers: (Friend & { when: 'early' | number })[] = [];
   let leaveKey = '';
   const syncHall = () => {
     if (!hall) return;
     const st = s();
-    const tonight = st.phase === 'rally' && day() === st.hearingDay && minute() >= HEARING_AT - 60;
+    const tonightOn = st.phase === 'rally' && day() === st.hearingDay && minute() >= HEARING_AT - 60;
     const after = !!st.result && st.result.present && st.result.day === day() && minute() < 22 * 60;
-    const on = tonight || after || running;
+    const on = tonightOn || after || running;
     if (!on) {
       if (hallOn) hall.setHearing(false);
       hallOn = false;
@@ -794,8 +791,8 @@ export function presentRally(host: GameHost): void {
       return;
     }
     if (running) return;
-    const side = rightSide();
-    seats = hall.setHearing(true, { neighbors: side.stay });
+    const t = tonight();
+    seats = hall.setHearing(true, { neighbors: t.right });
     hallOn = true;
     if (!seats) return;
     const list = crowd();
@@ -829,25 +826,47 @@ export function presentRally(host: GameHost): void {
         state: '',
       });
     });
-    // 会离席的街坊：坐在烘好的那几个后面，开会时站起来走掉
-    const lk = `${side.stay}:${side.leave}`;
+    // 会离席的街坊：坐在烘好的那几个后面；先走的（牌子、报纸）在前，听完证人走的按证人的先后
+    const lk = `${t.right}:${t.walkout}:${t.swayed}`;
     if (lk !== leaveKey) {
       leaveKey = lk;
       for (const l of leavers.splice(0)) l.obj.removeFromParent();
-      for (let i = 0; i < side.leave; i++) {
-        const seat = seats.neighbors[side.stay + i];
+      for (let i = 0; i < t.walkout + t.swayed; i++) {
+        const seat = seats.neighbors[t.right + i];
         if (!seat) break;
-        const obj = host.makePerson(LOOKS[LOOKS.length - 1 - i] ?? null, 'adult');
+        const obj = hall.makeNeighbor?.() ?? host.makePerson(LOOKS[LOOKS.length - 1 - i] ?? null, 'adult');
         obj.userData.setProp?.(null);
         obj.traverse((o) => {
           o.castShadow = false;
         });
         host.scene.add(obj);
-        const f: Friend = { id: `leave:${i}`, obj, seat, arrive: 0, mode: 'auto', state: '' };
+        const when = i < t.walkout ? ('early' as const) : Math.floor((i - t.walkout) / WIT_SWAY);
+        const f = { id: `leave:${i}`, obj, seat, arrive: 0, mode: 'script' as const, state: '' as const, when };
         sitDown(f);
         leavers.push(f);
       }
     }
+  };
+  /** 街坊离席：一个接一个站起来、沿东边的过道走出门（第一个人嘟囔一句） */
+  const walkOut = async (list: Friend[], lines: readonly string[]) => {
+    if (!hall || !list.length) return;
+    const cx = hall.door[0];
+    const mirror = (p: [number, number]): [number, number] => [2 * cx - p[0], p[1]];
+    list.forEach((f, i) => {
+      const last = hall.lane[hall.lane.length - 1];
+      const path: [number, number][] = [
+        [f.seat[0], mirror(last)[1]],
+        ...[...hall.lane].reverse().map(mirror),
+        hall.door,
+      ];
+      setTimeout(async () => {
+        if (i === 0) ui.say('nleave', headOf(f.obj, undefined, 1.7), pickOf(lines), null, 2);
+        for (const p of path)
+          await walkTo(f, p, Math.max(0.25, Math.hypot(p[0] - f.obj.position.x, p[1] - f.obj.position.z) / 2.6));
+        f.obj.visible = false;
+      }, i * 380);
+    });
+    await wait(1600 + list.length * 380);
   };
   /** 从门口到座位的路（世界坐标折线） */
   const pathTo = (seat: [number, number]): [number, number][] => {
@@ -910,6 +929,7 @@ export function presentRally(host: GameHost): void {
       }
       ud.update?.(dt);
     }
+    for (const l of leavers) l.obj.userData.update?.(dt);
     for (const c of seats?.committee ?? []) c.userData.update?.(dt);
   };
   /** 演出里让一个人走到某处（真实时间，秒） */
@@ -943,37 +963,24 @@ export function presentRally(host: GameHost): void {
     });
   }
 
-  const tugOf = (p: HearingResult['parts'], oppose: number, absent: number): TugData => ({
-    parts: p,
-    weight: { ...WEIGHT },
-    oppose,
-    absent,
-    win21: WIN_21,
-    win22: WIN_22,
-  });
-  const shortText = (sh: Short | null): string | null => {
-    if (!sh) return null;
-    const what = TXT.short[sh.task](sh.n);
-    return sh.alone ? `${what}，就到 ${sh.next}:00` : `离 ${sh.next}:00 还差不少：${what}`;
-  };
+  /** 结果卡：讲发生了什么（主席 / 委员的话），不讲差几分 */
   const showResult = async (r: HearingResult) => {
-    await waitClear();
-    const st = s();
-    await ui.result({
+    const line = !r.present ? TXT.absentLine : r.remark ? TXT.remark[r.remark] : TXT.chairVerdict[r.result];
+    await kit.card({
       icon: r.result === 'none' ? ICON.no : ICON.bulb,
       title: `${r.present ? '' : `${TXT.absent} · `}${TXT.verdict[r.result]}`,
       stars: r.result === '22' ? 3 : r.result === '21' ? 2 : undefined,
-      tug: tugOf(r.parts, r.oppose, r.present ? 0 : ABSENT),
-      legend: [
-        { key: 'witness', text: `作证 ${r.attended.length}/${WIT_GOAL}` },
-        { key: 'sign', text: `签名 ${st.signed.length}/${SIGN_GOAL}` },
-        { key: 'signs', text: `牌子 ${st.placed.length}/${SLOT_IDS.length}` },
-        { key: 'notice', text: `公告 ${st.notice ? '★'.repeat(st.notice) : '—'}` },
-        { key: 'oppose', text: `反对 ${r.neighbors} 户` },
-      ],
-      short: shortText(r.short),
+      rows: [{ icon: ICON.hall, text: `「${line}」` }],
+      buttons: [{ id: 'ok', label: '好', primary: true }],
     });
     if (r.result !== 'none') kit.stamp(ICON.bulb, TXT.stamp(r.result));
+  };
+
+  /** 横屏时镜头往北收：上排观众不被切掉（大厅的取景框只留观众席到讲台） */
+  const frameHall = (on: boolean) => {
+    if (!hall?.view) return;
+    if (on && innerWidth > innerHeight) play.setView(hall.view(true));
+    else play.setView(hall.view(false));
   };
 
   async function runHearing(auto: boolean) {
@@ -981,6 +988,7 @@ export function presentRally(host: GameHost): void {
     running = true;
     syncHall();
     const seatsNow = seats;
+    const early = leavers.filter((l) => l.when === 'early');
     // 先定结果（纯模块），再演
     const r = hold(g, true);
     if (!r || !seatsNow) {
@@ -994,17 +1002,25 @@ export function presentRally(host: GameHost): void {
       ui.say('chair', headOf(chair, undefined, 1.9), TXT.chairCall, null, 2);
       await wait(1500);
     }
-    await hud.iris.run(() => play.teleport(px, pz, 0));
+    await hud.iris.run(() => {
+      play.teleport(px, pz, 0);
+      frameHall(true);
+    });
     const live = r.attended.map((id) => friends.get(id)).filter((f): f is Friend => !!f);
-    const dur = 6 + live.length * 6.5 + 9;
+    const dur = 8 + live.length * 8 + 11;
     play.busy({ name: 's8:hearing', dur, pose: 'idle' });
     const chairHead = headOf(seatsNow.committee[1], undefined, 1.9);
     beat = 'open';
     ui.say('chair', chairHead, TXT.chairOpen, null, 2.4);
     await wait(2500);
+    // 看了牌子、报纸的街坊：一开会就"算了"，起身走人
+    if (early.length) {
+      beat = 'walkout';
+      await walkOut(early, TXT.leaveEarly);
+    }
     ui.say('dir', dirHead, TXT.dirPitch, null, 2.4);
     await wait(2600);
-    // 证人：一个个站出来、转向镜头，说他和你的交情、他为什么要夜场
+    // 证人：一个个站出来、转向镜头，说他和你的交情（他自己的事），说完街坊里又有人走
     const [sx, sz] = hall.speakAt;
     for (const [wi, f] of live.entries()) {
       beat = `witness:${wi}`;
@@ -1014,18 +1030,20 @@ export function presentRally(host: GameHost): void {
       f.obj.rotation.y = 0;
       hud.focus(f.obj);
       const head = headOf(f.obj, undefined, 2.2);
-      kit.float(head(), '♥', 'favor', ICON.heart);
-      ui.say('w', head, bond(f.id), who, 2.1);
-      await wait(2200);
-      ui.say('w', head, reason(f.id), who, 2.1);
-      await wait(2300);
+      const said = bonds(f.id);
+      ui.say('w', head, said[0] ?? reason(f.id), who, 2.3);
+      await wait(2400);
+      ui.say('w', head, said[1] ?? reason(f.id), who, 2.3);
+      await wait(2500);
       hud.focus(null);
       await walkTo(f, f.seat, 0.9);
       sitDown(f);
       f.mode = 'auto';
+      const gone = leavers.filter((l) => l.when === wi);
+      if (gone.length) await walkOut(gone, TXT.leaveAfter);
     }
-    // 街坊嚷一句
-    const nb = seatsNow.neighbors;
+    // 还坐着的街坊嚷一句
+    const nb = seatsNow.neighbors.slice(0, r.right);
     beat = 'neighbors';
     if (nb.length) {
       const n0 = new THREE.Vector3(nb[0][0], 1.9, nb[0][1]);
@@ -1043,9 +1061,16 @@ export function presentRally(host: GameHost): void {
       const yes = i < votes;
       if (yes) c.userData.pose?.('call', 0.45);
       ui.say(`vote${i}`, headOf(c, undefined, 2.3), yes ? TXT.yesVote : TXT.noVote, null, 4.2 - i * 0.7);
-      await wait(700);
+      await wait(800);
     }
     await wait(900);
+    // 差一点：投反对的那位委员说一句人话
+    if (r.remark) {
+      beat = 'remark';
+      const c = seatsNow.committee[Math.min(2, votes)];
+      ui.say('remark', headOf(c, undefined, 2.3), TXT.remark[r.remark], null, 2.6);
+      await wait(2700);
+    }
     beat = 'verdict';
     ui.say('chair', chairHead, TXT.chairVerdict[r.result], null, 2.6);
     await wait(2400);
@@ -1067,6 +1092,9 @@ export function presentRally(host: GameHost): void {
     }
     beat = 'result';
     await showResult(r);
+    frameHall(false);
+    for (const l of leavers.splice(0)) l.obj.removeFromParent();
+    leaveKey = '';
     beat = '';
     running = false;
     sync();
@@ -1077,44 +1105,55 @@ export function presentRally(host: GameHost): void {
     if (!r.present) void showResult(r);
   });
 
-  // ── 左上进度栏 + 小拔河条 ──
-  const panelRows = (): PanelRow[] | null => {
-    const st = s();
-    if (st.phase === 'offer') return [{ icon: ICON.bulb, text: '?', hot: true }];
-    if (st.phase === 'rally') {
-      const left = st.hearingDay - day();
-      const when = left > 0 ? TXT.when(left) : minute() < HEARING_AT ? `今晚 ${hhmm(HEARING_AT)}` : '现在！';
-      return [
-        { icon: ICON.hall, text: when, hot: left <= 0 },
-        { icon: ICON.hand, text: `${st.signed.length}/${SIGN_GOAL}`, done: st.signed.length >= SIGN_GOAL },
-        {
-          icon: ICON.sign,
-          text: `${st.placed.length}/${SLOT_IDS.length}${st.held ? ` ·${st.held}` : ''}`,
-          done: st.placed.length >= SLOT_IDS.length,
-          hot: st.held > 0,
-        },
-        { icon: ICON.heart, text: `${st.pledged.length}/${WIT_GOAL}`, done: st.pledged.length >= WIT_GOAL },
-        { icon: ICON.paper, text: st.notice ? '★'.repeat(st.notice) : '—', done: st.notice === 2 },
-      ];
-    }
-    if (st.result && st.result.day === day() && st.result.result !== 'none')
-      return [{ icon: ICON.bulb, text: hhmm(lightsUntil()) }];
-    return null;
-  };
-  const panelTug = (): [TugData, string] | null => {
-    const st = s();
-    if (st.phase !== 'rally') return null;
-    const f = forecast(g);
-    const sh = shortfall(st, st.pledged.length, true, st.neighbors);
-    const text = !sh ? '→ 22:00' : `再${sh.task === 'notice' ? '登' : sh.n}${TXT.short.unit[sh.task]}→${sh.next}`;
-    return [tugOf(parts(st, st.pledged.length), f.oppose, 0), text];
-  };
+  // ── 签名板（左下）：集结期间一直在，签一个名多一行字迹 ──
   const sync = () => {
-    const t = panelTug();
-    ui.panel(running ? null : panelRows(), t?.[0] ?? null, t?.[1]);
+    const st = s();
+    ui.board(st.phase === 'rally' && !running ? st.signed.length : null);
     syncSigns();
     syncSlotInteractions();
+    syncStandIn();
     syncHall();
+  };
+
+  // ── 肯作证的人见了总监：转过来招呼一声、冒个心（每人每天一次；不标、不指路）──
+  const waved = new Map<string, number>();
+  const waveCheck = () => {
+    const st = s();
+    if (st.phase !== 'rally' || !cast || busy || running) return;
+    const p0 = host.director.position;
+    for (const b of cast.bound()) {
+      if (isKid(b.kind) || personOf(b.id)?.role !== 'member') continue;
+      if (st.pledged.includes(b.id) || declinedPledge.has(b.id) || waved.get(b.id) === day()) continue;
+      if (cast.favor(b.id) < WIT_FAVOR) continue;
+      if (b.obj.getWorldPosition(tmpV).distanceTo(p0) > 9) continue;
+      waved.set(b.id, day());
+      const head = new THREE.Vector3();
+      b.obj.userData.lookAt?.(head.copy(p0).setY(p0.y + 1.6));
+      setTimeout(() => b.obj.userData.lookAt?.(null), 4000);
+      ui.say(`wave:${b.id}`, headOf(b.obj), pickOf(TXT.wave), whoFor(b.id), 3);
+      kit.float(headOf(b.obj, undefined, 2.4)(), '♥', 'favor', ICON.heart);
+      return;
+    }
+  };
+
+  // ── 头顶标记：走注意力预算（host.attention，INTEG 在做）；没有就自己画，最多 3 个（最近的）──
+  type Attention = { mark(key: string, at: THREE.Vector3 | null, icon?: string): void };
+  const attention = (host as unknown as { attention?: Attention }).attention;
+  const attKeys = new Set<string>();
+  const showMarks = (list: { key: string; at: THREE.Vector3; icon: string }[]) => {
+    if (!attention) {
+      ui.marks(list);
+      return;
+    }
+    const keep = new Set<string>();
+    for (const m of list) {
+      const k = `s8:${m.key}`;
+      keep.add(k);
+      attention.mark(k, m.at, m.icon);
+    }
+    for (const k of attKeys) if (!keep.has(k)) attention.mark(k, null);
+    attKeys.clear();
+    for (const k of keep) attKeys.add(k);
   };
 
   let acc = 0;
@@ -1140,6 +1179,9 @@ export function presentRally(host: GameHost): void {
     if (acc < 0.4) return;
     acc = 0;
     refreshPeople();
+    const p0 = host.director.position;
+    nearAsk = st.phase === 'rally' && [...asks.values()].some((a) => askAt(a).distanceTo(p0) < 3.5);
+    waveCheck();
     sync();
   });
   host.onFrame((dt) => {
@@ -1147,27 +1189,20 @@ export function presentRally(host: GameHost): void {
     if (hallOn) stepFriends(dt, false);
     const st = s();
     const marks: { key: string; at: THREE.Vector3; icon: string }[] = [];
+    // 只有能签名的人头上有 !（签满了就没有了）；作证的人不标
     for (const [id, a] of asks)
-      marks.push({
-        key: id,
-        at: markAt(id, askAt(a), a.obj ? 2.5 : 2.2),
-        icon: a.mode === 'sign' ? ICON.excl : ICON.heart,
-      });
-    // 人头上的标记只给最近的 8 个（远处的一片 ! 是噪点）
-    const p0 = host.director.position;
-    marks.sort((a, b) => a.at.distanceToSquared(p0) - b.at.distanceToSquared(p0));
-    marks.length = Math.min(marks.length, 8);
+      if (a.mode === 'sign') marks.push({ key: id, at: markAt(id, askAt(a), a.obj ? 2.5 : 2.2), icon: ICON.excl });
     if (st.phase === 'rally' && st.held === 0 && slotsLeft(st) > 0 && depotAt)
       marks.push({ key: 'depot', at: markAt('depot', depotAt, 1.9), icon: ICON.sign });
     if (st.phase === 'rally' && st.held > 0)
       for (const id of SLOT_IDS)
         if (!st.placed.includes(id))
-          marks.push({
-            key: `slot:${id}`,
-            at: markAt(`slot:${id}`, slotAt(id), 1.3),
-            icon: SLOT_WEIGHT[id] > 1 ? ICON.sign2 : ICON.sign,
-          });
-    ui.marks(ui.gripping || running ? [] : marks);
+          marks.push({ key: `slot:${id}`, at: markAt(`slot:${id}`, slotAt(id), 1.3), icon: ICON.sign });
+    // 同屏最多 3 个（注意力预算），给最近的
+    const p0 = host.director.position;
+    marks.sort((a, b) => a.at.distanceToSquared(p0) - b.at.distanceToSquared(p0));
+    marks.length = Math.min(marks.length, 3);
+    showMarks(ui.gripping || running ? [] : marks);
     ui.frame();
   });
 
@@ -1182,6 +1217,12 @@ export function presentRally(host: GameHost): void {
     depot: () => depotAt?.toArray() ?? null,
     hall: () => (hall ? { origin: hall.origin, podium: hall.podium, door: hall.door } : null),
     seats: () => (seats ? { friends: friends.size, neighbors: seats.neighbors.length } : null),
+    /** 大厅两边：左边坐着的人（看得见的）、右边还坐着的街坊（烘好的 + 没走的） */
+    sides: () => ({
+      left: [...friends.values()].filter((f) => f.obj.visible && f.state === 'seated').length,
+      right: tonight().right + leavers.filter((l) => l.obj.visible).length,
+    }),
+    tally: () => forecast(g),
     friends: () => [...friends.values()].map((f) => ({ id: f.id, state: f.state, mode: f.mode })),
     running: () => running,
     beat: () => beat,

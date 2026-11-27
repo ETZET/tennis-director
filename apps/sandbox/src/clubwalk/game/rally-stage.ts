@@ -29,6 +29,10 @@ export interface RallyHall {
   inside(x: number, z: number): boolean;
   /** 听证会布置开着时挡路的（委员台、讲台）：play.addBlocker 用 */
   blockers(): { x: number; z: number; r: number }[];
+  /** 镜头的取景框（世界坐标）：hearing = 开会时往北收（横屏不切掉上排观众）；否则 = 平时店里的那个 */
+  view?(hearing: boolean): { x0: number; x1: number; z0: number; z1: number };
+  /** 建一个会离席的街坊（素衣服，同烘好的那几个；没烘、已经按山谷的规矩准备好材质；自己 scene.add、摆姿势） */
+  makeNeighbor?(): THREE.Object3D;
   /** 听证会布置：开（同样的街坊数再调不重建）/ 关（回到平时的办事大厅） */
   setHearing(on: boolean, cfg?: { neighbors: number }): HallSeats | null;
 }
