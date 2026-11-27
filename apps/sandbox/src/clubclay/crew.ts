@@ -49,14 +49,16 @@ export interface ClayCrew {
   /** 等久了：门外的会员跺脚、来回走 */
   impatient(on: boolean): void;
   /**
-   * 门外等的会员的反应（不写字：HUD 只画心情泡，点了才看整句）：1 点头（这一样弄好了）· 2 皱眉 ·
-   * 3 / 4 / 5 一句经验（先拖后扫 / 扫完又拖把线盖了 / 水浇在一处积了水）· 6 白等了
+   * 门外等的会员的反应（HUD 只画心情泡，点泡才看整句）：1 点头（这一样弄好了）· 2 摇头皱眉 ·
+   * 3 / 4 / 5 / 7 老会员说一句经验（先拖后扫 / 扫完又拖把线盖了 / 水浇在一处积了水 / 边走边浇水匀）· 6 白等了
    */
   react(kind: number): void;
-  /** 后场有几格积水（进场的会员皱眉、站位往里挪） */
+  /** 后场有几格积水：多出来的时候门外的会员摇头；进场时绕开、站位往里挪 */
   puddles(n: number): void;
   /** 这一样弄好了：后场上闪一下（一阵小土星 / 水星） */
   flash(): void;
+  /** 卡住了：(x, z)（世界）那件东西上冒一小簇亮点（不带字的提示） */
+  glint(x: number, z: number): void;
   /** 拖垫压过 (x, z)（世界）宽 w 米：后场散着的球被推走 */
   sweepBalls(x: number, z: number, w: number): void;
   /** 喷灌按定时转一阵 */
@@ -209,20 +211,39 @@ export function createClayCrew(o: {
     text ? play.bubble(`crew:${key}`, w.obj, text, 2.2) : play.bubble(`crew:${key}`, null);
 
   let puddleN = 0;
+  /** 会员说的话（心情泡按字挑图标：漂亮 = 心、哎呀 = 不耐烦、水 = 水滴、感叹号 = !） */
   const REACT: Record<number, string> = {
     1: '漂亮',
     2: '哎呀',
-    3: '先拖后扫，对路',
-    4: '哎呀，线又盖上了',
-    5: '哎呀，水别对着一处浇',
+    3: '先拖平再扫线，线一下就亮了！',
+    4: '哎呀，扫完又拖，线又盖住了',
+    5: '水别对着一处浇，积成一滩了',
     6: '哎呀，白等了',
+    7: '边走边浇，水就匀了！',
+  };
+  /** 头上的动作：点头 / 摇头 / 探头看场子（叠在姿势上，一段时间） */
+  const gest = members.map(() => ({ kind: '' as '' | 'nod' | 'shake' | 'look', t: 0, dur: 0 }));
+  const headOf = (o: THREE.Object3D): THREE.Object3D | null => {
+    let h: THREE.Object3D | null = (o.userData.headBone as THREE.Object3D | undefined) ?? null;
+    if (!h) {
+      o.traverse((c) => {
+        if (!h && c.userData.part === 'skin-head') h = c.parent;
+      });
+      o.userData.headBone = h;
+    }
+    return h;
+  };
+  const gesture = (i: number, kind: 'nod' | 'shake' | 'look', dur: number) => {
+    gest[i] = { kind, t: 0, dur };
   };
   const react = (kind: number) => {
-    const m = members[kind === 1 ? 1 : 0];
+    const i = kind === 1 ? 1 : 0;
+    const m = members[i];
     if (!m.obj.visible || !REACT[kind]) return;
-    // 探头看一眼场子
-    m.obj.rotation.y = -Math.PI / 2;
-    play.say(m.obj, REACT[kind], kind >= 3 ? 2.6 : 1.4);
+    // 转过来看一眼场子
+    if (state.crowd === 1) m.obj.rotation.y = -Math.PI / 2;
+    gesture(i, kind === 1 || kind === 3 || kind === 7 ? 'nod' : 'shake', 1.4);
+    play.say(m.obj, REACT[kind], kind >= 3 ? 3 : 1.4);
   };
   /** 一阵小星：后场上随机十几处往上蹦一下 */
   const flash = () => {
@@ -232,6 +253,15 @@ export function createClayCrew(o: {
       d.on = true;
       d.p.set(FAR.x + BACK.x0 + rnd() * (BACK.x1 - BACK.x0), 0.1, FAR.z + BACK.z0 + rnd() * (BACK.z1 - BACK.z0));
       d.v.set((rnd() - 0.5) * 0.6, 2.6 + rnd() * 1.2, (rnd() - 0.5) * 0.6);
+    }
+  };
+  const glint = (x: number, z: number) => {
+    for (let k = 0; k < 6; k++) {
+      const d = drops[dropNext];
+      dropNext = (dropNext + 1) % DROPS;
+      d.on = true;
+      d.p.set(x + (rnd() - 0.5) * 0.6, 0.15, z + (rnd() - 0.5) * 0.6);
+      d.v.set((rnd() - 0.5) * 0.4, 2.2 + rnd() * 0.8, (rnd() - 0.5) * 0.4);
     }
   };
   const crowd = (c: Crowd) => {
@@ -377,6 +407,7 @@ export function createClayCrew(o: {
 
   let impatient = false;
   let stompT = 0;
+  const lookT = [2.5, 5.5];
   let wearAcc = 0;
   const update = (dt: number) => {
     // 会员
@@ -402,6 +433,34 @@ export function createClayCrew(o: {
         m.obj.rotation.y = -Math.PI / 2 + Math.sin(stompT * 1.3 + (m === members[0] ? 0 : 2)) * 0.9;
       } else pose(m, 'idle');
       m.obj.userData.update?.(dt);
+      // 等着的时候隔一阵探头看看场子（总监在干活，他们在看）
+      const i = members.indexOf(m);
+      const g = gest[i];
+      if (!g.kind && state.crowd === 1 && !impatient && m.after === 'idle' && !m.path.length) {
+        lookT[i] -= dt;
+        if (lookT[i] <= 0) {
+          lookT[i] = 5 + rnd() * 4;
+          gesture(i, 'look', 1.8);
+        }
+      }
+      if (g.kind) {
+        g.t += dt;
+        const head = headOf(m.obj);
+        const k = Math.min(1, g.t / g.dur);
+        const env = Math.sin(Math.PI * k);
+        if (g.kind === 'nod' && head) head.rotation.x = 0.35 * Math.max(0, Math.sin(g.t * 11)) * env;
+        if (g.kind === 'shake' && head) head.rotation.y = 0.5 * Math.sin(g.t * 14) * env;
+        if (g.kind === 'look') {
+          // 身子往场里倾、头探出去
+          m.obj.rotation.y = -Math.PI / 2;
+          if (head) head.rotation.x = 0.25 * env;
+          m.obj.position.x = (m.after === 'idle' ? DOOR_OUT[i][0] : m.obj.position.x) - 0.18 * env;
+        }
+        if (g.t >= g.dur) {
+          g.kind = '';
+          if (head) head.rotation.set(0, 0, 0);
+        }
+      }
     }
     // 打球的人在底线后磨土（下一个高峰前又是"打完一场"的样子）
     wearAcc += dt;
@@ -500,8 +559,11 @@ export function createClayCrew(o: {
     react,
     flash,
     puddles: (n) => {
+      // 多了一滩：门外等的会员摇头（不写字；第一次吃亏时游戏层另让老会员说一句）
+      if (n > puddleN && state.crowd === 1 && members[0].obj.visible) gesture(0, 'shake', 1.2);
       puddleN = n;
     },
+    glint,
     impatient: (on) => {
       impatient = on;
     },

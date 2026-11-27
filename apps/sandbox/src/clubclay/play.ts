@@ -678,6 +678,12 @@ export function setupClayPlay(o: {
       case 'clay.react':
         crew.react(v);
         break;
+      case 'clay.hint': {
+        // 卡住了：那件工具上冒一小簇亮点（0 拖垫 · 1 扫线刷 · 2 卷盘上的喷头），不带字
+        const at = v === 1 ? brush.position : v === 2 ? nozzleWorld() : mat.position;
+        crew.glint(at.x, at.z);
+        break;
+      }
       case 'clay.impatient':
         crew.impatient(v > 0);
         break;

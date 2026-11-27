@@ -1,16 +1,18 @@
 // S1 顶岗 + S2 熟练：红土（clubclay）、硬地（clubcourts）、中心球场（clubstadium）、喷泉广场（clubplaza）。子代理 JOBS-A 负责。
-// 玩家视角和取舍：docs/lab/2026-11-26-stier/jobs-grounds.md。第 2 版只开红土（OPEN_GROUND_POSTS），另外三个的场景接口留着。
+// 玩家视角和取舍：docs/lab/2026-11-26-stier/jobs-grounds.md。第 2、3 版只开红土（OPEN_GROUND_POSTS），另外三个的场景接口留着。
 //
 // 演出只做这几件事（数都在 clubsite/game 里算）：
 //   - 高峰开始：叫场景把后场"弄乱"（tune <post>.mess）、约场的会员到门外等（<post>.crowd 1）、有喷灌就转一阵（<post>.spray）；
-//     等着的会员头上挂一个"等"（kit.mark：人在画面外就贴着画面边）；等过 WAIT_OK 分钟跺脚（<post>.impatient）、标记变红。
-//   - 总监在高峰里拿起这个场景的工具（probe()._work）→ startShift；左上一条（kit.bar）；每 SAMPLE_MIN 游戏分钟按 probe() 采样；
+//     等着的会员头上挂一个"等"（host.attention?.mark，没有就 kit.mark：人在画面外就贴着画面边）；等过 WAIT_OK 分钟跺脚（<post>.impatient）、标记变红。
+//   - 总监在高峰里拿起这个场景的工具（probe()._work）→ startShift；左上一条（kit.bar，只有岗位 + 时间）；每 SAMPLE_MIN 游戏分钟按 probe() 采样；
 //     每项都到 READY → 提前收班（剩下的时间按干完的样子补样，最后一份交 endShift）；到点 S1 先发 s1/shift-due，这时交最后一份。
 //     一班里总监在岗位范围内：场景里的人不抢动作键（cast.mute）；人物卡开着：这一班的钟停走（pauseShift）。
 //   - 收班（s1/shift-end）→ 拇指区结果卡；能教人了，卡上多一个"教一个人"。约场的人进场打球（<post>.crowd 2）。
 //   - 活的计数（core/chore）→ 头上冒 +1；熟练到档（s2/unlock）→ kit.stamp + 按拿到的奖励改场景参数（tune）。
 //   - 教出员工（s2.staffed）→ 场景里站一个员工（<post>.staff 1），高峰里他拖场（staff 2），高峰过 40 分钟记他那一班（S2 的 staffShift，
 //     分数 STAFF_SCORE）。总监在高峰里拿起工具 = 接手：员工走开（staff 0），这一班按总监干的算。
+//   - 不把答案写出来（review-2 第 0 条）：一项到线 → 场景把这一样收齐、闪一下、门外的会员点头（<post>.settle）；
+//     第一次摸对 / 吃亏 → 老会员说一句（<post>.react）+ 日志"因为……"；结果卡的标题是会员的一句话；卡住 20 秒 → 工具上冒亮点（<post>.hint）。
 //   - 高峰过了这里一班也没人顶 → 约场的人走掉（crowd 3）+ 日志一行（missedRush）。
 import * as THREE from 'three';
 import type { Game } from '../../clubsite/game';
@@ -61,7 +63,10 @@ const TIPS: Record<string, { text: string; react: number }> = {
   order: { text: '因为先拖平、再扫线，线一遍就干净了', react: 3 },
   cover: { text: '因为扫完线又拖了一遍，线又被土盖住了', react: 4 },
   puddle: { text: '因为水管对着一处浇太久，底线后面积了水', react: 5 },
+  even: { text: '因为边走边浇，后场湿得匀、没积水', react: 7 },
 };
+/** 高峰里在红土上空着手站了这么久（真实秒）：拖垫上冒一小簇亮点（不带字的提示） */
+const STUCK_SEC = 20;
 
 interface PostView {
   region: string;
@@ -178,6 +183,8 @@ interface Shift {
   rushStart: number;
   /** 这一班里线最好到过多少（之后掉下去 = 扫完又被拖垫盖了） */
   linesMax: number;
+  /** 这一班里已经"收齐"过的项（每项只收一次、只点一次头） */
+  settled: Set<string>;
 }
 
 export function presentJobsGrounds(host: GameHost): void {
@@ -311,14 +318,10 @@ export function presentJobsGrounds(host: GameHost): void {
     return out;
   };
 
-  const showBar = (p: GroundPost, elapsed: number, dims: Record<string, number>) => {
+  /** 条上只有岗位和时间：做得怎么样看场子和门外的人，不报分（review-2 第 0 条） */
+  const showBar = (p: GroundPost, elapsed: number) => {
     const def = POSTS_GROUNDS[p];
-    if (!def) return;
-    const tier = tierOf(p);
-    // 条上只有岗位和时间：做得怎么样看场子和门外的人，不报分（review-2 第 0 条）
-    void tier;
-    void dims;
-    kit.bar({ icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) });
+    if (def) kit.bar({ icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) });
   };
 
   const tryStart = () => {
@@ -345,13 +348,14 @@ export function presentJobsGrounds(host: GameHost): void {
         rush: rushKey(ri),
         rushStart: def.rush[ri][0],
         linesMax: 0,
+        settled: new Set(),
       };
       kit.float(host.director, takeOver ? TXT.takeOver : TXT.start, 'plain', VIEWS[p].icon);
       if (takeOver) setOnce(p, 'staff', 'staff', 0);
       const dims = dimsNow(p);
       shift.dims = dims;
       sample(g, dims);
-      showBar(p, 0, dims);
+      showBar(p, 0);
       return;
     }
   };
@@ -407,7 +411,7 @@ export function presentJobsGrounds(host: GameHost): void {
     const elapsed = g.s.clock.minute - run.at;
     const dims = dimsNow(p);
     shift.dims = dims;
-    showBar(p, elapsed, dims);
+    showBar(p, elapsed);
     // 一项刚到线：不冒勾。场景把这一块收齐、闪一下，门外的会员点头（tune settle）
     const tier = tierOf(p);
     const SETTLE = ['smooth', 'lines', 'damp'];
@@ -415,10 +419,12 @@ export function presentJobsGrounds(host: GameHost): void {
       const si = SETTLE.indexOf(d.id);
       if (si < 0) continue;
       const ok = (dims[d.id] ?? 0) >= (READY[p][d.id] ?? 0.85);
-      if (ok && !shift.okDims.has(d.id)) {
+      if (ok && !shift.okDims.has(d.id) && !shift.settled.has(d.id)) {
+        shift.settled.add(d.id);
         tune(p, `${p}.settle`, si);
-        // 第一次摸对：先拖平、后扫线
+        // 第一次摸对：先拖平、后扫线；边走边浇、没积水
         if (d.id === 'lines' && shift.okDims.has('smooth')) tip(p, 'order');
+        if (d.id === 'damp' && (dims.puddle ?? 1) >= 1) tip(p, 'even');
       }
       if (ok) shift.okDims.add(d.id);
       else shift.okDims.delete(d.id);
@@ -515,8 +521,34 @@ export function presentJobsGrounds(host: GameHost): void {
     sync(p);
   });
 
+  /** 高峰里在岗位上空着手站久了：工具上闪一下（不写字） */
+  let stuck = 0;
+  const stuckHint = (dt: number) => {
+    const p = OPEN_GROUND_POSTS.find((q) => {
+      const def = POSTS_GROUNDS[q];
+      const me = host.director.position;
+      return (
+        !!def &&
+        VIEWS[q].inside(me.x, me.z) &&
+        canStart(g, q).ok &&
+        mem[q].done !== rushKey(rushIndex(def, g.s.clock.minute))
+      );
+    });
+    const v = p ? view(p) : null;
+    if (!p || shift || !v?.visible || (v.jobs?.probe?.()._work ?? 0) > 0) {
+      stuck = 0;
+      return;
+    }
+    stuck += dt;
+    if (stuck >= STUCK_SEC) {
+      stuck = STUCK_SEC - 6;
+      tune(p, `${p}.hint`, 0);
+    }
+  };
+
   let syncT = 0;
   host.onStep((dt) => {
+    stuckHint(dt);
     syncT -= dt;
     if (syncT <= 0) {
       syncT = 0.25;
