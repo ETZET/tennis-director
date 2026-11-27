@@ -28,20 +28,17 @@ import {
   hear,
   invite,
   away as isAway,
-  isWorker,
   meetPerson,
   party,
   peekWish,
   portion,
   postName,
-  REP_PER_MIN,
   reasonOf,
   reloadParty,
   type S7State,
   taOf,
   type WishDef,
   type WishDone,
-  waitingWord,
 } from '../../clubsite/game/s7-wishes';
 import { type KitRow, registerActionIcon } from '../../clubsite/hud';
 import type { BaseCtx } from '../../clubsite/render/ctx';
@@ -59,7 +56,6 @@ const TXT = {
   card: '名片',
   back: (ta: string) => `让${ta}回去`,
   closedPost: (post: string) => `${post}关门`,
-  repPer10: (r: number) => `声望 −${r}/10分`,
   waiting: '摊前在等',
   people: (n: number) => `${n} 人`,
   perPortion: '每份',
@@ -83,14 +79,10 @@ const TXT = {
   complain: ['人呢？', '关门了？', '等半天了…', '怎么没人？'],
   giveUp: ['算了…', '不等了', '下次吧'],
   grumble: '昨天的客人都跑了…',
-  rep: (r: number) => `声望 −${r}`,
   lostRow: (n: number) => `${n} 个客人扑空`,
   memo: (ta: string, w: WishDef) => `总监陪${ta}${w.text.replace(/^想/, '')}`,
-  pct: (p: number) => `${Math.round(p * 100)}%`,
-  hearts: (d: number, g: number) => `${d}/${g}`,
   reopen: '回去开门',
   closeUp: '收摊！',
-  lostBiz: (n: number) => (n ? `${n} 个客人扑空 · 少做的生意` : '少做的生意'),
   /** 回头看你时动作键上的字 */
   momentLabel: (w: WishDef, ta: string) => (w.kind === 'see' && w.pose === 'clap' ? '一起鼓掌' : `回应${ta}`),
   /** 陪着的动作键 */
@@ -424,23 +416,21 @@ export function presentWishes(host: GameHost): void {
       return Math.hypot(p.x - x, p.z - z) < 7;
     });
   }
-  const repPer10 = Math.round(REP_PER_MIN * 10 * 10) / 10;
   cast.cardRow((id) => {
     const person = cast?.person(id);
     if (!eligible(person)) return null;
-    const t = taOf(person);
     // 跟着的人：做到哪了 + 让他回去
     if (party(g).includes(id)) {
       const v = peekWish(g, id);
       const w = v?.wish;
       return {
         icon: w?.icon ?? 's7.heart',
-        text: w ? `${reasonOf(person, w, minute())} · ${TXT.pct(v?.prog ?? 0)}` : TXT.full,
+        text: w ? reasonOf(person, w, minute()) : TXT.full,
         buttons: [
           {
             id: 'back',
             icon: 'hand',
-            label: TXT.back(t),
+            label: TXT.back(name(id)),
             gives: isAway(g, id) ? [{ icon: 's7.closed', value: TXT.reopen }] : undefined,
             onTap: () => {
               dismiss(g, id, 'sent');
@@ -451,7 +441,7 @@ export function presentWishes(host: GameHost): void {
       };
     }
     const v = hear(g, person);
-    if (v.full) return { icon: 's7.heart', text: `${TXT.full} · ${TXT.hearts(v.done, v.goal)}` };
+    if (v.full) return { icon: 's7.heart', text: TXT.full };
     if (v.tired) return { icon: 's7.zzz', text: TXT.tired };
     const w = v.wish;
     if (!w) return null;
@@ -463,20 +453,13 @@ export function presentWishes(host: GameHost): void {
     const call = !near && met;
     const can = canInvite(g, person, !call);
     let text = reasonOf(person, w, minute());
-    if (v.prog > 0) text += ` · ${TXT.pct(v.prog)}`;
     if (can.why === 'party') text += ` · ${TXT.partyFull}`;
     if (can.why === 'night') text += ` · ${TXT.night}`;
     if (!can.ok) return { icon: w.icon, text };
-    // 按钮上的代价：几件到好朋友、吃的一共多少钱、在岗的人：岗位关门（声望 / 10 分钟）、岗位前在等几个人
-    // （按钮上地方小：不写"1–3 分钟"，时间写在说明里）
-    const gives: { icon: string; value: number | string }[] = [{ icon: 's7.heart', value: TXT.hearts(v.done, v.goal) }];
+    // 按钮上只写总监现在付的（review-2 第 0 条）：吃的钱。离岗的后果（岗位关门、摊前的人扑空）由世界演：
+    // 他喊"收摊！"、盖布，摊前的人张望、抱怨、走掉，第二天有人来找你
+    const gives: { icon: string; value: number | string }[] = [];
     if (w.kind === 'eat' && w.cost) gives.push({ icon: 'coin', value: -w.cost * w.need });
-    if (isWorker(person) && open()) {
-      gives.push({ icon: 's7.closed', value: `−${repPer10}/10分` });
-      const p = obj ? objPos(obj) : null;
-      const n = p ? waitingAt(p.x, p.z, id).length : 0;
-      if (n) gives.push({ icon: 's7.party', value: `${waitingWord(person).slice(0, 2)}${n}人` });
-    }
     return {
       icon: w.icon,
       text,
@@ -484,7 +467,7 @@ export function presentWishes(host: GameHost): void {
         {
           id: 'go',
           icon: call ? 'hand' : 's7.heart',
-          label: call ? TXT.call(t) : TXT.go(t),
+          label: call ? TXT.call(name(id)) : TXT.go(name(id)),
           gives,
           onTap: () => {
             const o = cast?.objOf(id) ?? obj;
@@ -640,7 +623,7 @@ export function presentWishes(host: GameHost): void {
     } else {
       hearts(obj, 3);
       follow.flash(r.who, 'clap', 1.2);
-      hud.pop(`${name(r.who)} ♥ ${TXT.hearts(r.done, r.goal)}`, 's7.heart', 2.4);
+      hud.pop(name(r.who), 's7.heart', 2.4);
       const person = cast?.person(r.who);
       play.say(obj, r.tired || !r.next ? TXT.tiredBye : person ? reasonOf(person, r.next, minute()) : r.next.text, 3.2);
     }
@@ -901,8 +884,9 @@ export function presentWishes(host: GameHost): void {
         rows.push(r);
         continue;
       }
-      rows.push({ icon: 's7.closed', text: r.text, value: TXT.rep(c.rep) });
-      rows.push({ icon: 's7.party', text: TXT.lostBiz(c.lost), value: `≈ −${c.money}` });
+      // 说发生了什么，不报声望和少赚多少（review-2 第 0 条）
+      rows.push({ icon: 's7.closed', text: r.text });
+      if (c.lost) rows.push({ icon: 's7.party', text: TXT.lostRow(c.lost) });
     }
     return origSheet({ ...sh, rows });
   };
