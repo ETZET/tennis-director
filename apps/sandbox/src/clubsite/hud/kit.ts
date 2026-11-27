@@ -15,7 +15,7 @@
 //     按钮可以写代价：{ id, label, icon, gives: [{ icon: 'coin', value: 40 }, { icon: 'heart', value: -3 }] }（第 2 轮加的可选字段）；
 //     ≥ 2 个按钮的卡点外面不关（抖一下），纯通知卡点外面就关
 //   await kit.wheel(人或点, [{ id, icon, label }], { multi }) // 围着一个点的图标转盘（开方、勾违规）；返回选了的 id[]（点转盘外面 = null）
-//     按住在盘之间滑，名字牌贴在按着的盘外侧；在盘上松手 = 选，滑回中间松手 = 不选（转盘还开着）
+//     每个盘下面常驻名字（≤ 4 个字）；按住在盘之间滑，按着的盘和它的名字牌变色；在盘上松手 = 选，滑回中间松手 = 不选（转盘还开着）
 //   kit.stamp('cart', '场地小车')                             // 解锁：右上角一枚徽章落下 + 一行字（几个连着来就排队）
 //   await kit.sheet({ title, rows, total })                  // 收盘结算卡（一行一个图标 + 一句 + 钱，一行行亮出来，总数滚上去）
 //   kit.log(lines)                                            // 因果日志（右下"日志"按钮开），按天分组，新的在上
@@ -26,7 +26,7 @@ import type { Anchor, Play } from '../play';
 import { PAL } from '../render/palette';
 import { COIN_KEYS, CREAM, hex, INK, INK_SHADOW, PALE_SUN } from './colors';
 import { textCanvas } from './font';
-import { ICONS, iconSpriteOf, MINI, miniSpriteOf } from './icons';
+import { ICONS, iconRows, iconSpriteOf, MINI, miniSpriteOf, registerIcons } from './icons';
 import { actIcon, costChip, px, SHEET_CSS, tap } from './sheet';
 import { blit, rasterize, type Sprite, spriteCanvas } from './sprite';
 
@@ -119,6 +119,9 @@ const TXT = {
   pick: '选好了',
   idle: '今天没人在岗、没有客人，账不动',
 };
+
+// 碎心（好感跌了）：心中间一道裂缝，两半错开一格
+registerIcons({}, { heartBreak: iconRows('.RR.RR.', 'RWRR.Rr', 'RRR.RRr', '.RR.Rr.', '..R.r..', '...r...') });
 
 const ramp = (k: keyof typeof PAL, i: 0 | 1 | 2) => PAL[k].ramp[i];
 /**
@@ -267,6 +270,10 @@ const CSS = `
 .kit-wheel .opt .tick{align-self:start;justify-self:end;margin:2px 0 0 0}
 .kit-wheel .lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);pointer-events:none}
 .kit-wheel .lbl .kit-ti{font-size:13px}
+.kit-wheel .nm{position:absolute;transform:translateX(-50%);pointer-events:none;white-space:nowrap;padding:0 4px;font:700 11px/16px "PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif;letter-spacing:0;
+  color:${ink};background:${cream};box-shadow:1px 0 0 0 ${ink},-1px 0 0 0 ${ink},0 1px 0 0 ${ink},0 -1px 0 0 ${ink},0 2px 0 0 ${shadow}}
+.kit-wheel .nm.down{background:${ink};color:${cream}}
+.kit-wheel.pressing .nm:not(.down){opacity:.7}
 .kit-wheel .okb{position:absolute;left:0;top:0;transform:translate(-50%,0);white-space:nowrap}
 
 /* 解锁：上方一枚徽章落下来 */
@@ -452,6 +459,10 @@ function valueTone(v: number | string): number {
  * 一项代价（按钮上、人物卡的游戏行上都用这一个）：小图标 + 点阵数（costChip，正绿负红），或者一两个字（"明天"、"半天"），墨字。
  * 代价图标的约定：coin 钱、heart 好感、clock 花时间、director 占用总监、risk 以后的风险、stall / net / … 那样东西。
  */
+/** 按钮上能写的代价：总监当下确定要付的钱、时间、占用总监（review-2 第 0 条：后果不预先写） */
+export const PAID_NOW = new Set(['coin', 'clock', 'director']);
+const paidNow = (g: { icon: string }) => PAID_NOW.has(g.icon);
+
 export function giveChip(g: { icon: string; value: number | string }): HTMLElement {
   const d = document.createElement('div');
   d.className = 'kit-give';
@@ -578,10 +589,15 @@ export function mountKit(o: MountKitOpts): HudKit {
   // ── 浮动数字 ──
   const buildFloat = (text: string, tone: Tone, icon?: string) => {
     const el = div('kit-float pop');
+    // 好感不飘数（review-2 第 0 条，用户 2026-11-27）：只一颗心（涨）或碎心（跌），传进来的数不画
+    if (tone === 'favor') {
+      const down = text.trim().startsWith('-') || text.trim().startsWith('−');
+      el.appendChild(miniEl(down ? 'heartBreak' : (icon ?? 'heart')));
+      return el;
+    }
     const ic = icon ?? TONE_ICON[tone];
     if (ic) el.appendChild(miniEl(ic));
-    const col =
-      tone === 'favor' || tone === 'gain' ? (text.trim().startsWith('-') ? TONE.loss : TONE.gain) : TONE[tone];
+    const col = tone === 'gain' ? (text.trim().startsWith('-') ? TONE.loss : TONE.gain) : TONE[tone];
     el.appendChild(num(text, col));
     return el;
   };
@@ -681,7 +697,9 @@ export function mountKit(o: MountKitOpts): HudKit {
     t.textContent = b.label;
     head.appendChild(t);
     be.appendChild(head);
-    if (b.gives?.length) be.appendChild(div('gv', ...b.gives.map(giveEl)));
+    // 只画总监当下确定要付的：钱、时间、占用总监（review-2 第 0 条）；别的（好感、声望、风险……）接口照收，不画
+    const gv = (b.gives ?? []).filter(paidNow);
+    if (gv.length) be.appendChild(div('gv', ...gv.map(giveEl)));
     tap(be, onTap);
     return be;
   };
@@ -743,8 +761,8 @@ export function mountKit(o: MountKitOpts): HudKit {
     }
     // 底：金币 + 数（2 倍点阵）……按钮。两个以内、没写代价 = 一排等宽；三个以上或写了代价 = 竖着排满宽，代价靠右。
     // 写了代价的卡不画总金币（不然读起来像钱已经到手了）
-    const col = btns.length >= 3 || btns.some((b) => b.gives?.length);
-    const hasGives = btns.some((b) => b.gives?.length);
+    const col = btns.length >= 3 || btns.some((b) => b.gives?.some(paidNow));
+    const hasGives = btns.some((b) => b.gives?.some(paidNow));
     let coinNum: HTMLCanvasElement | null = null;
     let coinRow: HTMLElement | null = null;
     if (c.coins != null && !hasGives) {
@@ -832,39 +850,44 @@ export function mountKit(o: MountKitOpts): HudKit {
   ) => {
     const el = div('kit-wheel');
     const n = opts.length;
-    // 半径：盘之间留 4 px；至少 66 px（让开中间的人）
-    const R = Math.max(66, Math.ceil((n * 60) / (Math.PI * 2)));
-    const on = new Set<string>(pre);
     const angle = (i: number) => (n === 2 ? (i === 0 ? Math.PI : 0) : -Math.PI / 2 + (i / n) * Math.PI * 2);
+    /** 名字牌的上边离盘心多远（盘 56 见方，下沿 +28；牌子贴着盘的下沿） */
+    const NM_DY = 27;
+    // 盘下面常驻的名字（≤ 4 个字）：估一个宽（汉字 11 px、别的 7 px，左右各 4 px 底 + 1 px 墨边），量半径用
+    const names = opts.map((op) => [...op.label].slice(0, 4).join(''));
+    const nameW = names.map((t) => [...t].reduce((a, c) => a + (c.charCodeAt(0) > 0xff ? 11 : 7), 10));
+    // 半径：从"相邻圆心隔 78 px"起，一档档加大，直到每个盘（56 见方）和每个名字牌（NM_DY 往下 18 高）两两不叠、留 2 px；
+    // 至少 66 px（让开中间的人）
+    const fits = (r: number) => {
+      const bx: [number, number, number, number][] = [];
+      for (let i = 0; i < n; i++) {
+        const x = Math.round(Math.cos(angle(i)) * r);
+        const y = Math.round(Math.sin(angle(i)) * r);
+        bx.push([x - 28, y - 28, x + 28, y + 28]);
+        bx.push([x - nameW[i] / 2, y + NM_DY, x + nameW[i] / 2, y + NM_DY + 18]);
+      }
+      for (let a = 0; a < bx.length; a++)
+        for (let b = a + 1; b < bx.length; b++) {
+          if (b === a + 1 && a % 2 === 0) continue; // 自己的盘和自己的名字本来就挨着
+          const p = bx[a];
+          const q = bx[b];
+          if (p[0] < q[2] + 2 && q[0] < p[2] + 2 && p[1] < q[3] + 2 && q[1] < p[3] + 2) return false;
+        }
+      return true;
+    };
+    let R = Math.max(66, n >= 3 ? Math.ceil(78 / (2 * Math.sin(Math.PI / n))) : 66);
+    while (R < 200 && !fits(R)) R += 2;
+    const on = new Set<string>(pre);
     const lbl = div('lbl kit-sign');
     const lblTxt = say(w.title ?? '', true);
     lbl.appendChild(lblTxt);
-    /** 名字牌：i = 按着的盘（贴在它外侧，顺着半径）；-1 = 标题（12 点上方） */
-    const showLabel = (i: number) => {
-      const text = i >= 0 ? opts[i].label : (w.title ?? '');
-      lblTxt.textContent = text;
-      lbl.hidden = !text;
-      lbl.style.margin = '0';
-      if (i < 0) {
-        lbl.style.left = '0px';
-        lbl.style.top = `${-R - 30}px`;
-        lbl.style.transform = 'translate(-50%,-100%)';
-      } else {
-        // 盘的上方（拇指从下面来，牌子在离拇指远的一侧），左右两边的盘再往外偏一点
-        const a = angle(i);
-        const cx = Math.cos(a);
-        lbl.style.left = `${Math.round(cx * R + cx * 14)}px`;
-        lbl.style.top = `${Math.round(Math.sin(a) * R - 34)}px`;
-        lbl.style.transform =
-          cx > 0.3 ? 'translate(-25%,-100%)' : cx < -0.3 ? 'translate(-75%,-100%)' : 'translate(-50%,-100%)';
-      }
-      // 留在屏幕里
-      if (!lbl.hidden && lbl.isConnected) {
-        const r = lbl.getBoundingClientRect();
-        const vw = window.innerWidth;
-        const dx = r.left < 6 ? 6 - r.left : r.right > vw - 6 ? vw - 6 - r.right : 0;
-        if (dx) lbl.style.marginLeft = `${Math.round(dx)}px`;
-      }
+    /** 转盘上方的小牌子只写标题；每个盘的名字常驻在盘下面（不用按住才看到），按着的那个名字牌反色 */
+    const showLabel = (_i: number) => {
+      lblTxt.textContent = w.title ?? '';
+      lbl.hidden = !w.title;
+      lbl.style.left = '0px';
+      lbl.style.top = `${-R - 34}px`;
+      lbl.style.transform = 'translate(-50%,-100%)';
     };
     const DISC = {
       idle: () => discCanvas(26, CREAM, ramp('signPaint', 1)),
@@ -880,7 +903,13 @@ export function mountKit(o: MountKitOpts): HudKit {
       b.style.left = `${Math.round(Math.cos(a) * R)}px`;
       b.style.top = `${Math.round(Math.sin(a) * R)}px`;
       el.appendChild(b);
-      return { op, b, x: Math.cos(a) * R, y: Math.sin(a) * R };
+      // 盘下面常驻的名字（≤ 4 个字，再长截掉）：小字、奶油底墨边
+      const nm = div('nm');
+      nm.textContent = names[i];
+      nm.style.left = b.style.left;
+      nm.style.top = `${Math.round(Math.sin(a) * R) + NM_DY}px`;
+      el.appendChild(nm);
+      return { op, b, nm, x: Math.cos(a) * R, y: Math.sin(a) * R };
     });
     let pressed = -1;
     const paint = (i: number) => {
@@ -888,6 +917,7 @@ export function mountKit(o: MountKitOpts): HudKit {
       const sel = on.has(it.op.id);
       const down = pressed === i;
       it.b.classList.toggle('down', down);
+      it.nm.classList.toggle('down', down);
       it.b.replaceChildren(view(down ? DISC.press() : sel ? DISC.sel() : DISC.idle()), iconEl(it.op.icon));
       if (sel) it.b.appendChild(miniEl('check', 1, 'tick'));
     };
@@ -915,7 +945,7 @@ export function mountKit(o: MountKitOpts): HudKit {
       okB = document.createElement('button');
       okB.type = 'button';
       okB.className = 'kit-btn pri okb';
-      okB.style.transform = `translate(-50%, ${R + 34}px)`;
+      okB.style.transform = `translate(-50%, ${R + 54}px)`;
       refreshOk();
       tapper(okB, () => finish([...on]));
       el.appendChild(okB);
@@ -1100,7 +1130,8 @@ export function mountKit(o: MountKitOpts): HudKit {
       if (sp2.stars != null) row.appendChild(starsEl(sp2.stars));
       const vals = div('vals');
       if (l.cash) vals.appendChild(div('', miniEl('coin'), paperNum(l.cash)));
-      if (l.favor) vals.appendChild(div('', miniEl('heart'), paperNum(l.favor)));
+      // 好感只画心 / 碎心，不写数（review-2 第 0 条）
+      if (l.favor) vals.appendChild(div('', miniEl(l.favor > 0 ? 'heart' : 'heartBreak')));
       if (vals.childElementCount) row.appendChild(vals);
       list.appendChild(row);
     }
@@ -1320,9 +1351,9 @@ export function mountKit(o: MountKitOpts): HudKit {
         const { el, R, bind } = buildWheel(opts, w, finish);
         // 钉在人身上；整个转盘留在屏幕里
         const p = anchorPos(at) ?? { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
-        const m = R + 32;
+        const m = R + 34;
         const x = Math.max(m, Math.min(canvas.clientWidth - m, p.x));
-        const y = Math.max(m + 40, Math.min(canvas.clientHeight - m - (w.multi ? 70 : 0), p.y));
+        const y = Math.max(m + 40, Math.min(canvas.clientHeight - m - (w.multi ? 86 : 20), p.y));
         el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
         bind(veil);
         root.append(veil, el);
@@ -1782,6 +1813,30 @@ function showGallery(p: GalleryParts) {
         ],
         ['court', 'over'],
         '勾违规',
+      ),
+    ),
+  );
+  // 九个盘（S6 开方）：名字常驻、不叠
+  sec(
+    'wheel9',
+    '转盘 九个盘',
+    p.div(
+      'stage',
+      wheelStage(
+        false,
+        [
+          { id: 'lb', icon: 'string', label: '降磅数' },
+          { id: 'soft', icon: 'heart', label: '换软线' },
+          { id: 'damp', icon: 'towel', label: '加避震器' },
+          { id: 'grip', icon: 'hand', label: '大一号握把' },
+          { id: 'coach', icon: 'director', label: '去上课' },
+          { id: 'doc', icon: 'risk', label: '看医生' },
+          { id: 'new', icon: 'racket', label: '换拍子' },
+          { id: 'ball', icon: 'ball', label: '换新球' },
+          { id: 'no', icon: 'cross', label: '不改' },
+        ],
+        [],
+        '开方',
       ),
     ),
   );
