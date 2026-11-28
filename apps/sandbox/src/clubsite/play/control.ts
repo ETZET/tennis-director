@@ -79,6 +79,11 @@ export interface Interactable {
    * 点它（走到够得着以后）那一刻：给了就调这个、不再按动作键（开圆环、开特写……）。返回 false = 当没接，照旧按动作键
    */
   onTap?(play: Play): boolean | undefined;
+  /**
+   * 手里拿着别的东西时点它 = 放下手里的、拿起它（onPickUp 自己负责换手，比如 play.give）。不给 = 拿着东西时点它不算点到
+   * （JOBS-A：红土的水管喷头；地上的东西（Item）拿着别的时点它本来就换手）
+   */
+  swap?: boolean;
 
   // ── 拿/放键（小按钮 / F / 回车）──
   /** 空手时：按钮上的字（如 "拿毛巾"）；有 onPickUp 才生效 */
@@ -364,6 +369,11 @@ export interface Play {
   useHeld(down: boolean): void;
   /** 转身面向 (x, z)（站着干活时每步调） */
   face(x: number, z: number): void;
+  /**
+   * 手指在地上画的时候锁住镜头（JOBS-A：边走边画时镜头跟着走，手指下面的世界点会漂）：on = 镜头不跟着总监挪，
+   * 只在他快出画面（离镜头中心超过画面的 0.35 宽 / 0.3 高）时才跟过去；off = 照旧跟（平滑地挪回去）
+   */
+  holdCamera(on: boolean): void;
   /** 拖东西到人身上：起点、谁能收、拖的状态（hud 画图标和圈） */
   readonly handoff: Handoff;
 }
@@ -853,9 +863,17 @@ export function createPlay(opts: PlayOpts): Play {
       }
       if (!held && t.inter.onPickUp && pickTarget() === t.inter) doPick();
       else if (held && t.inter.onPutDown && putTarget(held) === t.inter) doPick();
-    } else if (t.item && t.item.where === 'ground' && !held) {
+      else if (held && t.inter.swap && t.inter.onPickUp && (t.inter.canPickUp?.(state()) ?? true)) {
+        const it = t.inter;
+        pickAct(it.at(), it.pickBusy, () => it.onPickUp?.(api));
+      }
+    } else if (t.item && t.item.where === 'ground') {
       faceTo(t.item.obj.position.x, t.item.obj.position.z);
-      if (groundItem() === t.item) doPick();
+      // 拿着别的东西点地上的东西 = 换手（放下手里的、拿起它）；拿着放不下的东西不换
+      const it = t.item;
+      if (!held && groundItem() === it) doPick();
+      else if (held && held.spec.droppable !== false && flat(it.obj.position) <= (it.spec.radius ?? 1))
+        pickAct(it.obj.position.clone(), undefined, () => it.where === 'ground' && giveItem(it));
     }
   };
 
@@ -876,6 +894,7 @@ export function createPlay(opts: PlayOpts): Play {
     cam.x = halfW * 2 >= V.x1 - V.x0 ? (V.x0 + V.x1) / 2 : THREE.MathUtils.clamp(cam.x, V.x0 + halfW, V.x1 - halfW);
     cam.z = halfD * 2 >= V.z1 - V.z0 ? (V.z0 + V.z1) / 2 : THREE.MathUtils.clamp(cam.z, V.z0 + halfD, V.z1 - halfD);
   };
+  let camHeld = false;
   const follow = (dt: number, snap = false) => {
     // 开车：往车速的方向多看出去（0.6 秒的路，最多 11 米），平滑地挪过去；没有死区（车一动镜头就跟）
     const lk = drv ? 0.6 : 0;
@@ -889,7 +908,14 @@ export function createPlay(opts: PlayOpts): Play {
     }
     const wx = pos.x + camLead.x;
     const wz = pos.z + leadZ() + camLead.z;
-    const [DX, DZ] = drv ? [0, 0] : (camOpts.dead ?? [0.8, 0.6]);
+    let [DX, DZ] = drv ? [0, 0] : (camOpts.dead ?? [0.8, 0.6]);
+    if (camHeld && !drv) {
+      // 画的时候：死区放大到画面的大半（总监快出画面才跟）
+      const low = pipe.lowSize;
+      const mpt = pipe.rig.metersPerTexel;
+      DX = Math.max(DX, low.x * mpt * 0.35);
+      DZ = Math.max(DZ, ((low.y * mpt) / Math.sin(pipe.rig.pitch)) * 0.3);
+    }
     const gx = wx - cam.x > DX ? wx - DX : wx - cam.x < -DX ? wx + DX : cam.x;
     const gz = wz - cam.z > DZ ? wz - DZ : wz - cam.z < -DZ ? wz + DZ : cam.z;
     if (snap) {
@@ -1306,7 +1332,7 @@ export function createPlay(opts: PlayOpts): Play {
         if (it.tapToUse === false) continue;
         const usable =
           (it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true)) ||
-          (!held && it.onPickUp && (it.canPickUp?.(s) ?? true)) ||
+          ((!held || it.swap) && it.onPickUp && (it.canPickUp?.(s) ?? true)) ||
           (held && it.onPutDown && it.accepts?.(held, s));
         if (!usable) continue;
         const p = project(it.at(), W, Hh);
@@ -1314,7 +1340,8 @@ export function createPlay(opts: PlayOpts): Play {
         if (d < 40 && (!best || d < best.d)) best = { d, inter: it, item: null };
       }
       for (const it of items.values()) {
-        if (it.where !== 'ground' || held) continue;
+        // 拿着东西也能点地上的别的东西（换手）；拿着放不下的东西不行
+        if (it.where !== 'ground' || held?.spec.droppable === false) continue;
         const p = project(it.obj.position, W, Hh);
         const d = Math.hypot(p.x - cssX, p.y - cssY);
         if (d < 36 && (!best || d < best.d)) best = { d, inter: null, item: it };
@@ -1430,6 +1457,9 @@ export function createPlay(opts: PlayOpts): Play {
     },
     fingerAt(cssX, cssY, W, Hh) {
       return { x: cssX, y: cssY, w: W, h: Hh, world: groundPick(cssX, cssY, W, Hh) };
+    },
+    holdCamera(on) {
+      camHeld = on;
     },
     trail(pts, append = false) {
       if (!pts) {

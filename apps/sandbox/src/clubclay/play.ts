@@ -12,12 +12,16 @@
 // 取舍（玩法准则 2）：总监在远场时近场没人管 —— 水站空了没人换，换边时球员没水喝（life.state.complaints）；
 //   走进近场双打线以内 = 打断这一分（life：重发）。场边的"换水桶"要总监自己走过去。
 // 顶栏：远场的状况（clay.stats()：拖平 / 线 / 湿 / 起尘 → 一句结论）、近场比分、水站水位。
-// 手势示范（INTEG-3，?gesture=1，docs/lab/2026-11-26-stier/integ3.md）：拿着拖垫时手指在远场上画 = 总监沿着画的路拖（trailGesture）；
-//   扫线刷沿着线滑 = 沿那条走一段扫；水管按住一块地 = 站着往手指下面浇（够不着才挪），按久了积水（holdGesture）。
-//   手指按在远场外 = 照旧按住走。评分、一班的逻辑不变（活还是这几样东西在地上干出来的）。
+// 手势（INTEG-3 的示范，JOBS-A 第 4 轮转正、默认开，docs/lab/2026-11-26-stier/integ3.md）：拿着拖垫时手指在远场上画 = 总监沿着画的路拖
+//   （trailGesture；拖垫不再被绳子斜着拽，而是沿总监走过的路跟在后面 1.75 米 —— 拖出来的那条就是画的那条；抬手以后总监多走 1.75 米，
+//   垫子正好拖到画的终点）；扫线刷沿着线滑 = 沿那条走一段扫（刷头在身前 1.5 米）；水管按住一块地 = 站着往手指下面浇（够不着才挪），
+//   按久了积水（holdGesture）。画 / 按的时候镜头锁住（play.holdCamera），手指下面的点不漂。手指按在远场外 = 照旧按住走。
+//   右下角的拿 / 放、"浇水"键照旧能用（备用）。评分照旧看地上干出来的样子（手势画出来的就是场面）。
 import * as THREE from 'three';
 import { footprint, holdGesture, type Item, type Play, type Shape, trailGesture } from '../clubsite/play';
-import { backLineTape, backStats, type ClayCrew, type Crowd, createClayCrew, inBack, ZONE } from './crew';
+import { EL } from '../clubsite/render/palette-base';
+import { autoTones } from '../clubsite/render/toon';
+import { backLineTape, backPieces, backStats, type ClayCrew, type Crowd, createClayCrew, inBack, ZONE } from './crew';
 import type { AssetCtx } from './ctx';
 import { BLOCK_SHAPES, DRY_SECONDS, FAR, type Rect, WALK_RECTS } from './layout';
 import type { ClayLife } from './life';
@@ -81,8 +85,6 @@ export function setupClayPlay(o: {
   scene: THREE.Object3D;
   /** 建一个资产（会员、员工、第二块拖垫）：scene.ts 的 makeAsset */
   make(asset: string, variant: number): THREE.Object3D;
-  /** 手势示范（?gesture=1）：手里的工具决定手指在红土上做什么 */
-  gesture?: boolean;
 }): ClayPlay {
   const { play, objs, life, far, near, ctx, scene } = o;
   // ── 游戏层（S2）能换的参数 ──
@@ -128,12 +130,51 @@ export function setupClayPlay(o: {
   const restRope = () => mat.userData.setRopeEnd?.(new THREE.Vector3(-1.95, 0.05, 0.1));
   matItem.place(matPos.x, matPos.z, matYaw);
   restRope();
+  /**
+   * 画路拖的时候（手势）：垫子沿绳头走过的路跟（面包屑），不被绳子斜着拽 —— 斜拽会把弯抹圆、把 S 拖成一条又宽又圆的弧。
+   * crumbs = 绳头走过的点（新的在后），垫子中心 = 沿着它往回量 MAT_TOW 的那一点
+   */
+  let matFollow = false;
+  const crumbs: THREE.Vector3[] = [];
+  const followPoint = (rp: THREE.Vector3) => {
+    const last = crumbs[crumbs.length - 1];
+    if (!last || Math.hypot(rp.x - last.x, rp.z - last.z) > 0.05) crumbs.push(rp.clone().setY(0));
+    let need = MAT_TOW;
+    let b = rp;
+    for (let i = crumbs.length - 1; i >= 0; i--) {
+      const a = crumbs[i];
+      const seg = Math.hypot(b.x - a.x, b.z - a.z);
+      if (seg >= need && seg > 1e-6) {
+        const k = need / seg;
+        // 用不到的旧点丢掉（留一个）
+        if (i > 1) crumbs.splice(0, i - 1);
+        return new THREE.Vector3(b.x + (a.x - b.x) * k, 0, b.z + (a.z - b.z) * k);
+      }
+      need -= seg;
+      b = a;
+    }
+    return null;
+  };
+  const startFollow = () => {
+    const rp = (ud.ropePoint?.() as THREE.Vector3 | undefined) ?? D.position.clone();
+    crumbs.length = 0;
+    // 垫子现在的位置往绳头那边退：从垫子中心起算，一开始照样跟着现在的位置
+    const dx = matPos.x - rp.x;
+    const dz = matPos.z - rp.z;
+    const d = Math.hypot(dx, dz) || 1;
+    crumbs.push(new THREE.Vector3(rp.x + (dx / d) * (MAT_TOW + 0.6), 0, rp.z + (dz / d) * (MAT_TOW + 0.6)));
+    crumbs.push(matPos.clone());
+    crumbs.push(rp.clone().setY(0));
+    matFollow = true;
+  };
   const towMat = () => {
     const rp = (ud.ropePoint?.() as THREE.Vector3 | undefined) ?? D.position.clone();
+    const fp = matFollow ? followPoint(rp) : null;
+    if (fp) matPos.copy(fp);
     const dx = rp.x - matPos.x;
     const dz = rp.z - matPos.z;
     const d = Math.hypot(dx, dz) || 1;
-    if (d > MAT_TOW) {
+    if (!fp && d > MAT_TOW) {
       matPos.x += (dx / d) * (d - MAT_TOW);
       matPos.z += (dz / d) * (d - MAT_TOW);
     }
@@ -213,7 +254,10 @@ export function setupClayPlay(o: {
     at: nozzleWorld,
     radius: 1.1,
     pickLabel: '拿水管',
-    canPickUp: (s) => !s.held && hoseItem.where !== 'held',
+    // 手里拿着东西时拿 / 放键照旧是"放下"（doPick 先看手里的）；点喷头才换手
+    canPickUp: () => hoseItem.where !== 'held',
+    // 拿着拖垫 / 扫线刷点喷头 = 放下手里的、拿起水管（play.give 自己换手）
+    swap: true,
     onPickUp: (p) => p.give(hoseItem),
   });
   // 卷盘：拿着水管走回来 = 收水管（喷头挂回卷盘、水管卷回去）；空手时水管铺在外面也能直接收
@@ -249,28 +293,70 @@ export function setupClayPlay(o: {
   play.addBlocker(() => (hoseItem.where === 'held' ? ring : null));
   let tautSaid = -10;
 
-  // ── 手势示范（?gesture=1）：手指在远场上（含场边 1.5 米）= 工具的手势；按在别处 = 照旧按住走 ──
+  // ── 手势：手指在远场上（含场边 1.5 米）= 工具的手势；按在别处 = 照旧按住走 ──
   /** 水管：手指下面那块地（按着时）；null = 没按 */
   let aim: THREE.Vector3 | null = null;
-  if (o.gesture) {
-    const onPad = (x: number, z: number) =>
-      x > FAR_RECT.x0 - 1.5 && x < FAR_RECT.x1 + 1.5 && z > FAR_RECT.z0 - 1.5 && z < FAR_RECT.z1 + 1.5;
-    play.toolGesture('drag-mat', trailGesture(play, { where: onPad }));
-    // 刷头推在身前 ≈ 1.5 米（push 姿势）：总监走在手指画的线后面，刷头正好扫手指滑过的那一段
-    play.toolGesture('line-brush', trailGesture(play, { where: onPad, lead: 1.5 }));
-    play.toolGesture(
-      'hose',
-      holdGesture(play, {
-        where: onPad,
-        reach: 4.2,
-        aim: (p) => {
-          aim = p ? p.clone() : null;
-        },
-        onStart: () => play.useHeld(true),
-        onEnd: () => play.useHeld(false),
-      }),
-    );
-  }
+  const PAD = 1.5;
+  const onPad = (x: number, z: number) =>
+    x > FAR_RECT.x0 - PAD && x < FAR_RECT.x1 + PAD && z > FAR_RECT.z0 - PAD && z < FAR_RECT.z1 + PAD;
+  /** 画拖垫的路：画着 / 抬手以后还在走完 */
+  let matDrawing = false;
+  play.toolGesture(
+    'drag-mat',
+    trailGesture(play, {
+      where: onPad,
+      onStart: () => {
+        play.holdCamera(true);
+        matDrawing = true;
+        startFollow();
+      },
+      onEnd: (path) => {
+        play.holdCamera(false);
+        matDrawing = false;
+        // 抬手：总监顺着最后的方向多走 MAT_TOW，垫子正好拖到画的终点（夹在场边以内）
+        const n = path.length;
+        if (n < 2) return;
+        const e = path[n - 1];
+        let k = n - 2;
+        while (k > 0 && Math.hypot(e.x - path[k].x, e.z - path[k].z) < 0.6) k--;
+        const dx = e.x - path[k].x;
+        const dz = e.z - path[k].z;
+        const d = Math.hypot(dx, dz);
+        if (d < 1e-3) return;
+        const x = THREE.MathUtils.clamp(e.x + (dx / d) * MAT_TOW, FAR_RECT.x0 - PAD + 0.3, FAR_RECT.x1 + PAD - 0.3);
+        const z = THREE.MathUtils.clamp(e.z + (dz / d) * MAT_TOW, FAR_RECT.z0 - PAD + 0.3, FAR_RECT.z1 + PAD - 0.3);
+        play.trail([[x, z]], true);
+      },
+    }),
+  );
+  // 刷头推在身前 ≈ 1.5 米（push 姿势）：总监走在手指画的线后面，刷头正好扫手指滑过的那一段
+  play.toolGesture(
+    'line-brush',
+    trailGesture(play, {
+      where: onPad,
+      lead: 1.5,
+      onStart: () => play.holdCamera(true),
+      onEnd: () => play.holdCamera(false),
+    }),
+  );
+  play.toolGesture(
+    'hose',
+    holdGesture(play, {
+      where: onPad,
+      reach: 4.2,
+      aim: (p) => {
+        aim = p ? p.clone() : null;
+      },
+      onStart: () => {
+        play.holdCamera(true);
+        play.useHeld(true);
+      },
+      onEnd: () => {
+        play.holdCamera(false);
+        play.useHeld(false);
+      },
+    }),
+  );
 
   // 浇水的水珠：小方块，从喷口沿喷的方向射出去、落到地上就没了
   const DROPS = 60;
@@ -412,6 +498,8 @@ export function setupClayPlay(o: {
 
     // 拖垫
     const matHeld = matItem.where === 'held';
+    // 画的路走完了：垫子回到绳子拽着（按住走 / 动作键那条路）
+    if (matFollow && (!matHeld || (!matDrawing && play.pathLeft() === 0))) matFollow = false;
     if (matHeld) {
       if (!matWasHeld) {
         matPos.set(mat.position.x, 0, mat.position.z);
@@ -561,56 +649,109 @@ export function setupClayPlay(o: {
     return { n, p };
   };
   let puddleWas = 0;
-  // 积水看得见：积水的格子上一片亮的水（反光），不写字
-  const PUD_N = 24;
-  // 一格一片扁的不规则圆（相邻的几片叠成一滩），上面一道细的天光
-  const pudMesh = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.62, 0.62, 0.015, 9),
-    ctx.mat('water' as never, { noShadowReceive: true, bands: [-2, -1] }),
-    PUD_N,
+  // 积水看得见：积水的格子连成一滩不规则的、平的水面（池塘那套水面材质：北沿一道天光亮带 = 反光，深处缝色），不写字。
+  // 做法：每格积水是一个"水团"（半径 0.95 米的软球），在 0.15 米的细格上把场叠加，过线（带一点按位置的起伏 → 边缘不规则）的细格
+  // 铺成一片平的四边形，合成一个网格；顶点带 aElem = [到北沿的距离, 到水边的距离]（水面材质用它画亮带和深处）。积水变了才重建。
+  const PUD_STEP = 0.15;
+  const PUD_RAMP: [number, number, number] = [0x8cc4d4, 0x4e86a4, 0x34466e];
+  const PUD_R = 0.95;
+  const pudMesh = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    // 红土上的一滩水：比池塘浑、偏灰（反着天光），不是泳池的青绿
+    ctx.mat('water', { elem: EL.water, noShadowReceive: true, ramp: PUD_RAMP, tones: autoTones(PUD_RAMP) }),
   );
-  const glintMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.34, 0.016, 0.06),
-    ctx.mat('foam', { noShadowReceive: true, bands: [-2, -1] }),
-    PUD_N,
-  );
-  for (const m of [pudMesh, glintMesh]) {
-    m.castShadow = false;
-    m.frustumCulled = false;
-    m.name = 'clay:puddles';
-    scene.add(m);
-  }
-  const pudP = new THREE.Vector3();
-  const pudQ = new THREE.Quaternion();
-  const pudS = new THREE.Vector3();
-  const pudE = new THREE.Euler();
+  pudMesh.castShadow = false;
+  pudMesh.receiveShadow = false;
+  pudMesh.frustumCulled = false;
+  pudMesh.name = 'clay:puddles';
+  pudMesh.visible = false;
+  scene.add(pudMesh);
   const showPuddles = () => {
-    let n = 0;
-    for (let k = 0; k < soak.length && n < PUD_N; k++) {
+    const cells: [number, number][] = [];
+    for (let k = 0; k < soak.length; k++) {
       if (soak[k] <= PUDDLE) continue;
-      const x = FAR_RECT.x0 + (k % SX) + 0.5;
-      const z = FAR_RECT.z0 + Math.floor(k / SX) + 0.5;
-      // 每格的形状固定（按格子号算，不用随机流：画面每次重摆都一样）
-      const h1 = Math.sin(k * 12.9898) * 43758.5453;
-      const h = h1 - Math.floor(h1);
-      pudE.set(0, h * Math.PI, 0);
-      pudQ.setFromEuler(pudE);
-      pudS.set(0.8 + 0.45 * h, 1, 0.65 + 0.4 * (1 - h));
-      pudP.set(x + (h - 0.5) * 0.3, 0.018, z + (0.5 - h) * 0.25);
-      pudMesh.setMatrixAt(n, m4.compose(pudP, pudQ, pudS));
-      pudE.set(0, -0.5, 0);
-      pudQ.setFromEuler(pudE);
-      pudS.set(1, 1, 1);
-      pudP.set(x - 0.2 + h * 0.2, 0.03, z - 0.18);
-      glintMesh.setMatrixAt(n, m4.compose(pudP, pudQ, pudS));
-      n++;
+      cells.push([FAR_RECT.x0 + (k % SX) + 0.5, FAR_RECT.z0 + Math.floor(k / SX) + 0.5]);
     }
-    for (let i = n; i < PUD_N; i++) {
-      pudMesh.setMatrixAt(i, zero);
-      glintMesh.setMatrixAt(i, zero);
+    pudMesh.geometry.dispose();
+    pudMesh.geometry = new THREE.BufferGeometry();
+    pudMesh.visible = cells.length > 0;
+    if (!cells.length) return;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const [x, z] of cells) {
+      x0 = Math.min(x0, x - 1.3);
+      x1 = Math.max(x1, x + 1.3);
+      z0 = Math.min(z0, z - 1.3);
+      z1 = Math.max(z1, z + 1.3);
     }
-    pudMesh.instanceMatrix.needsUpdate = true;
-    glintMesh.instanceMatrix.needsUpdate = true;
+    const nx = Math.ceil((x1 - x0) / PUD_STEP);
+    const nz = Math.ceil((z1 - z0) / PUD_STEP);
+    const inside = new Uint8Array(nx * nz);
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const x = x0 + (i + 0.5) * PUD_STEP;
+        const z = z0 + (j + 0.5) * PUD_STEP;
+        let f = 0;
+        for (const [cx, cz] of cells) {
+          const d2 = ((x - cx) ** 2 + (z - cz) ** 2) / (PUD_R * PUD_R);
+          if (d2 < 1) f += 1 - d2;
+        }
+        // 边缘的起伏：两道斜的正弦（位置决定，画面每次重建都一样）
+        const wob = 0.1 * Math.sin(x * 2.7 + z * 1.3) + 0.07 * Math.sin(z * 3.9 - x * 1.9);
+        if (f > 0.4 + wob) inside[j * nx + i] = 1;
+      }
+    // 到水边的距离（两遍倒角距离）、到北沿的距离（每列从北往南数）
+    const far = 1e3;
+    const dist = new Float32Array(nx * nz);
+    for (let k = 0; k < dist.length; k++) dist[k] = inside[k] ? far : 0;
+    const D1 = PUD_STEP;
+    const D2 = PUD_STEP * Math.SQRT2;
+    const at = (i: number, j: number) => (i < 0 || j < 0 || i >= nx || j >= nz ? 0 : dist[j * nx + i]);
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
+        if (!inside[k]) continue;
+        dist[k] = Math.min(dist[k], at(i - 1, j) + D1, at(i, j - 1) + D1, at(i - 1, j - 1) + D2, at(i + 1, j - 1) + D2);
+      }
+    for (let j = nz - 1; j >= 0; j--)
+      for (let i = nx - 1; i >= 0; i--) {
+        const k = j * nx + i;
+        if (!inside[k]) continue;
+        dist[k] = Math.min(dist[k], at(i + 1, j) + D1, at(i, j + 1) + D1, at(i + 1, j + 1) + D2, at(i - 1, j + 1) + D2);
+      }
+    const pos: number[] = [];
+    const ex: number[] = [];
+    for (let i = 0; i < nx; i++) {
+      let north = 0;
+      for (let j = 0; j < nz; j++) {
+        const k = j * nx + i;
+        if (!inside[k]) {
+          north = 0;
+          continue;
+        }
+        north += PUD_STEP;
+        const xa = x0 + i * PUD_STEP;
+        const za = z0 + j * PUD_STEP;
+        const xb = xa + PUD_STEP;
+        const zb = za + PUD_STEP;
+        const y = 0.045;
+        pos.push(xa, y, za, xa, y, zb, xb, y, zb, xa, y, za, xb, y, zb, xb, y, za);
+        for (let v = 0; v < 6; v++) ex.push(north - PUD_STEP * 0.5, dist[k], 0, 0);
+      }
+    }
+    const g = pudMesh.geometry;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute(
+      'normal',
+      new THREE.Float32BufferAttribute(
+        new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)),
+        3,
+      ),
+    );
+    g.setAttribute('aElem', new THREE.Float32BufferAttribute(ex, 4));
+    g.computeBoundingSphere();
   };
   showPuddles();
   const syncPuddles = (n = backPuddle().p) => {
@@ -669,13 +810,37 @@ export function setupClayPlay(o: {
     const puddle = Math.max(0, 1 - pd.p * 0.1);
     syncPuddles(pd.p);
     const work = matItem.where === 'held' || brushItem.where === 'held' || hoseItem.where === 'held';
+    const pc = backPieces(far.state as never);
     return {
       smooth: b.smooth,
       lines: b.lines,
       damp: b.damp,
       puddle,
       _work: work ? 1 : 0,
+      // 夹板纸上的件数（游戏层画顶部分段条）：拖了几片 / 共几片、扫了几段线 / 共几段
+      _drag: pc.drag,
+      _dragN: pc.dragN,
+      _line: pc.line,
+      _lineN: pc.lineN,
     };
+  };
+
+  let plate: THREE.Mesh | null = null;
+  const namePlate = (on: boolean) => {
+    if (on && !plate) {
+      // 拖杆（本地 x ≈ −0.58、高 0.13）顶上一条 0.7 米的奶油色漆条 + 中间两道墨色"字"
+      plate = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.72), ctx.mat('foam'));
+      plate.name = 'clay:nameplate';
+      plate.position.set(-0.58, 0.145, 0);
+      for (const z of [-0.14, 0.12]) {
+        const ink = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.012, 0.16), ctx.mat('ironwork'));
+        ink.position.set(0, 0.018, z);
+        plate.add(ink);
+      }
+      plate.castShadow = false;
+      mat.add(plate);
+    }
+    if (plate) plate.visible = on;
   };
 
   const tune = (key: string, v: number) => {
@@ -742,6 +907,10 @@ export function setupClayPlay(o: {
       }
       case 'clay.impatient':
         crew.impatient(v > 0);
+        break;
+      case 'clay.nameplate':
+        // 熟练（带轮拖架）：老场地工在拖垫的横杆上刷了总监的名字 —— 横杆中间一块奶油色的牌子
+        namePlate(v > 0);
         break;
     }
   };

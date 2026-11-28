@@ -47,8 +47,17 @@ float clayEll(vec2 l, vec4 m0, float a, float b) {
   return (u.x * u.x) / (a * a) + (u.y * u.y) / (b * b);
 }
 
+// 影子里也要读得出场面（JOBS-A 第 4 轮：早上 6–8 点远场东边在围网的长影子里）：投影那一档（b = 0）
+// 起尘的地方用中档的颜色（发白发花）、刚拖平的留在暗档（深、匀，扫痕密一倍），扫干净的线用亮档的白；最后按当时的日光把这一块
+// 往中档提一点（干净的线提满、起尘 0.85、拖平 0.25、别的 0.3、湿的不提 = 最深）。亮档、中档不动。
+vec3 clayLift(float k) {
+  vec3 up = clamp(uDayMid / max(uDayDark, vec3(0.03)), vec3(1.0), vec3(2.2));
+  return pow(up, vec3(k));
+}
+
 vec3 clayShade(int b) {
   vec2 L = vElemL.xz;
+  int bd = b == 0 ? 1 : b;
   vec2 p = eScr(vElemP);
   vec2 wq = eTexW(vElemP.xz);
   vec2 dnL = cW2L(eDn());
@@ -85,7 +94,9 @@ vec3 clayShade(int b) {
       vec2 sn = vec2(-sd.y, sd.x);
       float row = floor(dot(p, sn) + 0.5);
       float al = dot(p, sd);
-      bool ln = eh(vec2(row, 3.0)) < 0.36 && eh(vec2(row - 1.0, 3.0)) >= 0.36;
+      // 影子里扫痕密一倍（顺着拖的方向的细线是"拖过"最好认的记号）
+      float lnK = b == 0 ? 0.55 : 0.36;
+      bool ln = eh(vec2(row, 3.0)) < lnK && eh(vec2(row - 1.0, 3.0)) >= lnK;
       float seg = floor((al + eh(vec2(row, 5.0)) * 40.0) / 11.0);
       if (ln && eh(vec2(row, seg) + 7.0) > 0.22) c = cSeam(1, b);
     } else if (dust < ${f1(T_DUSTY)}) {
@@ -105,22 +116,22 @@ vec3 clayShade(int b) {
       // ── 起尘：土团（7 × 4 纹素的有机块，三色）+ 更密的擦痕 + 零星的小土粒（2 纹素亮边色 + 下一行缝色）──
       pal = 2;
       float pt = efbm(wq / (vec2(7.0, 4.0) * uTexel) + 2.3);
-      c = pt > 0.6 ? cT(2, b, 1) : (pt < 0.42 ? cT(2, b, 2) : cT(2, b, 0));
+      c = pt > 0.6 ? cT(2, bd, 1) : (pt < 0.42 ? cT(2, bd, 2) : cT(2, bd, 0));
       float dens = 0.04 + 0.26 * scuff * (0.25 + 0.75 * pd);
       if (mod(p.y, 3.0) < 0.5) {
         float r = floor(p.y / 3.0);
         float sx = p.x + eh(vec2(r, 19.0)) * 40.0;
         float si = floor(sx / 12.0);
         float gx = sx - si * 12.0;
-        if (eh(vec2(si, r) + 15.0) < dens && gx < 2.0 + floor(eh(vec2(si, r) + 1.0) * 4.0)) c = cSeam(2, b);
+        if (eh(vec2(si, r) + 15.0) < dens && gx < 2.0 + floor(eh(vec2(si, r) + 1.0) * 4.0)) c = cSeam(2, bd);
       }
       vec2 cs = vec2(9.0, 6.0);
       vec2 cell = floor(p / cs);
       if (eh(cell + 61.0) < 0.05 + 0.1 * pd) {
         vec2 o = floor(vec2(eh(cell + 62.0), eh(cell + 63.0)) * (cs - vec2(2.0, 2.0)));
         vec2 d = p - cell * cs - o;
-        if (d.y == 1.0 && d.x >= 0.0 && d.x < 2.0) c = cHi(2, b);
-        else if (d.y == 0.0 && d.x >= 0.0 && d.x < 2.0) c = cSeam(2, b);
+        if (d.y == 1.0 && d.x >= 0.0 && d.x < 2.0) c = cHi(2, bd);
+        else if (d.y == 0.0 && d.x >= 0.0 && d.x < 2.0) c = cSeam(2, bd);
       }
     }
     // ── 湿区外沿一圈"半干"：自己不湿、但 1～2 纹素内有湿的 → 正常红土的低一级（弯边，宽度按 5 × 3 纹素块抖）──
@@ -156,8 +167,9 @@ vec3 clayShade(int b) {
     float am = vx ? L.y : L.x;
     float segN = evn(vec2(am / 1.2, float(i) * 7.0 + 31.0));
     int tp = td > 0.3 + 0.32 * segN ? 5 : 4;
+    int tb = tp == 4 && b == 0 ? 2 : b;
     float h6 = eh(vec2(floor((vx ? p.y : p.x) / 6.0), float(i) + 41.0));
-    c = h6 < 0.14 ? cT(tp, b, 2) : (h6 > 0.9 ? cT(tp, b, 1) : cT(tp, b, 0));
+    c = h6 < 0.14 ? cT(tp, tb, 2) : (h6 > 0.9 ? cT(tp, tb, 1) : cT(tp, tb, 0));
     // 胶带上零星的土渣（一纹素缝色，每 5 纹素一段 6% 的机会）
     if (eh(vec2(floor((vx ? p.y : p.x) / 5.0), float(i) + 51.0)) < 0.06 && q == floor(npx * 0.5)) c = cSeam(tp, b);
     pal = tp;
@@ -200,6 +212,8 @@ vec3 clayShade(int b) {
       }
     }
   }
+  // 提多少：干净的线 1、起尘 0.85、刚拖平 0.25、正常 / 盖土的线 0.3、湿 0（湿的在影子里最深 = 深一档看得出来）
+  if (b == 0) c *= clayLift(pal == 4 ? 1.0 : (pal == 2 ? 0.85 : (pal == 1 ? 0.25 : (pal == 3 ? 0.0 : 0.3))));
   return c;
 }
 `;

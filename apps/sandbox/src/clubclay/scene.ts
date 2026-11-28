@@ -214,9 +214,8 @@ export function createClayRegion(host: RegionHost, kit = createClayKit(host)): C
         near: objs.get('clay-near')?.userData.clay ?? null,
         ctx,
         scene: parent,
+        // 拿着拖垫 / 扫线刷 / 水管时手指在红土上画 / 滑 / 按 = 拖 / 扫 / 浇（INTEG-3 的手势，JOBS-A 第 4 轮起默认开）
         make: (asset, v) => makeAsset(asset, v).obj,
-        // 动作搬到世界里的示范（INTEG-3）：拿着拖垫 / 扫线刷 / 水管时手指在红土上画 / 滑 / 按 = 拖 / 扫 / 浇
-        gesture: host.params.get('gesture') === '1',
       });
       clayPlay = cp;
       // 游戏层（大脚怪 S1 顶岗 / S2 熟练）：探针、参数、活的计数（键见 docs/lab/2026-11-26-stier/jobs-grounds.md）

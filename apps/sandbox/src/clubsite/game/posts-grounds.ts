@@ -145,8 +145,12 @@ export const READY: Record<GroundPost, Record<string, number>> = {
   plaza: { water: 0.85, seats: 0.6, birds: 0 },
 };
 
-/** 员工顶的那一班按这个分数记账（只拖不扫线不浇水；总监做得好是 0.85 以上） */
-export const STAFF_SCORE = 0.35;
+/**
+ * 员工顶的那一班按这个分数记账（只拖不扫线不浇水；总监做得好是 0.85 以上）。
+ * 第 4 版 0.35 → 0.45（每班 159 → 174）：合并前台 / 餐车第 3 轮后餐车改了工钱，"熟了就该教人"那个取舍没了；
+ * 改在红土这边，把"教了人、总监去顶熟的岗"抬回到比自己干红土多一点（见 jobs-grounds.test.ts 的对照）
+ */
+export const STAFF_SCORE = 0.45;
 
 /** 红土的"会员等了多久"：高峰开始（会员到门口）后 WAIT_OK 游戏分钟内场子好了 = 1，再往后 WAIT_SPAN 分钟线性掉到 0 */
 export const WAIT_OK = 60;
