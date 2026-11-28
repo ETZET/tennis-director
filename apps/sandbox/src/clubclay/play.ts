@@ -12,8 +12,11 @@
 // 取舍（玩法准则 2）：总监在远场时近场没人管 —— 水站空了没人换，换边时球员没水喝（life.state.complaints）；
 //   走进近场双打线以内 = 打断这一分（life：重发）。场边的"换水桶"要总监自己走过去。
 // 顶栏：远场的状况（clay.stats()：拖平 / 线 / 湿 / 起尘 → 一句结论）、近场比分、水站水位。
+// 手势示范（INTEG-3，?gesture=1，docs/lab/2026-11-26-stier/integ3.md）：拿着拖垫时手指在远场上画 = 总监沿着画的路拖（trailGesture）；
+//   扫线刷沿着线滑 = 沿那条走一段扫；水管按住一块地 = 站着往手指下面浇（够不着才挪），按久了积水（holdGesture）。
+//   手指按在远场外 = 照旧按住走。评分、一班的逻辑不变（活还是这几样东西在地上干出来的）。
 import * as THREE from 'three';
-import { footprint, type Item, type Play, type Shape } from '../clubsite/play';
+import { footprint, holdGesture, type Item, type Play, type Shape, trailGesture } from '../clubsite/play';
 import { backLineTape, backStats, type ClayCrew, type Crowd, createClayCrew, inBack, ZONE } from './crew';
 import type { AssetCtx } from './ctx';
 import { BLOCK_SHAPES, DRY_SECONDS, FAR, type Rect, WALK_RECTS } from './layout';
@@ -78,6 +81,8 @@ export function setupClayPlay(o: {
   scene: THREE.Object3D;
   /** 建一个资产（会员、员工、第二块拖垫）：scene.ts 的 makeAsset */
   make(asset: string, variant: number): THREE.Object3D;
+  /** 手势示范（?gesture=1）：手里的工具决定手指在红土上做什么 */
+  gesture?: boolean;
 }): ClayPlay {
   const { play, objs, life, far, near, ctx, scene } = o;
   // ── 游戏层（S2）能换的参数 ──
@@ -243,6 +248,29 @@ export function setupClayPlay(o: {
   buildRing(17);
   play.addBlocker(() => (hoseItem.where === 'held' ? ring : null));
   let tautSaid = -10;
+
+  // ── 手势示范（?gesture=1）：手指在远场上（含场边 1.5 米）= 工具的手势；按在别处 = 照旧按住走 ──
+  /** 水管：手指下面那块地（按着时）；null = 没按 */
+  let aim: THREE.Vector3 | null = null;
+  if (o.gesture) {
+    const onPad = (x: number, z: number) =>
+      x > FAR_RECT.x0 - 1.5 && x < FAR_RECT.x1 + 1.5 && z > FAR_RECT.z0 - 1.5 && z < FAR_RECT.z1 + 1.5;
+    play.toolGesture('drag-mat', trailGesture(play, { where: onPad }));
+    // 刷头推在身前 ≈ 1.5 米（push 姿势）：总监走在手指画的线后面，刷头正好扫手指滑过的那一段
+    play.toolGesture('line-brush', trailGesture(play, { where: onPad, lead: 1.5 }));
+    play.toolGesture(
+      'hose',
+      holdGesture(play, {
+        where: onPad,
+        reach: 4.2,
+        aim: (p) => {
+          aim = p ? p.clone() : null;
+        },
+        onStart: () => play.useHeld(true),
+        onEnd: () => play.useHeld(false),
+      }),
+    );
+  }
 
   // 浇水的水珠：小方块，从喷口沿喷的方向射出去、落到地上就没了
   const DROPS = 60;
@@ -426,7 +454,19 @@ export function setupClayPlay(o: {
       const tip = (ud.nozzle?.() as THREE.Vector3 | undefined) ?? D.position.clone().setY(0.9);
       const dir = ((ud.nozzleDir?.() as THREE.Vector3 | undefined) ?? new THREE.Vector3(0, -0.5, 1)).clone();
       const h = Math.hypot(dir.x, dir.z) || 1;
-      const land = new THREE.Vector3(tip.x + (dir.x / h) * 2.1, 0, tip.z + (dir.z / h) * 2.1);
+      let reachK = 1;
+      let land = new THREE.Vector3(tip.x + (dir.x / h) * 2.1, 0, tip.z + (dir.z / h) * 2.1);
+      if (aim) {
+        // 手势：往手指下面浇（站着转身对准；0.8…4.6 米以内落在手指下面，近了 / 远了落在那个方向上夹住的地方）
+        const ax = aim.x - D.position.x;
+        const az = aim.z - D.position.z;
+        const ad = Math.hypot(ax, az);
+        if (play.pathLeft() === 0 && ad > 0.3) play.face(aim.x, aim.z);
+        const L = THREE.MathUtils.clamp(ad, 0.8, 4.6);
+        if (ad > 1e-3) land = new THREE.Vector3(D.position.x + (ax / ad) * L, 0, D.position.z + (az / ad) * L);
+        const tl = Math.hypot(land.x - tip.x, land.z - tip.z);
+        reachK = THREE.MathUtils.clamp(tl / 2.1, 0.35, 2.2);
+      }
       waterAt(land.x, land.z, dt);
       dropAcc += dt * 70;
       while (dropAcc > 1) {
@@ -435,7 +475,7 @@ export function setupClayPlay(o: {
         dropNext = (dropNext + 1) % DROPS;
         d.on = true;
         d.p.copy(tip);
-        const sp = 3.6 + rnd() * 1.4;
+        const sp = (3.6 + rnd() * 1.4) * reachK;
         d.v.set((dir.x / h) * sp + (rnd() - 0.5) * 0.8, 1.2 + rnd() * 0.8, (dir.z / h) * sp + (rnd() - 0.5) * 0.8);
       }
     } else dropAcc = 0;

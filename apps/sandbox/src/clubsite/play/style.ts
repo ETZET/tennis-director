@@ -27,4 +27,20 @@ export const PLAY_CSS = `
 @keyframes play-bob { 50% { transform: translateY(-4px); } }
 .play-toast { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); padding: 8px 12px; font-size: 14px; white-space: nowrap; transition: opacity 0.3s; }
 .play-toast.gone { opacity: 0; }
+/* 动作搬到世界里（INTEG-3）：边走边画的点、走过去要动手的那个东西脚下一圈、拖着的东西、能递的人身上一圈。不写字 */
+.play-world { position: absolute; inset: 0; }
+.play-trail { position: absolute; inset: 0; opacity: 0; transition: opacity 0.25s; }
+.play-trail.on { opacity: 1; }
+.play-trail polyline { fill: none; stroke: #fff3d6; stroke-width: 4; stroke-linecap: square; stroke-linejoin: miter; stroke-dasharray: 4 8; filter: drop-shadow(0 2px 0 #171230); }
+.play-goal { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.play-goal::before { content: ""; position: absolute; left: -16px; top: -8px; width: 26px; height: 10px; border: 3px solid #fff3d6; border-radius: 50%; box-shadow: 0 2px 0 #171230; animation: play-goal 0.8s steps(2, end) infinite; }
+@keyframes play-goal { 50% { transform: scale(0.8); } }
+.play-hand-rings { position: absolute; inset: 0; }
+.play-hand-ring { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.play-hand-ring::before { content: ""; position: absolute; left: -26px; top: -40px; width: 46px; height: 74px; border: 3px dashed #fff3d6; border-radius: 22px; box-shadow: 0 2px 0 #171230; opacity: 0.8; }
+.play-hand-ring.over::before { border: 4px solid #ffd23c; left: -30px; top: -44px; width: 52px; height: 80px; opacity: 1; animation: play-goal 0.5s steps(2, end) infinite; }
+.play-ghost { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
+.play-ghost > * { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); image-rendering: pixelated; filter: drop-shadow(0 3px 0 #171230); }
+.play-ghost.over > * { transform: translate(-50%, -50%) scale(1.15); }
+.play-ghost-dot { width: 18px; height: 18px; background: #fff3d6; box-shadow: 0 0 0 3px #2c2450; }
 `;

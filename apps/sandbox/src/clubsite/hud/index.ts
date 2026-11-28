@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import type { Daylight } from '../daylight';
 import { dayLook, type Weather } from '../daylight/sky';
-import type { Anchor, Play } from '../play';
+import type { Anchor, HandSource, Play } from '../play';
 import { PAL } from '../render/palette';
 import { registeredActionIcon } from './acticons';
 import { drawClock } from './clock';
@@ -550,7 +550,44 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     },
   );
   let pickLabel = '';
-  press(pick.b, () => play.pick());
+  // 拿 / 放那一格：手里的东西能递（play.handoff.heldSource，INTEG-3）时 = 按住拖到人身上递过去，轻点照旧拿 / 放；
+  // 别的时候和原来一样（按下那一刻拿 / 放）
+  let hand: { id: number; x0: number; y0: number; src: HandSource; on: boolean } | null = null;
+  pick.b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (pick.b.classList.contains('empty')) return;
+    try {
+      pick.b.setPointerCapture(e.pointerId);
+    } catch {}
+    pick.b.classList.add('down');
+    const src = play.handoff.heldSource();
+    if (src) hand = { id: e.pointerId, x0: e.clientX, y0: e.clientY, src, on: false };
+    else play.pick();
+  });
+  pick.b.addEventListener('pointermove', (e) => {
+    const h = hand;
+    if (!h || e.pointerId !== h.id) return;
+    if (h.on) play.handoff.move(e.clientX, e.clientY);
+    else if (Math.hypot(e.clientX - h.x0, e.clientY - h.y0) > 12) {
+      h.on = true;
+      play.handoff.begin(h.src, e.clientX, e.clientY, canvas.clientWidth, canvas.clientHeight);
+    }
+  });
+  const pickUp = (e: PointerEvent) => {
+    pick.b.classList.remove('down');
+    const h = hand;
+    if (!h || e.pointerId !== h.id) return;
+    hand = null;
+    if (h.on) {
+      if (e.type === 'pointerup') play.handoff.end(e.clientX, e.clientY);
+      else play.handoff.cancel();
+    } else if (e.type === 'pointerup') play.pick();
+  };
+  pick.b.addEventListener('pointerup', pickUp);
+  pick.b.addEventListener('pointercancel', pickUp);
+  pick.b.addEventListener('lostpointercapture', pickUp);
+  pick.b.addEventListener('contextmenu', (e) => e.preventDefault());
   /** 见过的活：第一次出现时字亮 1.5 秒，之后只在长按时 */
   const seen = new Set<string>();
 

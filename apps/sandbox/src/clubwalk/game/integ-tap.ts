@@ -1,5 +1,6 @@
 // 点击路由（INTEG）：只包一次 play.tapScreen。点屏幕时按 priority 从高到低问登记的路由，第一个命中的执行就停；
 // 都不命中才落到原来的（演员表的点人 → 场景的互动点 / 地面）。同 priority 后登记的先问（和以前"后包的先拦"一样）。
+// 路由给了 reach（INTEG-3）：总监够不着就先走过去（play.approach），到了再做。
 import type { Play } from '../../clubsite/play';
 import type { TapRoute, TapRouter } from './host';
 
@@ -22,7 +23,8 @@ export function createTapRouter(play: Play): TapMount {
         console.error(`[game] tap route ${r.id} failed`, e);
       }
       if (act) {
-        act();
+        if (r.reach) play.approach(r.reach, act);
+        else act();
         return;
       }
     }
