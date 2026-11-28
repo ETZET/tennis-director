@@ -1,11 +1,12 @@
 // food-pergola：餐车院子正中的木凉棚（第五轮第 2 轮：照 clubfood 的 pergola 改，复制到这里重写，不改那边）。
 // 第 1 轮评判：原来的 8 根柱 + 6 根板条 + 两道之字串灯在竖屏里读成一副格栅 / 脚手架，焦点最吵。改成"一块实心的暖顶 + 底下一块冷阴影"：
-// - 顶：整块木板顶（woodWeathered，planks 顺南北 = 屏幕上的竖缝），盖住 ~75%，只在两道串灯上面留两条 0.8 米的缝（光从缝里漏下去、夜里灯从缝里透出来）；
-//   顶的四边一圈 2 纹素的檐板（timber），南檐朝镜头 = 一条中档的木边；
-// - 柱：只留四角 + 两侧正中（6 根，x ±4.92 / 0、z ±4.85），4 纹素见方，柱脚一圈 cap 矮墩；
+// - 顶（第 3 轮评判：平的木板顶读成码头 / 货盘）：三块顶，每块沿南北向屋脊做 12° 的浅双坡（东坡受光、西坡背光 = 读成屋顶），
+//   木色压暗一档（timber，和沙拉开）；两条 1.2 米的缝（长桌和坐着的人成排露出来）；顶整块往北收 0.5 米（柱影落回棚下）；
+//   顶的南北两边一圈 2 纹素的檐板；
+// - 柱：只留四角 + 两侧正中（6 根，x ±4.92 / 0、z ±4.85），4 纹素见方，柱脚一圈 cap 矮墩；顶 3.4 米；
 // - 两根东西向的主梁（北、南）托着顶；
-// - 串灯：两道之字线挂在顶下，正好在两条缝底下（白天几乎看不见，夜里从缝里透出暖光）。
-// 尺寸：本地 x ±5.1、z ±5.2，顶 3.0 米。userData 同 clubfood 的 pergola：setLit(k)、posts（柱子本地坐标）、beamY。
+// - 串灯：沿两条缝的四条檐边各挂一条（南北向、下垂；夜里缝里成两条暖光带）。
+// 尺寸：本地 x ±5.1、z ±5.2，顶 3.4 米。userData 同 clubfood 的 pergola：setLit(k)、posts（柱子本地坐标）、beamY。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bulbLights, stringLights } from '../../clubfood/assets/pergola';
@@ -14,7 +15,11 @@ import type { AssetCtx } from '../ctx';
 const T = 0.09;
 const HX = 5.1;
 const HZ = 5.2;
-const TOP = 3.0;
+const TOP = 3.4;
+/** 顶整块往北收（南边的柱影落回棚下，不在南边甩出梳齿） */
+const ROOF_DZ = -0.5;
+/** 每块顶沿南北向屋脊的浅双坡（东坡受光、西坡背光：读成屋顶，不是平放的木台） */
+const PITCH = (12 * Math.PI) / 180;
 const ROOF_H = 2 * T;
 const BEAM_H = 4 * T;
 const BEAM_D = 3 * T;
@@ -24,8 +29,8 @@ const POST_X = [-4.92, 0, 4.92];
 const POST_Z = 4.85;
 /** 顶上的两条缝（本地 x 范围）：串灯就挂在它们底下 */
 const GAPS: [number, number][] = [
-  [-2.5, -1.7],
-  [1.7, 2.5],
+  [-2.7, -1.5],
+  [1.5, 2.7],
 ];
 /** 顶多出柱子外沿多少（檐） */
 const EAVE = 0.35;
@@ -77,12 +82,23 @@ export function build(ctx: AssetCtx): THREE.Object3D {
   }
   xs.push([x0, HX + EAVE]);
   const zd = 2 * (HZ + EAVE);
+  // 每块板两半：西半往东抬、东半往西抬，屋脊在板中线上
   const roofGeo = mergeGeometries(
-    xs.map(([a, b]) => new THREE.BoxGeometry(b - a, ROOF_H, zd).translate((a + b) / 2, TOP - ROOF_H / 2, 0)),
+    xs.flatMap(([a, b]) => {
+      const w = (b - a) / 2;
+      const rise = w * Math.tan(PITCH);
+      const len = w / Math.cos(PITCH);
+      const y = TOP - ROOF_H / 2 + rise / 2;
+      return [
+        new THREE.BoxGeometry(len, ROOF_H, zd).rotateZ(PITCH).translate(a + w / 2, y, ROOF_DZ),
+        new THREE.BoxGeometry(len, ROOF_H, zd).rotateZ(-PITCH).translate(a + 1.5 * w, y, ROOF_DZ),
+      ];
+    }),
   ) as THREE.BufferGeometry;
   const roof = new THREE.Mesh(
     roofGeo,
-    ctx.mat('woodWeathered', {
+    // 第 3 轮：木色压暗一档（timber，和沙拉开）
+    ctx.mat('timber', {
       lightUp: 0.55,
       bands: [-0.45, 0.35],
       convex: 0.2,
@@ -94,7 +110,11 @@ export function build(ctx: AssetCtx): THREE.Object3D {
   const fasciaGeo = mergeGeometries(
     xs.flatMap(([a, b]) =>
       [-1, 1].map((s) =>
-        new THREE.BoxGeometry(b - a, 2 * T, T).translate((a + b) / 2, TOP - ROOF_H - T, s * (HZ + EAVE - T / 2)),
+        new THREE.BoxGeometry(b - a, 2 * T, T).translate(
+          (a + b) / 2,
+          TOP - ROOF_H - T,
+          ROOF_DZ + s * (HZ + EAVE - T / 2),
+        ),
       ),
     ),
   ) as THREE.BufferGeometry;
@@ -103,25 +123,24 @@ export function build(ctx: AssetCtx): THREE.Object3D {
   g.add(post, foot, beams, roof, fascia);
   ctx.mats.prepare(g);
 
-  // ── 串灯：两道之字，挂在两条缝底下 ──
+  // ── 串灯：沿两条缝的两条檐边各挂一条（南北向、下垂），夜里缝里成两条暖光带 ──
   const hangY = BEAM_Y + BEAM_H - 0.08;
   const wires: THREE.BufferGeometry[] = [];
   const bulbs: THREE.Vector3[] = [];
   const rnd = ctx.rng('food-pergola:zig');
-  for (const [a, b] of GAPS) {
-    const xa = a + 0.1;
-    const xb = b - 0.1;
-    const n = 4;
-    const z0 = -POST_Z + 0.35;
-    const z1 = POST_Z - 0.35;
-    for (let k = 0; k < n; k++) {
-      const p = new THREE.Vector3(k % 2 ? xb : xa, hangY, z0 + ((z1 - z0) * k) / n);
-      const q = new THREE.Vector3(k % 2 ? xa : xb, hangY, z0 + ((z1 - z0) * (k + 1)) / n);
-      const sl = stringLights(p, q, 0.22 + rnd() * 0.06, 0.62);
-      wires.push(sl.geo);
-      bulbs.push(...sl.bulbs);
+  for (const [a, b] of GAPS)
+    for (const x of [a + 0.15, b - 0.15]) {
+      const z0 = -POST_Z + 0.35;
+      const z1 = POST_Z - 0.35;
+      const n = 3;
+      for (let k = 0; k < n; k++) {
+        const p = new THREE.Vector3(x, hangY, z0 + ((z1 - z0) * k) / n);
+        const q = new THREE.Vector3(x, hangY, z0 + ((z1 - z0) * (k + 1)) / n);
+        const sl = stringLights(p, q, 0.2 + rnd() * 0.06, 0.55);
+        wires.push(sl.geo);
+        bulbs.push(...sl.bulbs);
+      }
     }
-  }
   const wire = new THREE.Mesh(
     mergeGeometries(wires) as THREE.BufferGeometry,
     ctx.mat('ironwork', { lightUp: 1, bands: [-2, -2], noShadowReceive: true, edge: 0.3, convex: 0 }),

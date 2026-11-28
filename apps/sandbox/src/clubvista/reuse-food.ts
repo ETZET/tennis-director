@@ -28,6 +28,7 @@ const as = (b: unknown) => b as AssetBuild;
 /**
  * 换色（第 2 轮评判："一屏只有一个最鲜艳的暖色"，三辆车 + 粉伞 + 条纹棚排成一排）：原样建，只把几个材质名换掉 ——
  * 不改资产的形状、不复制文件。披萨车车身番茄红 → 陶土砖色（窑砖那一档）；冰棍车的粉伞 → 奶白；吉事果车的芥末黄 + 红条篷 → 旧木 + 奶白。
+ * 第 3 轮：奶茶三轮的薰衣草 → 燕麦奶白、粉吸管 → 陶土；沙包板的回收蓝 / 番茄红 → 原木 + 陶土。
  * 一屏最饱和的暖色只留橙色塔可车（能走进去、高峰出餐的那辆）。
  */
 const recolor =
@@ -54,7 +55,7 @@ export const REUSED: Record<string, AssetBuild> = {
   'food:pizza': recolor(truckPizza, { accPizza: 'roofClay' }),
   'food:burger': as(trailerBurger),
   'food:agua': as(drinksCart),
-  'food:boba': as(tuktukBoba),
+  'food:boba': recolor(tuktukBoba, { accBoba: 'parasolWhite', accPaleta: 'roofClay' }),
   'food:paletas': recolor(cartPaletas, { accPaleta: 'parasolWhite' }),
   'food:churros': recolor(cartChurros, { accChurro: 'woodWeathered', flowerRed: 'clothWhite' }),
   'food:festoon': lit(festoon),
@@ -65,7 +66,7 @@ export const REUSED: Record<string, AssetBuild> = {
   'food:tray-return': as(trayReturn),
   'food:supply': as(supplyStack),
   'food:hand-truck': as(handTruck),
-  'food:lawn-games': as(lawnGames),
+  'food:lawn-games': recolor(lawnGames, { accRecycle: 'woodWeathered', accPizza: 'roofClay' }),
   'food:trash-bag': as(trashBag),
   'food:tray': as(foodTray),
 };

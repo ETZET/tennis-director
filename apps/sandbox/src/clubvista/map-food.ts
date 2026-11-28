@@ -13,7 +13,7 @@
 //   层：院子 0（红砂碎石）/ 凉棚陶砖 0.014 / 塔可车车厢 0.84 / 棕榈台 1.2 / 北草台 1.6 / 会所 4.4。
 //   坐标：旧 clubfood 的世界坐标平移 (+46, +44.8)（凉棚中心 (−31.5, −28.6) → (14.5, 16.2)），三辆车往两边各让一点。
 // ════════════════════════════════════════════════════════════════════════════════════════
-import { cluster, type MapDef, type Prop, rect, type Spot, stones, type V2 } from './mapdef';
+import { blob, cluster, type MapDef, type Prop, rect, type Spot, stones, type V2 } from './mapdef';
 
 const PI = Math.PI;
 const D = 40;
@@ -25,7 +25,7 @@ const SPINE_Z = 24.6;
 const SPINE_W = 2.4;
 /** 三辆车（朝南，rotY 0）：中心、长、深；车地板 0.85 */
 const TRUCK = {
-  coffee: { x: 8.2, z: 6.0, len: 4.4, dep: 2.2, vx: -0.3 },
+  coffee: { x: 8.2, z: 6.8, len: 4.4, dep: 2.2, vx: -0.3 },
   taco: { x: 14.6, z: 5.2, len: 5.8, dep: 2.4, vx: 0.2 },
   pizza: { x: 21.4, z: 5.6, len: 5.4, dep: 2.4, vx: 1.0 },
 } as const;
@@ -52,13 +52,17 @@ const ROWS = [PG.z - 3, PG.z, PG.z + 3];
 const TXS = [PG.x - 2.6, PG.x + 2.6];
 const BENCH = 0.65;
 const SEAT = 0.46;
-/** 野餐桌（南边一排，伞从桌心的洞穿出来） */
-const PICNIC_Z = 28.6;
-const PICNIC_XS = [10.6, 14.6, 18.6];
+/** 第 3 轮：野餐桌"两张 + 一张" —— 西边两张靠近、前后错开 0.8；伞桌单独往东南靠到草舌边（原来三张等距一排） */
+const PICNICS: V2[] = [
+  [8.6, 28.4],
+  [11.6, 29.2],
+  [16.4, 30.4],
+];
 const PIC_BENCH = 0.62;
 /** 草皮角（沙包投洞） */
-const LAWN = { x0: 8.6, x1: 17.8, z0: 31.4, z1: 35.2 };
-const LAWN_C: V2 = [(LAWN.x0 + LAWN.x1) / 2, (LAWN.z0 + LAWN.z1) / 2];
+/** 草皮角（第 3 轮：挪到东南角，一条圆边的草舌接上南沿种植台；原来是正中一块直角的绿地毯） */
+const LAWN_C: V2 = [20.6, 34.4];
+const LAWN = { x0: LAWN_C[0] - 4.6, x1: LAWN_C[0] + 4.6, z0: LAWN_C[1] - 2.6, z1: LAWN_C[1] + 2.6 };
 
 /** 球员通道的中心线（西 → 东，中段往南弯 1 米） */
 const SPINE: V2[] = [
@@ -94,7 +98,7 @@ const BURGER = { x: 5.6, z: 19.4, r: 0.22 };
 const AGUA = { x: 22.2, z: 10.4, r: -0.5 };
 const PALETA = { x: 22.6, z: 15.8, r: -0.75 };
 const BOBA = { x: 5.4, z: 30.6, r: -0.35 };
-const CHURRO = { x: 21.6, z: 32.2, r: -0.3 };
+const CHURRO = { x: 25.4, z: 30.2, r: -0.5 };
 
 const trucks: Prop[] = [
   // 主角：一排三辆车（塔可车不按包围盒挡路：车厢里能走，壳在 noWalk 里）
@@ -200,13 +204,32 @@ const pergola: Prop[] = [
 
 const south: Prop[] = [
   // 野餐桌 + 伞（西、东收起的薄荷伞，中间撑开的芥末黄伞）；一家人在中间那张
-  ...PICNIC_XS.flatMap((x, i): Prop[] => [
-    { a: 'food:picnic', x, z: PICNIC_Z },
-    { a: 'food:umbrella', x, z: PICNIC_Z, v: i === 1 ? 1 : 2, block: false },
+  // 西边两张收着薄荷伞；东南那张撑一把米白伞（一家人坐在伞下）
+  ...PICNICS.flatMap(([x, z], i): Prop[] => [
+    { a: 'food:picnic', x, z },
+    i === 2 ? { a: 'parasol', x, z, v: 0, block: false } : { a: 'food:umbrella', x, z, v: 2, block: false },
   ]),
-  { a: 'player', x: 14.2, z: PICNIC_Z - PIC_BENCH, pose: 'sip', prop: 'cup', seat: [0.48, 0], v: 4, block: false },
-  { a: 'player', x: 15.1, z: PICNIC_Z + PIC_BENCH, r: PI, pose: 'sit', seat: [0.48, 0], v: 3, block: false },
-  { a: 'food:tray', x: 18.6, z: PICNIC_Z, y: 0.74, v: 3, block: false },
+  {
+    a: 'player',
+    x: PICNICS[2][0] - 0.4,
+    z: PICNICS[2][1] - PIC_BENCH,
+    pose: 'sip',
+    prop: 'cup',
+    seat: [0.48, 0],
+    v: 4,
+    block: false,
+  },
+  {
+    a: 'player',
+    x: PICNICS[2][0] + 0.5,
+    z: PICNICS[2][1] + PIC_BENCH,
+    r: PI,
+    pose: 'sit',
+    seat: [0.48, 0],
+    v: 3,
+    block: false,
+  },
+  { a: 'food:tray', x: PICNICS[0][0], z: PICNICS[0][1], y: 0.74, v: 3, block: false },
   // 草皮角：沙包投洞（两个孩子，一个扔、一个等着捡）
   { a: 'food:lawn-games', x: LAWN_C[0], z: LAWN_C[1], block: false },
   { a: 'kid', x: LAWN_C[0] - 4.2, z: LAWN_C[1] + 0.5, r: PI / 2, pose: 'idle', v: 1 },
@@ -252,12 +275,13 @@ const frame: Prop[] = [
   ]),
   ...cluster(
     'fan-palm',
-    6,
-    -7.6,
+    7.4,
+    -7.2,
     [
       [0, 0, 1.15],
       [3, 1.2, 0.8],
       [-2.8, 1.6, 0.9],
+      [1.2, -2.6, 1],
     ],
     { v0: 2 },
   ),
@@ -309,14 +333,19 @@ const frame: Prop[] = [
   ),
   ...cluster(
     'fan-palm',
-    25.6,
-    -7.6,
+    21.8,
+    -7.2,
     [
-      [0, 0, 1.05],
-      [2.6, 1.4, 0.75],
+      [0, 0, 1.1],
+      [2.8, 1.2, 0.8],
+      [-2.4, 1.6, 0.9],
     ],
     { v0: 0 },
   ),
+  ...cluster('smoke-tree', 26.4, -9.4, [
+    [0, 0, 1],
+    [-3.6, -1.6, 0.8],
+  ]),
   ...cluster('palo-verde', 35, -4, [
     [0, 0, 1.1],
     [3.6, 2.4, 0.8],
@@ -434,10 +463,10 @@ const seats: Spot[] = [
       { id: `table-${i}${j}s`, kind: 'rest', at: [x - 1.3, z + BENCH], yaw: PI, seat: SEAT, note: '长桌南凳' },
     ]),
   ),
-  ...PICNIC_XS.flatMap((x, i): Spot[] =>
-    i === 1
+  ...PICNICS.flatMap(([x, z], i): Spot[] =>
+    i === 2
       ? []
-      : [{ id: `picnic-${i}`, kind: 'rest', at: [x - 0.4, PICNIC_Z - PIC_BENCH], yaw: 0, seat: 0.46, note: '野餐桌' }],
+      : [{ id: `picnic-${i}`, kind: 'rest', at: [x - 0.4, z - PIC_BENCH], yaw: 0, seat: 0.46, note: '野餐桌' }],
   ),
 ];
 
@@ -463,12 +492,14 @@ export const food: MapDef = {
     // 孩子的草皮角
     {
       id: 'lawn',
-      pts: rect(LAWN.x0, LAWN.z0, LAWN.x1, LAWN.z1),
+      pts: [
+        ...blob(LAWN_C[0], LAWN_C[1], 4.6, 2.6, 12, [0.05, -0.08, 0.1, 0, -0.06, 0.08, -0.04, 0.06, 0, -0.1, 0.05, 0]),
+      ],
       h: 0.018,
-      top: 'lawn',
+      top: 'turf',
       el: 'turf',
       wall: 'none',
-      smooth: 0,
+      smooth: 1.2,
     },
     // 塔可车车厢里的过道（0.84，后门的铁台阶上来；车壳在 noWalk 里）
     {
@@ -490,11 +521,13 @@ export const food: MapDef = {
         [60, -16],
         [60, NORTH_Z + 0.2],
         [31, NORTH_Z - 0.2],
-        [26, NORTH_Z - 1.0],
-        [20, NORTH_Z],
-        [16.6, NORTH_Z - 0.6],
-        [11, NORTH_Z],
-        [6.4, NORTH_Z - 0.9],
+        [26, NORTH_Z - 0.8],
+        [20.4, NORTH_Z + 0.2],
+        [17.4, NORTH_Z - 0.9],
+        [12, NORTH_Z - 0.9],
+        // 咖啡车背后往前凸 1 米（车往南挪了）
+        [10.4, NORTH_Z + 1.0],
+        [5.4, NORTH_Z + 1.0],
         [HOUSE_X, NORTH_Z - 0.2],
       ],
       h: 2.6,
@@ -658,12 +691,14 @@ export const food: MapDef = {
     { to: 'court', entry: 'fromFood', at: [40, SPINE_Z], r: 2 },
   ],
   entries: {
-    fromHouse: { at: [0.4, SPINE_Z], yaw: PI / 2 },
-    fromLobby: { at: [0.4, SPINE_Z], yaw: PI / 2 },
-    fromCourt: { at: [27.6, SPINE_Z], yaw: -PI / 2 },
+    // 第 3 轮：两头的木架廊挪进院子边（东 x 25、西 x 3.6，间距 21.4 米 = 竖屏一屏装得下），落点在架廊里面 1.8 米
+    fromHouse: { at: [5.4, SPINE_Z], yaw: PI / 2 },
+    fromLobby: { at: [5.4, SPINE_Z], yaw: PI / 2 },
+    fromCourt: { at: [23.2, SPINE_Z], yaw: -PI / 2 },
   },
-  start: { at: [27.6, SPINE_Z], yaw: -PI / 2 },
-  clouds: [[38, 6, 5, 3]],
+  start: { at: [23.2, SPINE_Z], yaw: -PI / 2 },
+  // 第 3 轮：东北那块云影在横屏里读成一块飘着的灰绿平涂，去掉
+  clouds: [],
   shot: { port: [14.5, 14], land: [14, 18] },
   spots: [
     { id: 'door-west', kind: 'door', at: [-6, SPINE_Z], yaw: PI / 2, note: '会所拱廊（← 会所 1F）' },
@@ -721,7 +756,7 @@ export const food: MapDef = {
       yaw: PI / 2,
       note: '草皮角：扔沙包的孩子',
     },
-    { id: 'lawn-watch', kind: 'watch', at: [LAWN_C[0], LAWN.z1 + 0.6], yaw: PI, note: '草皮角南沿站着看' },
+    { id: 'lawn-watch', kind: 'watch', at: [LAWN.x0 - 0.4, LAWN_C[1] - 0.6], yaw: PI / 2, note: '草皮角西沿站着看' },
     { id: 'spine-watch', kind: 'watch', at: [22.4, SPINE_Z + 1.6], yaw: -PI / 2, note: '通道边看球员出场' },
     // 总监的活（chores.ts 认 id 的前缀）
     { id: 'bins', kind: 'work', at: [9.6, SPINE_Z - 1.3], yaw: PI, note: '回收站前（倒垃圾：换袋子）' },
@@ -742,7 +777,7 @@ export const food: MapDef = {
         note: '长桌之间的过道（收托盘）',
       }),
     ),
-    { id: 'tray-picnic', kind: 'work', at: [PICNIC_XS[2], PICNIC_Z + 1.2], yaw: PI, note: '野餐桌（收托盘）' },
+    { id: 'tray-picnic', kind: 'work', at: [PICNICS[0][0], PICNICS[0][1] + 1.2], yaw: PI, note: '野餐桌（收托盘）' },
     { id: 'supply', kind: 'work', at: [4.6, 10.4], yaw: PI, note: '补货堆（装箱）' },
     {
       id: 'restock-coffee',
@@ -768,12 +803,12 @@ export const food: MapDef = {
     },
   ],
   walks: [
-    { name: '东口 → 塔可车窗口', from: [27.6, SPINE_Z], to: [TT.x, 8.2] },
-    { name: '东口 → 凉棚中间', from: [27.6, SPINE_Z], to: [PG.x, PG.z + 1.4] },
-    { name: '东口 → 后巷（补货）', from: [27.6, SPINE_Z], to: [TT.x + 1.6, NORTH_Z + 1.4] },
-    { name: '东口 → 塔可车里', from: [27.6, SPINE_Z], to: [TT.x - 1.2, TT.z + 0.75] },
-    { name: '东口 → 草皮角', from: [27.6, SPINE_Z], to: [LAWN_C[0], LAWN.z1 + 0.6] },
-    { name: '东口 → 会所（西口）', from: [27.6, SPINE_Z], to: [-12, SPINE_Z], expect: 'lobby' },
-    { name: '西口 → 中心球场（东口）', from: [0.4, SPINE_Z], to: [40, SPINE_Z], expect: 'court' },
+    { name: '东口 → 塔可车窗口', from: [23.2, SPINE_Z], to: [TT.x, 8.2] },
+    { name: '东口 → 凉棚中间', from: [23.2, SPINE_Z], to: [PG.x, PG.z + 1.4] },
+    { name: '东口 → 后巷（补货）', from: [23.2, SPINE_Z], to: [TT.x + 1.6, NORTH_Z + 1.4] },
+    { name: '东口 → 塔可车里', from: [23.2, SPINE_Z], to: [TT.x - 1.2, TT.z + 0.75] },
+    { name: '东口 → 草皮角', from: [23.2, SPINE_Z], to: [LAWN.x0 - 0.4, LAWN_C[1] - 0.6] },
+    { name: '东口 → 会所（西口）', from: [23.2, SPINE_Z], to: [-12, SPINE_Z], expect: 'lobby' },
+    { name: '西口 → 中心球场（东口）', from: [5.4, SPINE_Z], to: [40, SPINE_Z], expect: 'court' },
   ],
 };
