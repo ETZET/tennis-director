@@ -156,6 +156,10 @@ export interface S5State {
   learned: string[];
   /** 谁哪天带过生意来（隔 BRING_GAP 天才会再带） */
   brought: Record<string, number>;
+  /** 老场地经理当面交代过规矩、交了平板的那天（没交代过 = 0）：之前不开巡查（review-3 第五节 S5、第二节第 8 条） */
+  briefed?: number;
+  /** 交过巡场报告的那天（一天一张） */
+  reported?: number;
 }
 
 export interface PatrolCtx {
@@ -858,6 +862,63 @@ function learn(g: Game, who: string, trait: Trait, why: string): boolean {
   g.emit({ f: 's5', type: 'learn', data: { who, trait, ...TRAIT_LEARN[trait] } });
   return true;
 }
+/** 老场地经理开工前当面交代（三句话、交平板）：记一下那天，以后不再交代 */
+export function brief(g: Game): boolean {
+  const s = st(g);
+  if (s.briefed) return false;
+  s.briefed = Math.max(1, g.s.clock.day);
+  g.log({ f: 's5', key: 'brief', text: '老场地经理把巡查平板交给了总监：场上的人归总监查了' });
+  return true;
+}
+export const briefed = (g: Game): boolean => !!st(g).briefed;
+
+/** 巡场报告每报对一项给多少（事先不说；第一次进账时发票上才露名字） */
+export const REPORT_PAY = 10;
+/** 今天场上真的出过的事（有人上过场的组：现在为真的违规 + 已经开对的单） */
+export function happened(g: Game): Violation[] {
+  const out = new Set<Violation>();
+  for (const grp of PATROL_GROUPS) {
+    const gd = groupDay(g, grp.id);
+    if (!gd?.members.length) continue;
+    for (const v of truth(g, grp.id)) out.add(v);
+    if (gd.verdict?.kind === 'ticket' && gd.verdict.fair) for (const v of gd.verdict.items) out.add(v);
+  }
+  return VIOLATIONS.filter((v) => out.has(v));
+}
+export const reportedToday = (g: Game): boolean => {
+  ensureDay(g);
+  return st(g).reported === st(g).day;
+};
+/**
+ * 交巡场报告（保安那一半）：勾今天场上出过哪几种事。全对 → 每项 REPORT_PAY；勾了一项没出过的 → 一分不给；什么都不勾（空班）→ 什么都不算。
+ * 一天一张。钱进账目 'bonus.report'（稳定的 key：发票上第一次出现时亮一下）
+ */
+export function report(
+  g: Game,
+  items: readonly Violation[],
+): { ok: boolean; right: Violation[]; wrong: Violation[]; paid: number } {
+  ensureDay(g);
+  const s = st(g);
+  if (s.reported === s.day) return { ok: false, right: [], wrong: [], paid: 0 };
+  s.reported = s.day;
+  const real = happened(g);
+  const list = VIOLATIONS.filter((v) => items.includes(v));
+  const right = list.filter((v) => real.includes(v));
+  const wrong = list.filter((v) => !real.includes(v));
+  const paid = wrong.length ? 0 : right.length * REPORT_PAY;
+  if (paid) g.earn('s5', 'bonus.report', '巡场报告', paid);
+  if (list.length)
+    g.log({
+      f: 's5',
+      key: 'report',
+      text: wrong.length
+        ? `总监交了巡场报告，里面写了没发生的事（${wrong.map((v) => V_NAME[v]).join('、')}），这张没给钱`
+        : `总监交了巡场报告（${right.map((v) => V_NAME[v]).join('、')}）`,
+      cash: paid || undefined,
+    });
+  return { ok: true, right, wrong, paid };
+}
+
 /** 玩家已经知道他的这个性子了吗（演出层：认识过的人，来找你时说得更直） */
 export function known(g: Game, who: string, trait: Trait): boolean {
   return (st(g).learned ?? []).includes(`${who}|${trait}`);
@@ -922,6 +983,7 @@ export const S5: FeatureDef<S5State> = {
     after: [],
     learned: [],
     brought: {},
+    briefed: 0,
   }),
   dawn(g, s) {
     s.after ??= [];
