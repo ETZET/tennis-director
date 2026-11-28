@@ -214,6 +214,8 @@ function mountGame() {
         },
         (api) => {
           town = api;
+          // 小镇的配色（valley 的午后金光）正午整屏饱和 ≈ 0.33、分图 ≈ 0.40：小镇这边乘一点，进镇不像换了一款游戏
+          api.walk.day.satMul = Number(params.get('townsat') ?? 1.22);
         },
       );
     });

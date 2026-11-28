@@ -153,6 +153,9 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       // 走近大门（门外 22 米以内、车道两边）：镜头往门那边偏，门洞落到画面中间偏左（门里露一截前台的院子）
       lean: GATED
         ? (x, z) => {
+            // 公交站一带：镜头往北（主街那边）偏 3 米 —— 画面上半是主街和对面的店，南边那片大屋顶出画
+            const db = Math.hypot(x - SHELTER[0], z - SHELTER[1]);
+            if (db < 14) return [0, -3 * Math.min(1, (14 - db) / 4)];
             const dx = x - GATE.x;
             if (dx < 0 || dx > 22 || Math.abs(z) > 16) return [0, 0];
             const k = dx < 14 ? 1 : (22 - dx) / 8;
