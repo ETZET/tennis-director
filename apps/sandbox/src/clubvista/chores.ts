@@ -292,11 +292,161 @@ export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unk
           minutes: 4,
           pose: 'pickup',
         });
+      else houseChore(b, sp, cid, lag);
     }
 
     // ── 练习场：捡球、补发球机、补球筐 ──
     const machine = b.def.props.find((p) => p.a === 'ball-machine');
     if (machine) practiceChores(b, machine, spots);
+  }
+
+  /** 站位附近摆着的某几种资产（画面信号：脏杯子、货箱、钱袋、收着的伞……） */
+  function nearProps(b: BuiltMap, at: readonly [number, number], ids: readonly string[], r: number) {
+    return b.placed.filter((pl) => ids.includes(pl.prop.a) && Math.hypot(pl.prop.x - at[0], pl.prop.z - at[1]) < r);
+  }
+  /** 有活 = 信号露着；干完 = 收起来 */
+  const signShow =
+    (objs: readonly THREE.Object3D[]) =>
+    (due: boolean): void => {
+      for (const x of objs) x.visible = due;
+    };
+  /**
+   * 有活 = 摆着的"坏的 / 收着的"那件；干完 = 换成好的那件（同一个位置新建一件，平时藏着）：
+   * 收着的伞 → 撑开的伞，亮红灯的跑步机 → 好的跑步机。
+   */
+  function swapShow(b: BuiltMap, pl: BuiltMap['placed'][number], good: string, keepGood: () => boolean) {
+    const g = o.kit.makeAsset(good, pl.prop.v ?? 0).obj;
+    g.position.copy(pl.obj.position);
+    g.rotation.copy(pl.obj.rotation);
+    g.scale.copy(pl.obj.scale);
+    g.visible = false;
+    (pl.obj.parent ?? b.root).add(g);
+    return (due: boolean) => {
+      pl.obj.visible = due || !keepGood();
+      g.visible = !due && keepGood();
+    };
+  }
+
+  /**
+   * 会所三层的活（第五轮，按站位的 id 认）：
+   *   'cargo-boxes'  1F 货梯厅：送来的货箱堆着 → 按住搬上货架（补货）
+   *   'till' / 'kiosk-till'  1F 专卖店、便利店：收银台前有人等 → 站到台后收钱
+   *   'cups-*'       2F 茶几、高脚桌上的空杯 → 收
+   *   'safe'         2F：各收银台的钱袋堆在总监桌上 → 拎进保险柜（按住开柜）
+   *   'umbrella'     2F 露台：热天（11～16 点）伞收着 → 按住撑开
+   *   'towels-gym'   B1 毛巾台：脏毛巾筐冒尖 → 按住抱去洗衣房
+   *   'rack-*'       B1 自由重量：杠铃片 / 哑铃散了 → 按住摆回去
+   *   'treadmill-fix'  B1 有氧区：一台跑步机亮红灯（每天一次）→ 按住修
+   * 每件活花游戏分钟（reward 把钟往前拨）。
+   */
+  function houseChore(b: BuiltMap, sp: Spot, cid: string, lag: number) {
+    const id = sp.id;
+    if (id === 'cargo-boxes') {
+      spotChore(b, sp, {
+        id: cid,
+        due: every(150, 8 * 60 + lag),
+        ask: 'boxesAsk',
+        label: 'boxesLabel',
+        done: 'boxesDone',
+        money: 3,
+        minutes: 10,
+        pose: 'pickup',
+        hold: 2.6,
+        show: signShow(nearProps(b, sp.at, ['house:shop-box-stack'], 2.5).map((pl) => pl.obj)),
+      });
+    } else if (id === 'till' || id === 'kiosk-till') {
+      spotChore(b, sp, {
+        id: cid,
+        due: every(id === 'till' ? 95 : 70, 9 * 60 + lag),
+        ask: 'tillAsk',
+        label: 'tillLabel',
+        done: 'tillDone',
+        money: id === 'till' ? 6 : 3,
+        minutes: 5,
+        pose: 'idle',
+      });
+    } else if (id.startsWith('cups-')) {
+      spotChore(b, sp, {
+        id: cid,
+        due: every(110, 9 * 60 + 30 + lag),
+        ask: 'cupAsk',
+        label: 'cupTake',
+        done: 'cupDone',
+        money: 2,
+        minutes: 2,
+        pose: 'pickup',
+        show: signShow(nearProps(b, sp.at, ['house:up-empty-cups'], 1.6).map((pl) => pl.obj)),
+      });
+    } else if (id === 'safe') {
+      spotChore(b, sp, {
+        id: cid,
+        due: every(240, 11 * 60 + lag),
+        ask: 'safeAsk',
+        label: 'safeLabel',
+        done: 'safeDone',
+        money: 12,
+        minutes: 4,
+        pose: 'pickup',
+        hold: 1.6,
+        show: signShow(nearProps(b, sp.at, ['house:up-money-bags'], 4).map((pl) => pl.obj)),
+      });
+    } else if (id === 'umbrella') {
+      const closed = nearProps(b, sp.at, ['house:up-umbrella-closed'], 1.6)[0];
+      const hot = () => {
+        const m = o.clock().minute;
+        return m >= 11 * 60 && m < 16 * 60;
+      };
+      spotChore(b, sp, {
+        id: cid,
+        due: (day, m) => (m >= 11 * 60 && m < 16 * 60 ? `${day}` : null),
+        ask: 'umbrellaAsk',
+        label: 'umbrellaLabel',
+        done: 'umbrellaDone',
+        money: 2,
+        minutes: 3,
+        pose: 'crank',
+        hold: 2,
+        show: closed ? swapShow(b, closed, 'house:up-umbrella', hot) : undefined,
+      });
+    } else if (id === 'towels-gym') {
+      spotChore(b, sp, {
+        id: cid,
+        due: every(120, 8 * 60 + 40 + lag),
+        ask: 'gymTowelAsk',
+        label: 'gymTowelLabel',
+        done: 'gymTowelDone',
+        money: 2,
+        minutes: 6,
+        pose: 'pickup',
+        hold: 2,
+      });
+    } else if (id.startsWith('rack-')) {
+      spotChore(b, sp, {
+        id: cid,
+        due: every(150, 9 * 60 + 10 + lag + (id === 'rack-plates' ? 0 : 35)),
+        ask: 'rackAsk',
+        label: 'rackLabel',
+        done: 'rackDone',
+        money: 2,
+        minutes: 4,
+        pose: 'pickup',
+        hold: 2,
+      });
+    } else if (id === 'treadmill-fix') {
+      const bad = nearProps(b, sp.at, ['house:gym-treadmill-fault'], 2)[0];
+      spotChore(b, sp, {
+        id: cid,
+        due: (day, m) => (m >= 10 * 60 && m < 21 * 60 ? `${day}` : null),
+        ask: 'treadmillAsk',
+        label: 'treadmillLabel',
+        done: 'treadmillDone',
+        money: 5,
+        minutes: 15,
+        pose: 'crank',
+        hold: 3,
+        show: bad ? swapShow(b, bad, 'house:gym-treadmill', () => true) : undefined,
+      });
+    }
   }
 
   /**

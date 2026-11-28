@@ -11,6 +11,8 @@ import { academy } from './map-academy';
 import { arrive } from './map-arrive';
 import { court } from './map-court';
 import { golf } from './map-golf';
+import { house2f } from './map-house2f';
+import { houseb1 } from './map-houseb1';
 import { lobby } from './map-lobby';
 import { plaza } from './map-plaza';
 import { practice } from './map-practice';
@@ -18,7 +20,8 @@ import { rest } from './map-rest';
 import { street } from './map-street';
 import type { MapDef, Prop } from './mapdef';
 
-export const MAPS: MapDef[] = [arrive, court, rest, practice, plaza, lobby, street, academy, golf];
+// 第五轮：会所三层（lobby = 1F 大堂 + 商店街、house2f 会员层、houseb1 健身房），楼梯 / 电梯换层
+export const MAPS: MapDef[] = [arrive, court, rest, practice, plaza, lobby, street, academy, golf, house2f, houseb1];
 /**
  * 图和图在世界里的间距（米）。0 = 所有图叠在同一块地方，只显示当前那张（藏起来的不画、不投影）：
  * 寻路网格只要铺一张图那么大（< 15 万格，整图 A* 不走粗网格那条近路，长路线也找得到），换图时换导航的高度和挡路的形状。
