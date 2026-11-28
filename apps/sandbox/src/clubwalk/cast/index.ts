@@ -127,6 +127,11 @@ export interface CastMount {
   onTapPerson(fn: (id: string, obj: THREE.Object3D) => boolean): () => void;
   /** 他此刻自己的一句话（按性子、在干什么挑的台词；点人时那句）；不认识 / 没有 = '' */
   lineOf(id: string): string;
+  /**
+   * 和他做一件人物卡上的事（'treat' 请客……），和卡上按那个按钮一样（钱、时间、好感照 state.ts 的 act 算）。
+   * 游戏层的圆环用（S7 圆环里的"请客"，review-3）。不当面 = ok false（reason 说为什么）
+   */
+  act(id: string, a: ActionId): ActResult;
 }
 
 /** 互动点：总监多近才给人注册（米） */
@@ -433,13 +438,13 @@ export function mountCast(o: MountCastOpts): CastMount {
       pending.t = 0;
     }
   }
-  function openNear(id: string, b: Bound, viaTap = false) {
+  function openNear(id: string, b: Bound, viaTap = false, faceOnly = false) {
     b.obj.getWorldPosition(tv);
     if (!play.isBusy()) play.busy({ name: 'cast-face', dur: 0.25, pose: 'idle', face: [tv.x, tv.z] });
     lookAtDirector(b);
     // 像素界面：点人走过去的，到了只转过来看总监（点的时候那句话已经在上方那行字里了；再点他一次才开卡片）；
-    // 按动作键"说话"的照常开
-    if (viaTap && o.peek) return;
+    // 按动作键"说话"的照常开（游戏层出了圆环的 = faceOnly，只转过来）
+    if (faceOnly || (viaTap && o.peek)) return;
     card.open(id, nearList());
   }
   function whoOfPerson(p: CastPerson): Who {
@@ -508,7 +513,14 @@ export function mountCast(o: MountCastOpts): CastMount {
         canUse: () => !panelOpen() && !muted(),
         onUse: () => {
           const bb = binder.objOf(id);
-          if (bb) openNear(id, bb);
+          if (!bb) return;
+          // 游戏层接了点人（新界面：出圆环）：动作键和点他一样先出圆环，人物卡在圆环里（用户 2026-11-28 定）
+          if (tapHook) {
+            tapHook(id, bb.obj);
+            openNear(id, bb, true, true);
+            return;
+          }
+          openNear(id, bb);
         },
       });
       inters.set(iid, { obj: b.obj, at, h, remove });
@@ -715,6 +727,7 @@ export function mountCast(o: MountCastOpts): CastMount {
       };
     },
     lineOf: (id) => (CAST.get(id) ? nowOf(id).thought : ''),
+    act: (id, a) => doAct(id, a),
     whoOf(anchor) {
       const b = binder.bound.find((x) => x.obj === anchor);
       const p = b ? CAST.get(b.id) : null;
