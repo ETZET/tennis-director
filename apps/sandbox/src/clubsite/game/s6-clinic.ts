@@ -156,11 +156,10 @@ export const BOOST_DAYS = 5;
 export const BOOST_FEE = 15;
 /** 开错了他回来更疼：这几天订的场退了 */
 export const CANCEL_FEE = 30;
-/** 设施：修对 +20（课照常）+ 声望 1；修错 −40、零件等 30 分钟；收盘还坏着 −30 */
+/** 设施：修对 +20（课照常）+ 声望 1；修错 −40（买零件，总监自己动手付的）、零件等 30 分钟；收盘还坏着 = 那节课没开，不扣钱（准则 5） */
 export const FIX_GAIN = 20;
 export const BOTCH_COST = 40;
 export const BOTCH_WAIT = 30;
-export const DOWN_COST = 30;
 /**
  * 查一样大概花总监多少游戏分钟（演出里的时间，对照测试和文档用）：说话 2、看拍子 3、看挥拍 = 会所到球场走个来回约 95 米 × 2 + 看 3 秒 ≈ 60
  */
@@ -761,8 +760,8 @@ export const S6: FeatureDef<S6State> = {
     }
     if (s.fault) {
       const f = s.fault;
-      g.earn('s6', 'down', `${THING_TEXT[f.thing]}坏了半天，课停了`, -DOWN_COST);
-      g.log({ f: 's6', key: 'down', text: `${THING_TEXT[f.thing]}一直没修，晚上请人修了`, cash: -DOWN_COST });
+      // 准则 5（用户 2026-11-28 定）：没人修就是那节课没开、少赚，不倒扣。不进账单，只记一句日志；坏着的样子在场景里看得见
+      g.log({ f: 's6', key: 'down', text: `${THING_TEXT[f.thing]}坏了半天，那节课没开；晚上请人修好了` });
       s.fault = null;
     }
   },

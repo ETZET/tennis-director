@@ -488,7 +488,7 @@ describe('S6 设施故障', () => {
     expect(g.s.rep).toBe(rep0 + 1);
     expect(g.st<S6State>('s6').fault).toBeNull();
   });
-  it('修错了更坏：−40、还坏着、要等一阵才能再修；收盘还没修 −30', () => {
+  it('修错了更坏：−40、还坏着、要等一阵才能再修；收盘还没修 = 那节课没开，不扣钱（准则 5）', () => {
     const { g } = mk();
     g.setClock(1, 8 * 60);
     breakThing(g, 'machine', 'jam');
@@ -504,7 +504,10 @@ describe('S6 设施故障', () => {
     expect(fixFault(g, 'clear')).toMatchObject({ right: true });
     expect(notebook(g)).toEqual([{ kind: 'fault', fault: FAULTS[0] }]);
     breakThing(g, 'board');
+    const beforeClose = g.s.cash;
     g.setClock(1, 22 * 60 + 1);
-    expect(g.s.lastClose?.lines.some((l) => l.key === 'down')).toBe(true);
+    expect(g.s.lastClose?.lines.some((l) => l.key === 'down')).toBe(false);
+    expect(g.s.lastClose?.lines.some((l) => l.amount < 0 && l.key.startsWith('down'))).toBe(false);
+    expect(g.s.cash).toBeGreaterThanOrEqual(beforeClose);
   });
 });
