@@ -68,6 +68,8 @@ export interface ValleyApi {
   mode(): 'walk' | 'cart' | 'car';
   /** 车停在哪（小地图） */
   cars(): { kind: 'cart' | 'car'; x: number; z: number }[];
+  /** 回俱乐部的两个地方（小地图上标）：大门、公交站棚 */
+  marks(): { gate: [number, number]; bus: [number, number] };
 }
 
 export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void) {
@@ -132,14 +134,21 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       start: o.start,
       // 大门模式：围墙里的细节场景都不建（底图的远景顶着），只建大门外的停车场
       regions: GATED ? (id) => id === 'clubpark' : undefined,
+      // 寻路网格只铺大门前的门廊 + 车道（到车道东头，valley 的 farPath 从 EXIT 116, 0 出网格）：停车场的地面高度
+      // （clubpark 的 groundAt）一格一格问很贵，整块俱乐部铺一遍建 play 要 ~2.8 秒，这一条只要几百毫秒。
+      // 停车场里按住走照常（连续移动按形状实时判断，不靠网格），点地面走到网格外 = 直线走（同小镇里）
+      navGrid: GATED ? { x0: GATE.x - 1, x1: 120, z0: -12, z1: 12 } : undefined,
       placeLabel: (n) => {
-        placeNow = n;
-        return n;
+        // 停车场那个区域叫"停车场 · 到达"（clubwalk 的名字）：小镇这边它是俱乐部的大门口
+        placeNow = GATED && n === '停车场 · 到达' ? '俱乐部大门' : n;
+        return placeNow;
       },
       build({ scene, ctx, uniforms }) {
         mapCtx = ctx;
         sharedUniforms = uniforms;
+        const t0 = performance.now();
         world = buildValley(ctx, uniforms, locked, DETAILS);
+        console.info(`valley: 建山谷 ${(performance.now() - t0).toFixed(0)} ms`);
         vnav.extra = world.blocked;
         scene.add(world.root);
         world.setHotel(vnav.hotel);
@@ -230,6 +239,7 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       place: () => placeNow,
       mode: () => vnav.mode,
       cars: () => c.where(),
+      marks: () => ({ gate: [GATE.x, 0], bus: [BUS_STOP.x, BUS_STOP.z] }),
     };
   }
 

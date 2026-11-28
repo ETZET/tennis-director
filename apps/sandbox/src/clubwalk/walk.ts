@@ -87,6 +87,10 @@ export interface WalkHooks {
   outerBlocked?(): Shape[];
   /** 世界导航的范围（不给 = 俱乐部那块）；寻路网格照旧只铺俱乐部那块 */
   navBounds?: Rect;
+  /**
+   * 0.2 米的寻路网格铺哪（不给 = 俱乐部那块 NAV_BOUNDS，建 play 要 ~3 秒）。clubgame 的小镇只铺大门前那一条（围墙里进不去）
+   */
+  navGrid?: Rect;
   /** 起点或终点在俱乐部的寻路网格外时怎么走 */
   farPath?: NavSpec['farPath'];
   start?: [number, number];
@@ -934,7 +938,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
     nav: {
       groundAt: () => 0,
       bounds: hooks.navBounds ?? NAV_BOUNDS,
-      grid: NAV_BOUNDS,
+      grid: hooks.navGrid ?? NAV_BOUNDS,
       farPath: hooks.farPath,
       surface,
       blocked: (navBlocked = allBlocked()),

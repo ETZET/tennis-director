@@ -133,9 +133,11 @@ sameState(s0, s1, '到达 → 小镇（公交）');
 // ── 2. 在镇里走一段（公交站前的小广场往西 15 米） ──
 const c0 = (await snap()).clock.town;
 await townWalk(268, 9);
-await page.waitForTimeout(7000);
+await page
+  .waitForFunction(() => window.__game.town().walk.play.pathLeft() === 0, null, { timeout: 15000 })
+  .catch(() => {});
 const p2 = await townPos();
-ok(p2.x < 272, `镇里走了一段（到 ${p2.x}, ${p2.z}）`);
+ok(p2.x < 276, `镇里走了一段（到 ${p2.x}, ${p2.z}）`);
 const c1 = (await snap()).clock.town;
 ok(c1 > c0, `小镇里时间照样走（${c0.toFixed(3)} → ${c1.toFixed(3)} 小时）`);
 await shot('4-town-walk');

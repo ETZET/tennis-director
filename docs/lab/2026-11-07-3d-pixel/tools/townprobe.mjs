@@ -28,9 +28,52 @@ page.on('console', (m) => {
   if (process.env.LOG) console.log(m.text());
 });
 const t0 = Date.now();
-await page.goto(url);
+// PROF=1：CPU 采样，好了以后按自身时间列前 25 个函数
+// PROF=town：先等分图好了，再开采样、去小镇（只量小镇的加载）
+const cdp = process.env.PROF ? await page.context().newCDPSession(page) : null;
+if (cdp && process.env.PROF === 'town') {
+  await page.goto(url);
+  await page.waitForFunction(() => window.__game?.vista?.play, null, { timeout: 180000 });
+  await page.waitForTimeout(1500);
+}
+if (cdp) {
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+  await cdp.send('Profiler.start');
+}
+if (process.env.PROF === 'town') await page.evaluate(() => void window.__game.toTown('car', false));
+else await page.goto(url);
 await page.waitForFunction(wait, null, { timeout: 180000 });
 console.log('ready ms', Date.now() - t0);
+if (cdp) {
+  const { profile } = await cdp.send('Profiler.stop');
+  const self = new Map();
+  const dt = profile.timeDeltas;
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+  profile.samples.forEach((id, i) => {
+    const n = byId.get(id);
+    const k = `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop()}:${n.callFrame.lineNumber + 1}`;
+    self.set(k, (self.get(k) ?? 0) + (dt[i] ?? 0) / 1000);
+  });
+  for (const [k, ms] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(ms.toFixed(0).padStart(6), k);
+  // 最重的那个函数是谁调的（往上三层）
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n);
+  const top = [...self].sort((a, b) => b[1] - a[1])[0][0].split(' ')[0];
+  const chains = new Map();
+  profile.samples.forEach((id, i) => {
+    let n = byId.get(id);
+    if ((n.callFrame.functionName || '(anon)') !== top) return;
+    const names = [];
+    for (let k = 0; k < 4 && n; k++) {
+      n = parent.get(n.id);
+      if (n) names.push(`${n.callFrame.functionName || '(anon)'}@${n.callFrame.url.split('/').pop()}:${n.callFrame.lineNumber + 1}`);
+    }
+    const key = names.join(' < ');
+    chains.set(key, (chains.get(key) ?? 0) + (dt[i] ?? 0) / 1000);
+  });
+  for (const [k, ms] of [...chains].sort((a, b) => b[1] - a[1]).slice(0, 6)) console.log(ms.toFixed(0).padStart(6), top, '<', k);
+}
 await page.waitForTimeout(Number(process.env.WAIT ?? 2000));
 console.log(await page.evaluate(() => JSON.stringify({ heapMB: performance.memory?.usedJSHeapSize / 1e6 })));
 if (process.env.EVAL) console.log(await page.evaluate(process.env.EVAL));

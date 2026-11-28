@@ -24,8 +24,8 @@ import { createIris } from '../clubsite/hud';
 import { MAPS } from '../clubvista/maps';
 import { mountVista } from '../clubvista/world';
 import type { ValleyApi } from '../valley/town';
-import { gt } from './text';
 import { createTownMap } from './townmap';
+import { createTravel } from './travel';
 import { createWorldMap } from './worldmap';
 
 type World = 'vista' | 'town';
@@ -106,7 +106,7 @@ function mountGame() {
   // ── 共用的：小地图（俱乐部那张 / 小镇那张）、换世界的转场、加载牌 ──
   const head = new THREE.Vector3();
   let town: ValleyApi | null = null;
-  const { clubMap, townMap, iris, loading } = as(null, () => {
+  const { clubMap, townMap, iris, travel } = as(null, () => {
     const clubMap = createWorldMap(() => vista.cur());
     const townMap = createTownMap({
       where: () => {
@@ -115,6 +115,8 @@ function mountGame() {
       },
       place: () => town?.place() ?? '',
       cars: () => town?.cars() ?? [],
+      locked: () => town?.vnav.locked ?? new Set<string>(),
+      marks: () => town?.marks() ?? null,
     });
     const iris = createIris({
       center: () => {
@@ -126,22 +128,8 @@ function mountGame() {
         return vista.headOnScreen();
       },
     });
-    const loading = document.createElement('div');
-    Object.assign(loading.style, {
-      position: 'fixed',
-      left: '0',
-      right: '0',
-      top: '46%',
-      textAlign: 'center',
-      zIndex: '41',
-      pointerEvents: 'none',
-      color: '#fff0c4',
-      font: '600 15px/1.25 "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif',
-      letterSpacing: '1px',
-    });
-    loading.hidden = true;
-    document.body.appendChild(loading);
-    return { clubMap, townMap, iris, loading };
+    const travel = createTravel();
+    return { clubMap, townMap, iris, travel };
   });
   /** 右下的地图键：在哪个世界就开哪张 */
   const mapOf = () => (active === 'town' ? townMap : clubMap);
@@ -174,10 +162,8 @@ function mountGame() {
   const heap = () => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
   async function ensureTown() {
     if (town) return;
-    loading.textContent = gt('loading');
-    loading.hidden = false;
-    // 让"加载中"先画出来一帧，再占主线程
-    await new Promise((r) => setTimeout(r, 40));
+    // 让黑幕上的车先画出来一帧，再占主线程（建小镇的几秒里车停在半路）
+    await new Promise((r) => setTimeout(r, 60));
     timing.heapBefore = heap();
     const t0 = performance.now();
     const m = await import('../valley/town');
@@ -213,10 +199,10 @@ function mountGame() {
     casts.town = win.__cast;
     console.info(`clubgame: 小镇 加载 ${timing.importMs} ms、建 ${timing.buildMs} ms`);
   }
-  /** 黑幕停一会儿（第四轮：不写去哪） */
-  async function blackNote() {
-    loading.hidden = true;
-    await new Promise((r) => setTimeout(r, 350));
+  /** 黑幕上车开一会儿（第四轮：不写去哪，看车就知道怎么去的），开完收起 */
+  async function ride(ms: number) {
+    await new Promise((r) => setTimeout(r, ms));
+    travel.stop();
   }
   /** 时刻、天气跟过去（两个世界各有一个 daylight） */
   type Day = ReturnType<typeof mountVista>['day'];
@@ -238,6 +224,7 @@ function mountGame() {
     switching = true;
     closePanels();
     const swap = async () => {
+      travel.start(how, 1);
       await ensureTown();
       const t = town as ValleyApi;
       carryDay(vista.day, t.walk.day);
@@ -245,8 +232,8 @@ function mountGame() {
       if (how === 'car') t.arriveByCar(m.GATE_CAR[0], m.GATE_CAR[1], Math.PI / 2);
       else t.arriveOnFoot(m.TOWN_BUS[0], m.TOWN_BUS[1], 0);
       show('town');
-      if (withIris) await blackNote();
-      else loading.hidden = true;
+      if (withIris) await ride(how === 'bus' ? 1000 : 700);
+      else travel.stop();
     };
     if (withIris) await iris.run(swap);
     else await swap();
@@ -259,10 +246,12 @@ function mountGame() {
     closePanels();
     const t = town;
     await iris.run(async () => {
+      // 走进大门：门就在跟前，黑一下就到，不开车
+      if (how !== 'gate') travel.start(how, -1);
       carryDay(t.walk.day, vista.day);
       show('vista');
       vista.enter('arrive', how === 'bus' ? 'fromTownBus' : 'fromTownCar');
-      await blackNote();
+      await ride(how === 'gate' ? 350 : how === 'bus' ? 1000 : 700);
     });
     switching = false;
   }

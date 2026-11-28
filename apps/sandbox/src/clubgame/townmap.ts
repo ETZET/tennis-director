@@ -5,7 +5,8 @@
 import { CREAM, hex, INK, INK_SHADOW, KEYS } from '../clubsite/hud/colors';
 import { hudScale } from '../clubsite/hud/scale';
 import { createSheet, px } from '../clubsite/hud/sheet';
-import { drawTown, TOWN, townXY } from './plan/town';
+import { REGIONS } from '../valley/layout';
+import { drawTown, TOWN, townFloorBox, townXY } from './plan/town';
 
 export interface TownMapOpts {
   /** 总监在山谷里的位置（世界坐标，米）；null = 还没有 */
@@ -14,6 +15,10 @@ export interface TownMapOpts {
   place(): string;
   /** 车停在哪 */
   cars(): { kind: 'cart' | 'car'; x: number; z: number }[];
+  /** 锁着的区域（valley 的 REGIONS id）：压暗 */
+  locked(): ReadonlySet<string>;
+  /** 回俱乐部的两个地方：大门、公交站棚（世界坐标） */
+  marks(): { gate: [number, number]; bus: [number, number] } | null;
 }
 
 export interface TownMap {
@@ -37,24 +42,48 @@ export function createTownMap(o: TownMapOpts): TownMap {
   let blink = 0;
   let timer = 0;
 
+  /** 底图在 TOWN 坐标里裁哪一块（平地的外框 + 一圈山） */
+  let crop: { x0: number; y0: number; w: number; h: number } = { x0: 0, y0: 0, w: TOWN.w, h: TOWN.h };
+  let lockKey = '';
   function bake() {
     const S = hudScale();
-    // 卡里放得下多少纹素宽（两边留一点），最多 320
+    // 卡里放得下多少纹素宽（两边留一点），最多 360
     const room = (sheet.el.clientWidth || innerWidth - 12) - S * 10;
-    const W = Math.max(120, Math.min(320, Math.floor(room / S)));
-    if (base && base.width === W) return;
+    const W = Math.max(120, Math.min(360, Math.floor(room / S)));
+    const lk = [...o.locked()].sort().join();
+    if (base && base.width === W && lk === lockKey) return;
+    lockKey = lk;
     const full = document.createElement('canvas');
     full.width = TOWN.w;
     full.height = TOWN.h;
-    drawTown(full.getContext('2d') as CanvasRenderingContext2D);
-    k = W / TOWN.w;
+    const fg = full.getContext('2d') as CanvasRenderingContext2D;
+    drawTown(fg, { labels: false });
+    // 锁着的区域压暗（同山谷里"锁着 = 暗"）
+    for (const r of REGIONS) {
+      if (!o.locked().has(r.id)) continue;
+      fg.beginPath();
+      for (const [i, [x, z]] of r.poly.entries()) {
+        const [px0, py0] = townXY(x, z);
+        if (i) fg.lineTo(px0, py0);
+        else fg.moveTo(px0, py0);
+      }
+      fg.closePath();
+      fg.fillStyle = 'rgba(30, 24, 60, 0.5)';
+      fg.fill();
+    }
+    const fb = townFloorBox();
+    const pad = 16;
+    const x0 = Math.max(0, fb.x0 - pad);
+    const y0 = Math.max(0, fb.y0 - pad);
+    crop = { x0, y0, w: Math.min(TOWN.w, fb.x1 + pad) - x0, h: Math.min(TOWN.h, fb.y1 + pad) - y0 };
+    k = W / crop.w;
     base = document.createElement('canvas');
     base.width = W;
-    base.height = Math.round(TOWN.h * k);
+    base.height = Math.round(crop.h * k);
     const g = base.getContext('2d') as CanvasRenderingContext2D;
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
-    g.drawImage(full, 0, 0, base.width, base.height);
+    g.drawImage(full, crop.x0, crop.y0, crop.w, crop.h, 0, 0, base.width, base.height);
   }
 
   function draw() {
@@ -71,8 +100,20 @@ export function createTownMap(o: TownMapOpts): TownMap {
     };
     const at = (x: number, z: number) => {
       const [px0, py0] = townXY(x, z);
-      return [px0 * k, py0 * k] as const;
+      return [(px0 - crop.x0) * k, (py0 - crop.y0) * k] as const;
     };
+    const mk = o.marks();
+    if (mk) {
+      // 大门：奶油色小门洞（墨边）；公交站：奶油小车身 + 水色窗
+      const [gx, gy] = at(mk.gate[0], mk.gate[1]);
+      fill(INK, gx - 3, gy - 4, 6, 6);
+      fill(CREAM, gx - 2, gy - 3, 4, 4);
+      fill(INK, gx - 1, gy - 1, 2, 2);
+      const [bx, by] = at(mk.bus[0], mk.bus[1]);
+      fill(INK, bx - 4, by - 3, 8, 5);
+      fill(CREAM, bx - 3, by - 2, 6, 3);
+      fill(KEYS.A, bx - 2, by - 2, 4, 1);
+    }
     for (const c of o.cars()) {
       if (c.kind !== 'car') continue;
       const [x, y] = at(c.x, c.z);
