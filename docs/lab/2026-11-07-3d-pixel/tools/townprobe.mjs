@@ -77,6 +77,8 @@ if (cdp) {
 await page.waitForTimeout(Number(process.env.WAIT ?? 2000));
 console.log(await page.evaluate(() => JSON.stringify({ heapMB: performance.memory?.usedJSHeapSize / 1e6 })));
 if (process.env.EVAL) console.log(await page.evaluate(process.env.EVAL));
+// AFTER=毫秒：跑完 EVAL 再等多久才截图
+if (process.env.AFTER) await page.waitForTimeout(Number(process.env.AFTER));
 if (shot) await page.screenshot({ path: shot });
 console.log('errors', errors.slice(0, 10));
 await browser.close();

@@ -20,8 +20,9 @@ import '../clubsite/render/colors';
 import * as THREE from 'three';
 import { reconcileClock } from '../clubsite/cast';
 import { createCastStore } from '../clubsite/castui';
-import { createIris } from '../clubsite/hud';
+import { createIris, createWaySigns, type WaySign, type WaySigns } from '../clubsite/hud';
 import { MAPS } from '../clubvista/maps';
+import { mapName } from '../clubvista/text';
 import { mountVista } from '../clubvista/world';
 import type { ValleyApi } from '../valley/town';
 import { createTownMap } from './townmap';
@@ -157,6 +158,27 @@ function mountGame() {
   // 演员表的秒表关掉：天光是主钟（同分图），每步对表
   townParams.set('castspeed', '1e-9');
   let switching = false;
+  // ── 小镇里回俱乐部的两个口（大门、公交停靠处）的小路牌：同分图的出口，9 米以内冒一个往外指的小箭头；刚落地站的地方附近不出 ──
+  let townWays: WaySigns | null = null;
+  let townLanded: { x: number; z: number } | null = null;
+  const wayAt = new THREE.Vector3();
+  function placeTownWays() {
+    if (!town || !townWays) return;
+    const p = town.walk.director.position;
+    if (switching) {
+      townWays.set([]);
+      return;
+    }
+    if (townLanded && Math.hypot(p.x - townLanded.x, p.z - townLanded.z) > 3) townLanded = null;
+    const list: WaySign[] = [];
+    for (const e of town.exits()) {
+      if (Math.hypot(p.x - e.x, p.z - e.z) > 9) continue;
+      if (townLanded && Math.hypot(townLanded.x - e.x, townLanded.z - e.z) < 9) continue;
+      const s = town.walk.play.project(wayAt.set(e.x, 0, e.z), innerWidth, innerHeight);
+      list.push({ x: s.x, y: s.y, text: mapName('arrive'), place: 'arrive' });
+    }
+    townWays.set(list);
+  }
   /** 第一次加载、建小镇花了多久（毫秒；文档里记的数） */
   const timing: { importMs?: number; buildMs?: number; heapBefore?: number; heapAfter?: number } = {};
   const heap = () => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
@@ -187,6 +209,7 @@ function mountGame() {
             const r = reconcileClock(store.state, town.walk.day.total);
             if (r.state !== store.state) store.state = r.state;
             if (r.total !== town.walk.day.total) town.walk.day.total = r.total;
+            placeTownWays();
           },
         },
         (api) => {
@@ -197,6 +220,7 @@ function mountGame() {
     timing.buildMs = Math.round(performance.now() - t1);
     timing.heapAfter = heap();
     casts.town = win.__cast;
+    townWays = as('town', () => createWaySigns());
     console.info(`clubgame: 小镇 加载 ${timing.importMs} ms、建 ${timing.buildMs} ms`);
   }
   /** 黑幕上车开一会儿（第四轮：不写去哪，看车就知道怎么去的），开完收起 */
@@ -230,8 +254,10 @@ function mountGame() {
       carryDay(vista.day, t.walk.day);
       const m = await import('../valley/town');
       if (how === 'car') t.arriveByCar(m.GATE_CAR[0], m.GATE_CAR[1], Math.PI / 2);
-      else t.arriveOnFoot(m.TOWN_BUS[0], m.TOWN_BUS[1], 0);
+      else t.arriveByBus();
       show('town');
+      const lp = t.walk.director.position;
+      townLanded = { x: lp.x, z: lp.z };
       if (withIris) await ride(how === 'bus' ? 1000 : 700);
       else travel.stop();
     };

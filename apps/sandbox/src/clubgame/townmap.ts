@@ -5,8 +5,15 @@
 import { CREAM, hex, INK, INK_SHADOW, KEYS } from '../clubsite/hud/colors';
 import { hudScale } from '../clubsite/hud/scale';
 import { createSheet, px } from '../clubsite/hud/sheet';
+import { type Sprite, spriteCanvas } from '../clubsite/hud/sprite';
 import { REGIONS } from '../valley/layout';
 import { drawTown, TOWN, townFloorBox, townXY } from './plan/town';
+
+const S = (...rows: string[]): Sprite => ({ rows });
+/** 俱乐部大门：木门框，两根柱顶各一颗网球 */
+const GATE_ICON = S('.g.....g.', 'TTTTTTTTT', '.T.....T.', '.T.....T.', '.T.....T.');
+/** 公交：奶油车身、水色窗、红腰线 */
+const BUS_ICON = S('WWWWWWWWW', 'WAAWAAWAW', 'RRRRRRRRR', 'WWWWWWWWW', '.d.....d.');
 
 export interface TownMapOpts {
   /** 总监在山谷里的位置（世界坐标，米）；null = 还没有 */
@@ -71,11 +78,18 @@ export function createTownMap(o: TownMapOpts): TownMap {
       fg.fillStyle = 'rgba(30, 24, 60, 0.5)';
       fg.fill();
     }
+    // 裁到俱乐部大门 + 镇中心（"小镇"那一片的外框）+ 一圈：山只剩边，锁着的学校、公园露一角
+    const town = REGIONS.find((r) => r.id === 'town')?.poly ?? [];
+    const wx0 = -30;
+    const wx1 = Math.max(...town.map((p) => p[0]), 300) + 30;
+    const wz0 = -110;
+    const wz1 = 60;
+    const [ax, ay] = townXY(wx0, wz0);
+    const [bx, by] = townXY(wx1, wz1);
     const fb = townFloorBox();
-    const pad = 16;
-    const x0 = Math.max(0, fb.x0 - pad);
-    const y0 = Math.max(0, fb.y0 - pad);
-    crop = { x0, y0, w: Math.min(TOWN.w, fb.x1 + pad) - x0, h: Math.min(TOWN.h, fb.y1 + pad) - y0 };
+    const x0 = Math.max(0, Math.min(ax, fb.x1));
+    const y0 = Math.max(0, ay);
+    crop = { x0, y0, w: Math.min(TOWN.w, bx) - x0, h: Math.min(TOWN.h, by) - y0 };
     k = W / crop.w;
     base = document.createElement('canvas');
     base.width = W;
@@ -104,15 +118,13 @@ export function createTownMap(o: TownMapOpts): TownMap {
     };
     const mk = o.marks();
     if (mk) {
-      // 大门：奶油色小门洞（墨边）；公交站：奶油小车身 + 水色窗
+      // 回俱乐部的两个口：大门（木门框 + 两颗网球柱帽）、公交站（奶油小公交，同黑幕上那辆）
+      const icon = (sp: HTMLCanvasElement, x: number, y: number) =>
+        g.drawImage(sp, Math.round(x - sp.width / 2), Math.round(y - sp.height + 2));
       const [gx, gy] = at(mk.gate[0], mk.gate[1]);
-      fill(INK, gx - 3, gy - 4, 6, 6);
-      fill(CREAM, gx - 2, gy - 3, 4, 4);
-      fill(INK, gx - 1, gy - 1, 2, 2);
+      icon(spriteCanvas(GATE_ICON, 'townmap-gate'), gx, gy);
       const [bx, by] = at(mk.bus[0], mk.bus[1]);
-      fill(INK, bx - 4, by - 3, 8, 5);
-      fill(CREAM, bx - 3, by - 2, 6, 3);
-      fill(KEYS.A, bx - 2, by - 2, 4, 1);
+      icon(spriteCanvas(BUS_ICON, 'townmap-bus'), bx, by);
     }
     for (const c of o.cars()) {
       if (c.kind !== 'car') continue;
@@ -124,6 +136,13 @@ export function createTownMap(o: TownMapOpts): TownMap {
     if (w) {
       // 你在这：草帽色小人头（墨边 + 底下一纹素深影），闪
       const [x, y] = at(w.x, w.z);
+      // 一圈草帽色的环一胀一缩（找得到自己）
+      const r = 6 + (blink % 3) * 2;
+      g.strokeStyle = hex(blink % 2 ? CREAM : KEYS.X);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.arc(Math.round(x) + 0.5, Math.round(y) - 2.5, r, 0, Math.PI * 2);
+      g.stroke();
       const hx = Math.round(x) - 2;
       const hy = Math.round(y) - 6;
       fill(INK_SHADOW, hx - 1, hy, 7, 9);

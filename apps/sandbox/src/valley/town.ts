@@ -9,6 +9,7 @@
 import '../clubsite/render/colors';
 import * as THREE from 'three';
 import type { CastStore } from '../clubsite/castui';
+import { LAMP_AMBER, LAMP_COOL, type NightLight } from '../clubsite/daylight/night';
 import type { DayLook } from '../clubsite/daylight/sky';
 import type { SharedUniforms } from '../clubsite/render/ctx';
 import { GATE } from '../clubsite/world';
@@ -29,10 +30,17 @@ import { mountVehicles, type Vehicles } from './vehicles';
 export const GATE_OUT: [number, number] = [GATE.x + 4.6, 0.8];
 /** 开车来：车停在车道上（刚出大门、停车场东头，车头朝东：身后是大门和停车场，前面是去镇上的路） */
 export const GATE_CAR: [number, number] = [78, 1.8];
-/** 坐公交来：主街横街口对面的公交站棚（detail/plaza.ts 的 pz-shelter 281, 7.3）前的人行道上 */
-export const TOWN_BUS: [number, number] = [283.6, 9.6];
-/** 公交站棚的"上车"圈（走进去 → 坐公交回俱乐部） */
-const BUS_STOP = { x: 281, z: 7.6, r: 1.6 };
+/** 坐公交来：主街横街口对面的公交站棚（detail/plaza.ts 的 pz-shelter 281, 7.3）前、路沿边的人行道上（车停在跟前的路边） */
+export const TOWN_BUS: [number, number] = [284.6, 5.9];
+/** 接驳公交停哪：站棚东边的路沿外（主街 z ±5），车头朝东，人下来以后开走 */
+const BUS_BAY: [number, number] = [285.5, 3.3];
+/**
+ * 上车的圈：站棚东边、路沿外的公交停靠处（从人行道走下路沿 = 上车 → 坐公交回俱乐部）。
+ * 不放在站棚里（站棚挡路、站不进去），也不压在人行道上（沿着人行道走过去不会误上车）
+ */
+const BUS_STOP = { x: 285.5, z: 3.4, r: 1.3 };
+/** 公交站棚（小地图上标的地方、夜里亮灯的地方） */
+const SHELTER: [number, number] = [281, 7.3];
 
 export interface ValleyOpts {
   params?: URLSearchParams;
@@ -60,8 +68,10 @@ export interface ValleyApi {
   vnav: ValleyNav;
   /** 开车来：车摆到 (x, z)、朝 yaw，总监直接坐进去 */
   arriveByCar(x: number, z: number, yaw: number): void;
-  /** 走路 / 坐公交来：站到 (x, z)（开着车就先下车，车留在原地） */
+  /** 走路来：站到 (x, z)（开着车就先下车，车留在原地） */
   arriveOnFoot(x: number, z: number, yaw: number): void;
+  /** 坐公交来：站在主街的公交站棚前，接驳公交停在跟前、一会儿开走 */
+  arriveByBus(): void;
   /** 地名（像素界面上沿那行；小地图底下那行） */
   place(): string;
   /** 现在开着什么 */
@@ -70,6 +80,8 @@ export interface ValleyApi {
   cars(): { kind: 'cart' | 'car'; x: number; z: number }[];
   /** 回俱乐部的两个地方（小地图上标）：大门、公交站棚 */
   marks(): { gate: [number, number]; bus: [number, number] };
+  /** 回俱乐部的两个口（走进去就回）：大门洞、公交停靠处（出口的小路牌用） */
+  exits(): { how: 'gate' | 'bus'; x: number; z: number }[];
 }
 
 export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void) {
@@ -133,11 +145,20 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       hudHint: o.hudHint,
       start: o.start,
       // 大门模式：围墙里的细节场景都不建（底图的远景顶着），只建大门外的停车场
-      regions: GATED ? (id) => id === 'clubpark' : undefined,
+      regions: GATED ? (id) => id === 'clubpark' || id === 'clubdesk' : undefined,
       // 寻路网格只铺大门前的门廊 + 车道（到车道东头，valley 的 farPath 从 EXIT 116, 0 出网格）：停车场的地面高度
       // （clubpark 的 groundAt）一格一格问很贵，整块俱乐部铺一遍建 play 要 ~2.8 秒，这一条只要几百毫秒。
       // 停车场里按住走照常（连续移动按形状实时判断，不靠网格），点地面走到网格外 = 直线走（同小镇里）
       navGrid: GATED ? { x0: GATE.x - 1, x1: 120, z0: -12, z1: 12 } : undefined,
+      // 走近大门（门外 22 米以内、车道两边）：镜头往门那边偏，门洞落到画面中间偏左（门里露一截前台的院子）
+      lean: GATED
+        ? (x, z) => {
+            const dx = x - GATE.x;
+            if (dx < 0 || dx > 22 || Math.abs(z) > 16) return [0, 0];
+            const k = dx < 14 ? 1 : (22 - dx) / 8;
+            return [-Math.min(6, dx * 0.7) * k, 0];
+          }
+        : undefined,
       placeLabel: (n) => {
         // 停车场那个区域叫"停车场 · 到达"（clubwalk 的名字）：小镇这边它是俱乐部的大门口
         placeNow = GATED && n === '停车场 · 到达' ? '俱乐部大门' : n;
@@ -236,10 +257,22 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
         gateArmed = false;
         busArmed = false;
       },
+      arriveByBus() {
+        c.alight(false);
+        a.play.teleport(TOWN_BUS[0], TOWN_BUS[1], 0);
+        // 车停在跟前，停两秒多开走（同黑幕上那辆像素小公交）
+        c.busStop(BUS_BAY[0], BUS_BAY[1], Math.PI / 2);
+        gateArmed = false;
+        busArmed = false;
+      },
       place: () => placeNow,
       mode: () => vnav.mode,
       cars: () => c.where(),
-      marks: () => ({ gate: [GATE.x, 0], bus: [BUS_STOP.x, BUS_STOP.z] }),
+      marks: () => ({ gate: [GATE.x, 0], bus: SHELTER }),
+      exits: () => [
+        { how: 'gate', x: GATE.x + 1.2, z: 0 },
+        { how: 'bus', x: BUS_STOP.x, z: BUS_STOP.z },
+      ],
     };
   }
 
@@ -249,6 +282,18 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
   let busArmed = false;
   let gateStep: (() => void) | null = null;
   function mountGate(a: WalkApi) {
+    // 夜里：大门两根柱子脚下各一圈暖光（门柱的网球灯）、公交站棚一圈冷白的灯管光 —— 回俱乐部的两个口天黑了也找得到
+    const lamps = new THREE.Object3D();
+    lamps.name = 'valley:gate-lamps';
+    lamps.userData.night = {
+      pools: () => [
+        { x: GATE.x + 1.6, z: -5.8, r: 3.4, h: 6, c: LAMP_AMBER, k: 1 },
+        { x: GATE.x + 1.6, z: 5.8, r: 3.4, h: 6, c: LAMP_AMBER, k: 1 },
+        { x: GATE.x + 3.5, z: 0, r: 3, h: 3, c: LAMP_AMBER, k: 0.6 },
+        { x: SHELTER[0], z: SHELTER[1] - 0.6, r: 3.2, h: 3.4, c: LAMP_COOL, k: 0.9 },
+      ],
+    } satisfies NightLight;
+    a.scene.add(lamps);
     gateStep = () => {
       const p = a.director.position;
       const mode = vnav.mode;

@@ -170,14 +170,16 @@ export function drawTown(g: G, o: { labels?: boolean } = {}) {
   g.strokeStyle = C.clay;
   g.lineWidth = 6;
   g.stroke();
-  // 俱乐部那块：南边高尔夫长条的草
-  g.fillStyle = C.turf;
-  g.strokeStyle = C.ink;
-  g.lineWidth = 2;
-  g.beginPath();
-  g.roundRect(tx(-64), ty(53), (92 + 64) * K, 21 * K, 8);
-  g.fill();
-  g.stroke();
+  // 俱乐部那块：南边高尔夫长条的草（像素小地图不画：缩下来只是一条不明的绿条）
+  if (labels) {
+    g.fillStyle = C.turf;
+    g.strokeStyle = C.ink;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.roundRect(tx(-64), ty(53), (92 + 64) * K, 21 * K, 8);
+    g.fill();
+    g.stroke();
+  }
   // 以后的酒店地块
   g.setLineDash([6, 5]);
   g.strokeStyle = C.inkSoft;
@@ -234,7 +236,8 @@ export function drawTown(g: G, o: { labels?: boolean } = {}) {
       g.fill();
     }
   }
-  // 俱乐部（缩小的会所 + 中心球场）
+  // 俱乐部（缩小的会所 + 中心球场）；像素小地图不画（缩下来认不出，小地图自己在大门那儿画一个门）
+  if (!labels) return;
   g.save();
   const st = COURTS.find((c) => c.kind === 'stadium');
   g.translate(tx(st?.x ?? 0), ty(st?.z ?? -21));
@@ -251,7 +254,6 @@ export function drawTown(g: G, o: { labels?: boolean } = {}) {
   g.scale(0.36, 0.36);
   icon(g, 'pool', 0, 0);
   g.restore();
-  if (!labels) return;
   const regionAt: Record<string, P> = {
     club: T([10, -40]),
     school: centroid(REGIONS.find((q) => q.id === 'school')?.poly.map(T) ?? []),

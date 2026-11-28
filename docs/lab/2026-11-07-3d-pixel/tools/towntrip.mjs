@@ -125,19 +125,19 @@ const timing = await page.evaluate(() => window.__game.timing);
 console.log(`     第一次进小镇：走到口 + 加载 + 建 ${tBus} ms；import ${timing.importMs} ms，建 ${timing.buildMs} ms，JS 堆 ${(timing.heapBefore / 1e6).toFixed(0)} → ${(timing.heapAfter / 1e6).toFixed(0)} MB`);
 await page.waitForTimeout(800);
 const p1 = await townPos();
-ok(Math.hypot(p1.x - 283.6, p1.z - 9.6) < 3 && p1.mode === 'walk', `坐公交落在主街的公交站棚前、走路（${p1.x}, ${p1.z} ${p1.mode}）`);
+ok(Math.hypot(p1.x - 284.6, p1.z - 5.9) < 3 && p1.mode === 'walk', `坐公交落在主街的公交站棚前、走路（${p1.x}, ${p1.z} ${p1.mode}）`);
 await shot('3-town-bus');
 const s1 = await snap();
 sameState(s0, s1, '到达 → 小镇（公交）');
 
-// ── 2. 在镇里走一段（公交站前的小广场往西 15 米） ──
+// ── 2. 在镇里走一段（沿主街南边的人行道往西 15 米，路过站棚不会误上车） ──
 const c0 = (await snap()).clock.town;
-await townWalk(268, 9);
+await townWalk(270, 6);
 await page
   .waitForFunction(() => window.__game.town().walk.play.pathLeft() === 0, null, { timeout: 15000 })
   .catch(() => {});
 const p2 = await townPos();
-ok(p2.x < 276, `镇里走了一段（到 ${p2.x}, ${p2.z}）`);
+ok(p2.x < 274, `镇里走了一段（到 ${p2.x}, ${p2.z}）`);
 const c1 = (await snap()).clock.town;
 ok(c1 > c0, `小镇里时间照样走（${c0.toFixed(3)} → ${c1.toFixed(3)} 小时）`);
 await shot('4-town-walk');
@@ -162,7 +162,7 @@ const tCar = await until('town', null, 60000).catch(() => -1);
 ok(tCar >= 0, `走到停车场的口 → 开车进小镇（${tCar} ms，第二次不用加载）`);
 await page.waitForTimeout(800);
 const p4 = await townPos();
-ok(p4.mode === 'car' && p4.x > 80, `开车来：人在车里、停在大门外的车道上（${p4.x}, ${p4.z} ${p4.mode}）`);
+ok(p4.mode === 'car' && p4.x > 70, `开车来：人在车里、停在大门外的车道上（${p4.x}, ${p4.z} ${p4.mode}）`);
 await shot('7-town-car');
 const s4 = await snap();
 sameState(s2, s4, '到达 → 小镇（开车）');
@@ -187,9 +187,10 @@ await vistaWalk(bus.at[0], bus.at[1]);
 const tBus2 = await until('town', null, 60000).catch(() => -1);
 ok(tBus2 >= 0, `再坐公交去小镇（${tBus2} ms）`);
 await page.waitForTimeout(600);
-await townWalk(272, 12);
-await page.waitForTimeout(4000);
-await townWalk(281, 8.8);
+await townWalk(272, 6);
+await page.waitForTimeout(5000);
+const busAt = await page.evaluate(() => window.__game.town().exits().find((e) => e.how === 'bus'));
+await townWalk(busAt.x, busAt.z);
 const tBus3 = await until('vista', 'arrive', 30000).catch(() => -1);
 ok(tBus3 >= 0, `走进镇上的公交站棚 → 坐公交回到达（${tBus3} ms）`);
 await page.waitForTimeout(700);

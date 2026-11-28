@@ -95,6 +95,8 @@ export interface WalkHooks {
   farPath?: NavSpec['farPath'];
   start?: [number, number];
   zoom?: [number, number];
+  /** 镜头往哪偏（同 clubsite/play 的 CameraOpts.lean；clubgame 的小镇：走近俱乐部大门时往门那边偏，门在画面中间） */
+  lean?: (x: number, z: number) => [number, number];
   /** 相机离目标多远 / 远裁剪面（米，默认 80 / 160）：山谷里总监会爬到山上，相机得退远点，不然钻进南边的山里 */
   camera?: { dist: number; far: number };
   hint?: string;
@@ -944,7 +946,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
       blocked: (navBlocked = allBlocked()),
       stepUp: 0.36,
     },
-    camera: { lead: { portrait: 1.4, landscape: 0.5 }, zoom: hooks.zoom ?? [0.5, 1.8] },
+    camera: { lead: { portrait: 1.4, landscape: 0.5 }, zoom: hooks.zoom ?? [0.5, 1.8], lean: hooks.lean },
     hint: hooks.hint ?? '按住画面往手指走 · 点地面走过去 · 走到哪建到哪',
   });
   for (const L of lives) if (L.region) setVisible(L, true);
