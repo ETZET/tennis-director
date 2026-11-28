@@ -521,8 +521,12 @@ export default async ({ page, shot, game, log, sleep }) => {
   // ── 14. 横屏 844×390（圆环 + 窄条） ──
   await page.setViewportSize({ width: 844, height: 390 });
   await sleep(1200);
-  const who2 = await nearest();
-  if (who2) await tapPerson(who2.id);
+  for (let k = 0; k < 4 && !(await i2()).ring.open; k++) {
+    const who2 = await nearest();
+    if (who2) await tapPerson(who2.id);
+    else await sleep(800);
+  }
+  nums.landscapeRing = (await i2()).ring.open;
   await game((G) => G.host.strip('demo:step', { kind: 'step', icon: 'key', text: '把车开到门口', left: 50, total: 90 }, 10));
   await sleep(400);
   await shot('landscape');

@@ -169,7 +169,7 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   const pos0 = await pos();
   log('gate start pos', pos0);
   await setHour(1, 19.95);
-  // 来访队列：会员头上一个标记；手指走到他跟前、按动作键（键上是他的名字）开卡
+  // 来访队列：会员头上一个标记；手指走到他跟前、点他本人开卡（INTEG-2 起来访不占动作键）
   for (let i = 0; i < 40 && !(await R((r) => r.s().phase === 'offer')); i++) await sleep(300);
   // 来访队列两次来访至少隔 20 游戏分钟：等轮到她（别的玩法的来访刚走的话要等一会儿）
   // 别的玩法的来访排在前面（这条脚本只看 S8）：用钩子撤掉，免得等它
@@ -194,8 +194,19 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   if (askerAt) {
     const [lb, sec] = await holdTo(askerAt[0], askerAt[1], new RegExp(askerAt[2]), 40000);
     log(`offer: walked to asker ${sec.toFixed(1)} s, label = ${JSON.stringify(lb)}`);
-    const u = await rectOf('.pxh-use');
-    if (u) await tap(u.x, u.y);
+    // INTEG-2 起来访不占动作键：点她本人（头顶）开（integ2.md 第 10 节）
+    for (let k = 0; k < 4 && !(await rectOf('.kit-card .kit-pb.pri')); k++) {
+      const hp = await game((G) => {
+        const id = window.__rally.s().asker;
+        const o = id && G.host.cast.objOf(id);
+        if (!o) return null;
+        const q = o.getWorldPosition(new G.host.director.position.constructor());
+        q.y += 2.1;
+        return G.host.play.project(q, innerWidth, innerHeight);
+      });
+      if (hp) await tap(hp.x, hp.y);
+      await sleep(500);
+    }
   }
   for (let i = 0; i < 40 && !(await rectOf('.kit-card .kit-pb.pri')); i++) await sleep(300);
   await shot('offer');
