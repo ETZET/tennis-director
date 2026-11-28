@@ -20,7 +20,6 @@ import { createTapRouter } from './integ-tap';
 import { createRumors, createVisits } from './integ-visits';
 import { createRing } from './integ2-ring';
 import { createHandoff } from './integ3';
-import { mountIntegDemo } from './integ3-demo';
 import { PRESENTERS } from './presenters';
 
 export interface MountGameOpts {
@@ -326,8 +325,7 @@ export function mountGame(o: MountGameOpts): GameMount {
       console.error('[game] presenter failed', e);
     }
   }
-  // INTEG-3 的前台示范（?gesture=1；红土的在 clubclay/play.ts，同一个开关）
-  if (params.get('gesture') === '1') mountIntegDemo(host, hand);
+  // INTEG-3 的前台毛巾示范已经由 JOBS-B 做成正式的（jobs-service.ts：柜台上的毛巾 / 水杯、手里那一样拖到客人身上）；红土的在 clubclay/play.ts（?gesture=1）
   // 组件画廊（?kitsheet=1）：第二批的几格插在最上面（玩法的图标这时都登记了）
   if (params.get('kitsheet') === '1') showKit2Gallery();
 

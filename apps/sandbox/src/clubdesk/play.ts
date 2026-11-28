@@ -22,7 +22,7 @@ import {
 } from '../clubsite/world';
 import type { AssetCtx } from './ctx';
 import { CANOPY, CLIP, COUNTER, GATE_SPEC, HEAD_LINE_Z, PICKLE, SLOTS, SPOTS, STAIRS, WALL } from './layout';
-import type { DeskLife } from './life';
+import type { DeskGame, DeskLife } from './life';
 
 /** 墙里面的脸（东墙中心 x 60、厚 0.7） */
 const WALL_IN = GATE.x - WALL.t / 2;
@@ -225,6 +225,7 @@ export function attachDeskJobs(play: Play, env: DeskPlayEnv): RegionJobs {
 /**
  * 游戏层的接口（clubwalk/game/jobs-service.ts）：probe = 这一波的 served / towel / water（posts-service 的 deskDims）+
  * _work（总监站在柜台转角里）+ _left（这一波还没办完的人）；tune / onChore 交给 life.game。
+ * 第 4 版（review-3 第十条）：签到开夹板纸（signer）、人当场说一句（say）、拖东西的起点和目标（stackAt / trayAt / front / give）。
  * 站位按住走得进去：柜台南边、毛巾车和柜台之间是进柜台的口子（大世界里毛巾车挪开了，scene.ts），柜台南沿外面一条斜的
  * 挡路把顶着柜台往北走的人顺到口子那边；接待位地上画一块站位（attachDeskJobs）。
  */
@@ -232,18 +233,29 @@ export function deskGameJobs(
   play: Play,
   life: DeskLife,
   base: RegionJobs,
-): RegionJobs & {
-  markAt(): THREE.Object3D | null;
-  guest(): THREE.Object3D | null;
-  recognize(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
-  visitor(on: boolean): THREE.Object3D | null;
-} {
+): RegionJobs &
+  Pick<DeskGame, 'front' | 'give' | 'stackAt' | 'trayAt' | 'inDesk' | 'station' | 'tapGuest'> & {
+    markAt(): THREE.Object3D | null;
+    guest(): THREE.Object3D | null;
+    signer: DeskGame['setSigner'];
+    say: DeskGame['setSay'];
+    visitor(on: boolean): THREE.Object3D | null;
+  } {
   play.addBlocker(() => life.game.obstacles());
+  const G = life.game;
   return {
-    markAt: () => life.game.tail(),
-    guest: () => life.game.lastGuest() ?? life.game.atCounter(),
-    recognize: (fn) => life.game.setRecognize(fn),
-    visitor: (on) => life.game.visitor(on),
+    markAt: () => G.tail(),
+    guest: () => G.lastGuest() ?? G.atCounter(),
+    signer: (fn) => G.setSigner(fn),
+    say: (fn) => G.setSay(fn),
+    visitor: (on) => G.visitor(on),
+    front: (n) => G.front(n),
+    give: (obj, kind, from) => G.give(obj, kind, from),
+    stackAt: () => G.stackAt(),
+    trayAt: () => G.trayAt(),
+    inDesk: () => G.inDesk(),
+    station: () => G.station(),
+    tapGuest: (obj) => G.tapGuest(obj),
     step: base.step,
     probe: () => {
       const r = life.game.raw();
