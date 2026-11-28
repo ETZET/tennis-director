@@ -6,6 +6,7 @@
 // 毛巾随手放在地上 → "拿起 毛巾"。
 import * as THREE from 'three';
 import { BERMS, WALKABLE as PARK_WALKABLE, STRIPS, WALL_OUT } from '../clubpark/layout';
+import { deskDims } from '../clubsite/game/posts-service';
 import { footprint, type Play, type Rect, rampFromStairs, type Shape, stairCheeks } from '../clubsite/play';
 import type { RegionJobs, RegionNav, RegionStart } from '../clubsite/region';
 import {
@@ -21,6 +22,7 @@ import {
 } from '../clubsite/world';
 import type { AssetCtx } from './ctx';
 import { CANOPY, CLIP, COUNTER, GATE_SPEC, HEAD_LINE_Z, PICKLE, SLOTS, SPOTS, STAIRS, WALL } from './layout';
+import type { DeskLife } from './life';
 
 /** 墙里面的脸（东墙中心 x 60、厚 0.7） */
 const WALL_IN = GATE.x - WALL.t / 2;
@@ -114,6 +116,9 @@ export interface DeskPlayEnv {
   /** 区域的根（独立页面 = scene）：按 slot:<id> 找摆件 */
   scene: THREE.Object3D;
   ctx: AssetCtx;
+  /** 大世界（clubwalk，接游戏层）：画站位、地垫 */
+  world?: boolean;
+  groundAt?: (x: number, z: number) => number;
 }
 
 /** 独立页面的开局（main.ts 的 mountPlay） */
@@ -139,6 +144,8 @@ export function deskNav(scene: THREE.Object3D): RegionNav {
     // 柜台两段、凉棚南边西柱
     COUNTER.east,
     COUNTER.south,
+    // 柜台南沿外面一条斜的（东头离柜台远、西头贴着）：顶着柜台往北走的人顺着它滑到西边的口子（毛巾车和柜台之间）
+    { a: [57.0, 10.3], b: [55.35, 9.85], r: 0.1 },
     { x: 52.6, z: 9.0, r: 0.2 },
     // 东墙的壁柱
     ...wallPiers(),
@@ -201,15 +208,91 @@ export function deskNav(scene: THREE.Object3D): RegionNav {
 export function attachDeskJobs(play: Play, env: DeskPlayEnv): RegionJobs {
   const { scene, ctx } = env;
   const slot = (id: string) => scene.getObjectByName(`slot:${id}`) ?? null;
-  // 站着的人当挡路圆（life 接管这些人以后照样跟着他们走：按世界位置算）
+  // 站着的人当挡路圆（life 接管这些人以后照样跟着他们走：按世界位置算）。排队的会员（member-*）不挡：
+  // 第 2 轮评判——高峰时队伍排满了引导道，总监被人墙挡在柜台外面
   for (const s of SLOTS) {
-    if (s.asset !== 'player') continue;
+    if (s.asset !== 'player' || s.id.startsWith('member-')) continue;
     const o = slot(s.id);
     if (o) play.blockPerson(o, 0.28);
   }
 
   addDemos(play, scene, ctx);
+  // 站位和地垫（只在大世界画：独立页面照原来）
+  if (env.world) scene.add(buildStation(ctx, env.groundAt ?? (() => 0)));
   return { step: () => {} };
+}
+
+/**
+ * 游戏层的接口（clubwalk/game/jobs-service.ts）：probe = 这一波的 served / towel / water（posts-service 的 deskDims）+
+ * _work（总监站在柜台转角里）+ _left（这一波还没办完的人）；tune / onChore 交给 life.game。
+ * 站位按住走得进去：柜台南边、毛巾车和柜台之间是进柜台的口子（大世界里毛巾车挪开了，scene.ts），柜台南沿外面一条斜的
+ * 挡路把顶着柜台往北走的人顺到口子那边；接待位地上画一块站位（attachDeskJobs）。
+ */
+export function deskGameJobs(
+  play: Play,
+  life: DeskLife,
+  base: RegionJobs,
+): RegionJobs & {
+  markAt(): THREE.Object3D | null;
+  guest(): THREE.Object3D | null;
+  recognize(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
+  visitor(on: boolean): THREE.Object3D | null;
+} {
+  play.addBlocker(() => life.game.obstacles());
+  return {
+    markAt: () => life.game.tail(),
+    guest: () => life.game.lastGuest() ?? life.game.atCounter(),
+    recognize: (fn) => life.game.setRecognize(fn),
+    visitor: (on) => life.game.visitor(on),
+    step: base.step,
+    probe: () => {
+      const r = life.game.raw();
+      return {
+        _work: r.here,
+        _left: r.wave > 0 ? r.left : Number.NaN,
+        _quit: r.quit,
+        _unmet: r.unmet,
+        _wrong: r.wrong,
+        ...deskDims(r),
+      };
+    },
+    tune: (k, v) => life.game.tune(k, v),
+    onChore: (cb) => life.game.onChore((k) => cb(k)),
+  };
+}
+
+/** 接待位地上画的站位（浅色的方块 + 两个脚印）和口子里的一块地垫：只是画，不挡路 */
+function buildStation(ctx: AssetCtx, groundAt: (x: number, z: number) => number): THREE.Object3D {
+  const g = new THREE.Group();
+  g.name = 'desk:station';
+  const flat = (w: number, d: number, key: Parameters<AssetCtx['mat']>[0], x: number, z: number, y = 0.012) => {
+    // 不吃影子（凉棚的影子里也看得出来）
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.01, d), ctx.mat(key, { noShadowReceive: true, lightUp: 0.4 }));
+    m.position.set(x, groundAt(x, z) + y, z);
+    m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+  const [sx, sz] = SPOTS.deskStand;
+  // 站位：金黄的框（四条边）+ 两个脚印
+  const W = 0.78;
+  const T = 0.06;
+  flat(W, T, 'flowerYellow', sx, sz - W / 2);
+  flat(W, T, 'flowerYellow', sx, sz + W / 2);
+  flat(T, W, 'flowerYellow', sx - W / 2, sz);
+  flat(T, W, 'flowerYellow', sx + W / 2, sz);
+  flat(0.12, 0.24, 'flowerYellow', sx - 0.1, sz + 0.04);
+  flat(0.12, 0.24, 'flowerYellow', sx + 0.1, sz - 0.02);
+  // 口子里的地垫（俱乐部蓝，从柜台南边外面一直铺到站位）
+  flat(0.95, 1.5, 'counter', 54.55, 9.55, 0.008);
+  // 地垫两头的黄边（从口子一路指到站位）
+  flat(0.95, 0.06, 'flowerYellow', 54.55, 8.82, 0.01);
+  flat(0.95, 0.06, 'flowerYellow', 54.55, 10.28, 0.01);
+  ctx.mats.prepare(g);
+  g.traverse((c) => {
+    c.castShadow = false;
+  });
+  return g;
 }
 
 /** 卷起来的毛巾（白 + 两道俱乐部蓝），0.32 米长，握在中间 */

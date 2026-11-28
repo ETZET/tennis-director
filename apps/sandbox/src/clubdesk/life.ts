@@ -18,7 +18,7 @@
 // 随机只用种子随机流（ctx.rng('desk:life')）。
 import * as THREE from 'three';
 import { GATE_TIMING, LOOP } from '../clubpark/layout';
-import { director as clubDirector, setStride, strideOf } from '../clubsite/people';
+import { director as clubDirector, coach, setStride, strideOf } from '../clubsite/people';
 import type { Play } from '../clubsite/play';
 import type { BaseCtx as D3Ctx } from '../clubsite/render/ctx';
 import type { AssetCtx } from './ctx';
@@ -77,7 +77,7 @@ const WALK_INS: [number, number][] = [
 ];
 /** 台面毛巾最多几条 */
 const STACK_MAX = 5;
-/** 毛巾车一次拿几条 */
+/** 毛巾车一次拿几条（大毛巾车 5 条：游戏层 tune('desk.armful')） */
 const ARMFUL = 3;
 
 interface Path {
@@ -122,13 +122,82 @@ interface Member extends Person {
   towel: THREE.Object3D | null;
   /** 下一次扭头看黑板 / 跺脚的时刻 */
   fidget: number;
+  /** 站着排队（不算从画外走进来）累计了几秒：游戏层的"队尾等多久" */
+  standT: number;
+  /** 走到签到位的时刻（-1 = 还没到）：一到就签上 = "叫得出名字" */
+  serveAt: number;
+  /** 游戏层：这一波（高峰）里的人 */
+  wave: boolean;
+  /** 签了到、台面没毛巾：开始干等毛巾的时刻（-1 = 没在等） */
+  towelSince: number;
+  /** 游戏层：这一波的人要什么（看样子：湿头发冒汗 = 毛巾，手里空水瓶 = 水，背着球拍 = 只签到） */
+  need: 'none' | 'towel' | 'water';
+  /** 要的东西拿到了 */
+  got: boolean;
+}
+
+/**
+ * 游戏层（clubwalk/game/jobs-service.ts，大脚怪 S 档的顶岗 + 熟练）给前台的口子。没接游戏层时这些都不动，日常照原来的时间表演。
+ * 接上以后（第一次 tune）来人改按游戏钟：平时 20 秒一个；高峰的人一次来一波（tune 'desk.mess' N：N 个人排出大门，台面的毛巾用光、
+ * 水桶只剩一杯 —— 上一波留下的样子）。签到位上的人等 30 秒没人签就自己在本子上签了走；签了到等不到毛巾 10 秒就湿着走。
+ */
+export interface DeskGame {
+  /** 这一波的原始数（posts-service 的 deskDims 换成 0..1） */
+  raw(): {
+    /** 总监站在柜台转角里（能签到） */
+    here: number;
+    /** 这一波一共几个人、还没走的、你亲手签的、要东西的、拿到了的、没拿到走的、递错的、等烦了自己签了走的 */
+    wave: number;
+    left: number;
+    signed: number;
+    needed: number;
+    met: number;
+    unmet: number;
+    wrong: number;
+    quit: number;
+  };
+  /** 队尾那个人（头上挂沙漏）；没有 = null */
+  tail(): THREE.Object3D | null;
+  /** 签到位上的人（没有 = null） */
+  atCounter(): THREE.Object3D | null;
+  /** 这一波最近办完离开柜台的那位 */
+  lastGuest(): THREE.Object3D | null;
+  /** 第二天来找总监的人：柜台南边站着等的一位（on = false：说完话他走了） */
+  visitor(on: boolean): THREE.Object3D | null;
+  /**
+   * 'desk.mess' N（这一波）、'desk.crowd' 3（高峰过了没人顶：剩下的人自己签了走）、'desk.impatient' 0/1（等久了：跺脚）、
+   * 'desk.rush' 0/1、'desk.staff' 0 没有 / 1 站在一边 / 2 在签（只签到，不递毛巾、不换水）、
+   * 'desk.serveDur' 'desk.armful' 'desk.names' 'desk.kiosk' 'desk.coldTowel' 'desk.rack'（熟练的奖励）
+   */
+  tune(key: string, v: number): void;
+  /** 总监干完一件活（不算员工、签到机） */
+  onChore(cb: (kind: string) => void): void;
+  /**
+   * 叫得出名字（'desk.names' 1）：签到前问一下游戏层这个人认不认得（返回 null = 不用认，直接签）。
+   * 认对了他很高兴，认错了他不高兴（演出在这里只按 ok 换一句话）
+   */
+  setRecognize(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
+  /** 员工、签到机、毛巾架的挡路圆 */
+  obstacles(): { x: number; z: number; r: number }[];
 }
 
 export interface DeskLife {
   update(dt: number): void;
   /** 玩法模式：登记互动点、顶栏、气泡 */
   attachPlay(play: Play): void;
-  stats(): { queue: number; towels: number; water: number; served: number; cart: number };
+  stats(): {
+    queue: number;
+    towels: number;
+    water: number;
+    served: number;
+    cart: number;
+    cups: number;
+    need: string;
+    checked: boolean;
+    got: boolean;
+  };
+  /** 游戏层的口子 */
+  game: DeskGame;
   /** 截图诊断 */
   debug(): unknown;
 }
@@ -177,6 +246,8 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   const water = () => (station?.userData.level as number | undefined) ?? 1;
   const levels = (station?.userData.levels as number | undefined) ?? 6;
   const setWater = (l: number) => station?.userData.setLevel?.(l);
+  /** 拿毛巾的站位：毛巾车东头（大世界里毛巾车挪到了凉棚西北角，让出柜台南边的口子：scene.ts） */
+  const towelStand = (): V2 => (cart ? [cart.position.x + 0.95, Math.max(cart.position.z + 0.05, 8.2)] : SPOTS.towels);
   setTowels(4);
 
   // ── 总监：换成 clubsite/people 的那个（play 的 hold() 要它）；play 在这之后建，拿到的是这个 ──
@@ -225,6 +296,12 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     waitT: 0,
     towel: null,
     fidget: 0,
+    standT: 0,
+    serveAt: -1,
+    wave: false,
+    towelSince: -1,
+    need: 'none',
+    got: false,
   });
   for (const id of ['member-serve', 'member-q1', 'member-q2', 'member-q3', 'member-in', 'member-out']) {
     const obj = find(id);
@@ -256,7 +333,22 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       scene.add(obj);
       m = mkMember(obj);
     }
-    Object.assign(m, { x, z, yaw: -P / 2, ph: rnd(), posed: '', checked: false, hasTowel: false, waitT: 0 });
+    Object.assign(m, {
+      x,
+      z,
+      yaw: -P / 2,
+      ph: rnd(),
+      posed: '',
+      checked: false,
+      hasTowel: false,
+      waitT: 0,
+      standT: 0,
+      serveAt: -1,
+      wave: false,
+      towelSince: -1,
+      need: 'none',
+      got: false,
+    });
     m.fidget = now + 3 + rnd() * 5;
     m.obj.visible = true;
     m.obj.userData.setProp?.(rnd() < 0.55 ? 'racket' : null);
@@ -269,6 +361,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     return m;
   };
   const dropMember = (m: Member) => {
+    setSweat(m, false);
     m.obj.visible = false;
     members.splice(members.indexOf(m), 1);
     if (m.towel) m.towel.visible = false;
@@ -375,8 +468,10 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
         place(m);
       } else {
         // 站着：签到位上的侧身朝总监，排队的朝着前面的人（偶尔扭头看黑板、跺脚）
+        m.standT += dt;
         if (i === 0 && m.s < 0.05) {
           m.state = 'serve';
+          if (m.serveAt < 0) m.serveAt = now;
           m.yaw = turnTo(m.yaw, -P / 2, dt * 6);
           if (m.posed !== 'ready') pose(m, 'idle');
         } else {
@@ -386,11 +481,11 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
             yaw = yawOf(board.position.x - m.x, board.position.z - m.z);
           m.yaw = turnTo(m.yaw, yaw, dt * 5);
           // 队伍长了：队尾的人原地跺脚（ready 是球员的弹跳准备姿势），时不时冒一句
-          if (i === q.length - 1 && q.length >= 5 && i > 0) {
+          if ((i === q.length - 1 && q.length >= 5 && i > 0) || (ctl.impatient && m.wave && i % 3 === 2)) {
             pose(m, 'ready');
             if (now > m.fidget) {
               m.fidget = now + 6 + rnd() * 4;
-              say(m, q.length >= 7 ? '还要多久？' : '排好长…', 2.2);
+              if (i === q.length - 1) say(m, q.length >= 7 ? '还要多久？' : '排好长…', 2.2);
             }
           } else {
             pose(m, 'idle');
@@ -404,6 +499,36 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     });
     // 签到位上等太久：自己按铃
     const s0 = q[0];
+    // 游戏层接上以后：没人管就自己在登记本上签了走（不拿毛巾）；高峰里要等更久
+    // 这一波的人在柜台前等 30 秒没人签（总监站在那儿不动也一样）：自己在本子上签了走（不拿毛巾）
+    if (
+      ctl.on &&
+      s0?.state === 'serve' &&
+      !s0.checked &&
+      !recognizing &&
+      (s0.wave ? now - s0.serveAt > 30 : !atDesk() && !staffAt() && now - s0.serveAt > 12)
+    ) {
+      selfSign(s0);
+    }
+    // 这一波：签了到、要的东西 12 秒还没递过来，就那样走了（"…"）
+    if (ctl.on && s0?.state === 'serve' && s0.checked && s0.wave && s0.need !== 'none' && !s0.got) {
+      if (s0.towelSince < 0) s0.towelSince = now;
+      else if (now - s0.towelSince > 12) {
+        s0.towelSince = -1;
+        tally.unmet++;
+        say(s0, '…', 1.4);
+        spawn(afterServe(s0));
+      }
+    }
+    // 签了到、台面没毛巾：干等 10 秒就湿着走（这一波以外的人）
+    if (ctl.on && s0?.state === 'serve' && s0.checked && !s0.wave && !s0.hasTowel) {
+      if (s0.towelSince < 0) s0.towelSince = now;
+      else if (now - s0.towelSince > 10) {
+        s0.towelSince = -1;
+        say(s0, '…', 1.4);
+        spawn(afterServe(s0));
+      }
+    }
     if (s0?.state === 'serve' && !s0.checked && !atDesk() && s0.waitT > 6 && now > s0.fidget) {
       s0.fidget = now + 7;
       counter?.userData.ding?.();
@@ -442,8 +567,9 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       }
     }
   };
-  /** 签到（一下）：按铃、对勾；台面有毛巾就递一条。返回做了什么 */
-  const serveNow = (): string => {
+  /** 签到（一下）：按铃、对勾；台面有毛巾就递一条。返回做了什么。by = 谁签的（只有总监签的报给游戏层） */
+  /** known：叫得出名字时认对了（true）/ 认错了（false）/ 没认（undefined） */
+  const serveNow = (by: 'director' | 'staff' = 'director', known?: boolean): string => {
     const m = queue().find((q) => q.state === 'serve');
     if (!m) return '';
     let what = '';
@@ -452,25 +578,71 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       counter?.userData.ding?.();
       served++;
       what = '签到';
-      say(m, '✓', 1.4);
+      say(m, known === true ? '♥' : known === false ? '……' : '✓', 1.4);
+      if (by === 'director') {
+        if (m.wave) tally.signed++;
+        chore('desk.checkin');
+      }
+    }
+    // 这一波的人：签到只是签到；要毛巾 / 要水的站着等你递（看他的样子），什么都不要的签完就走
+    if (ctl.on && m.wave) {
+      if (m.need === 'none' || m.got) spawn(afterServe(m));
+      return what;
     }
     if (!m.hasTowel && towels() > 0) {
       setTowels(towels() - 1);
       handTowel(m);
       what = what ? '签到 + 毛巾' : '毛巾';
+      if (by === 'director') chore('desk.towel');
       spawn(afterServe(m));
-    } else if (!m.hasTowel) say(m, '毛巾？', 2.4);
+    } else if (!m.hasTowel && !ctl.on) say(m, '毛巾？', 2.4);
     return what;
+  };
+  /**
+   * 递东西（这一波）：kind = 手里拿的。没签到的顺手签上；对了他高兴（♥）、拿着走，错了他"……"不要（东西还在你手上）。
+   * 返回 'ok' | 'wrong' | ''（没人）
+   */
+  const giveThing = (kind: 'towel' | 'water', known?: boolean): 'ok' | 'wrong' | '' => {
+    const m = queue().find((q) => q.state === 'serve');
+    if (!m) return '';
+    if (!m.checked) serveNow('director', known);
+    if (m.need !== kind || m.got || !m.wave) {
+      tally.wrong++;
+      say(m, '……', 1.4);
+      return 'wrong';
+    }
+    m.got = true;
+    if (m.wave) tally.met++;
+    if (kind === 'towel') {
+      handTowel(m);
+      setSweat(m, false);
+      chore('desk.towel');
+    } else {
+      // 空水瓶换成一杯水
+      m.obj.userData.setProp?.('cup');
+      chore('water.refill');
+    }
+    say(m, '♥', 1.2);
+    spawn(afterServe(m));
+    return 'ok';
+  };
+  /** 等烦了：自己在本子上签了走（不拿毛巾） */
+  const selfSign = (m: Member) => {
+    m.checked = true;
+    if (m.wave) tally.quit++;
+    say(m, '算了…', 1.6);
+    spawn(afterServe(m));
   };
   /** 等着要毛巾的（签过到、台面没毛巾） */
   const towelWaiter = () => queue().find((q) => q.state === 'serve' && q.checked && !q.hasTowel) ?? null;
   /** 一摞毛巾放回台面（有人等就先递给他） */
-  const putTowels = (n: number) => {
+  const putTowels = (n: number, by: 'director' | 'staff' = 'director') => {
     const w = towelWaiter();
     let k = n;
     if (w) {
       handTowel(w);
       spawn(afterServe(w));
+      if (by === 'director') chore('desk.towel');
       k--;
     }
     const before = towels();
@@ -482,16 +654,43 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
 
   // ── 签完：接水 → 出画 ──
   function* afterServe(m: Member): Co {
-    yield* wait(0.55);
+    if (m.state === 'after') return;
+    // 马上让出签到位（不然同一个人会被"递毛巾""等烦了走"再送走一遍）
     m.state = 'after';
-    say(m, '谢谢', 1.2);
+    if (m.wave) lastGuest = m.obj;
+    yield* wait(0.55);
+    if (!ctl.on) say(m, '谢谢', 1.2);
     yield* walk(m, TO_WATER);
     yield* face(m, -P / 2);
-    if (water() > 0.01) {
-      yield* act(m, 'pickup', 0.9, 0.45, () => setWater(water() - 1 / levels));
+    // 自取毛巾架：要毛巾没拿到的，路过架子自己拿一条
+    if (!m.hasTowel && ctl.rack && rackN > 0 && (!m.wave || (m.need === 'towel' && !m.got))) {
+      yield* walk(m, [RACK_AT]);
+      yield* act(m, 'pickup', 0.6, 0.5, () => {
+        rackN--;
+        syncRack();
+        m.hasTowel = true;
+        setSweat(m, false);
+        if (m.wave) {
+          m.got = true;
+          tally.met++;
+          tally.unmet = Math.max(0, tally.unmet - 1);
+        }
+      });
+    }
+    if (m.wave && ctl.on) {
+      // 这一波的人路过水站不再接水（要水的已经在柜台拿了 / 没拿到）
+    } else if (water() > 0.01) {
+      // 冰毛巾：搭着冰毛巾的人少喝一半
+      const sip = ctl.coldTowel && m.hasTowel ? 0.5 : 1;
+      yield* act(m, 'pickup', 0.9, 0.45, () => setWater(water() - sip / levels));
     } else {
-      say(m, '没水了…', 2);
+      say(m, ctl.on ? '…' : '没水了…', 2);
       yield* wait(0.6);
+    }
+    // 这一波的人：喝完水就算这一位办完了
+    if (m.wave) {
+      m.wave = false;
+      tally.fin++;
     }
     yield* walk(m, TO_EXIT);
     dropMember(m);
@@ -527,11 +726,11 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       }
       // 台面没毛巾 / 快没了（没人在签到位）：去毛巾车
       if ((towels() === 0 || (towels() < 2 && !m)) && stock() > 0) {
-        yield* walk(director, [SPOTS.towels], 1.6);
+        yield* walk(director, [towelStand()], 1.6);
         yield* face(director, -P / 2);
         let got = 0;
         yield* act(director, 'pickup', 0.6, 0.5, () => {
-          got = Math.min(ARMFUL, stock());
+          got = Math.min(ctl.armful, stock());
           setStock(stock() - got);
         });
         yield* walk(director, [home], 1.6);
@@ -561,6 +760,438 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     }
   }
   if (!o.play) spawn(directorAI());
+
+  // ── 游戏层（顶岗 + 熟练，见 DeskGame）：来人按游戏钟、员工、签到机、毛巾架、扫码枪 ──
+  const ctl = {
+    /** 游戏层接上了（第一次 tune） */
+    on: false,
+    rush: false,
+    staff: false,
+    serveDur: 1.0,
+    armful: ARMFUL,
+    names: false,
+    kiosk: false,
+    coldTowel: false,
+    rack: false,
+    /** 员工在签（'desk.staff' 2）；1 = 站在一边 */
+    staffWork: false,
+    impatient: false,
+  };
+  /** 这一波：一共几个人、办完了几个、你亲手签的、要东西的、拿到了的、没拿到走的、递错的、等烦了自己签的 */
+  const tally = { wave: 0, fin: 0, signed: 0, needed: 0, met: 0, unmet: 0, wrong: 0, quit: 0 };
+  /** 柜台上的水杯（0..CUP_MAX；接水接满一托盘） */
+  const CUP_MAX = 4;
+  let cups = 0;
+  let choreCb: ((kind: string) => void) | null = null;
+  const chore = (kind: string) => choreCb?.(kind);
+  /** 叫得出名字：签到前问游戏层认不认得 */
+  let recognize: ((obj: THREE.Object3D) => Promise<boolean> | null) | null = null;
+  let recognizing = false;
+  /** 这一波最近离开柜台的那位（结果卡上说话的人） */
+  let lastGuest: THREE.Object3D | null = null;
+  /** 第二天来找总监的人（柜台南边站着等） */
+  let visitorM: Member | null = null;
+  const VISIT_AT: V2 = [56.4, 11.3];
+  let arriveT = 2;
+  /** 一波人：现在队里的算进来，再从门外补够 n 个（排在后面，一直排出大门）；台面毛巾用光、水只剩一杯 */
+  const startWave = (n: number) => {
+    Object.assign(tally, { wave: 0, fin: 0, signed: 0, needed: 0, met: 0, unmet: 0, wrong: 0, quit: 0 });
+    const q = queue().sort((a, b) => a.s - b.s);
+    for (const m of q) {
+      if (tally.wave >= n) break;
+      m.wave = true;
+      // 等多久从这一波开始算
+      m.waitT = 0;
+      m.standT = 0;
+      if (m.serveAt >= 0) m.serveAt = now;
+      dressNeed(m);
+      tally.wave++;
+    }
+    let s = q.length ? q[q.length - 1].s + GAP : 0;
+    while (tally.wave < n) {
+      const [x, z] = pathAt(LINE, s);
+      const m = spawnMember(x, z);
+      m.s = s;
+      m.state = 'queue';
+      m.wave = true;
+      // 朝着柜台
+      const [ax, az] = pathAt(LINE, Math.max(0, s - 0.5));
+      m.yaw = yawOf(ax - x, az - z);
+      place(m);
+      dressNeed(m);
+      tally.wave++;
+      s += GAP;
+    }
+    // 上一波留下的样子：台面一条毛巾、一杯水，水桶只够再接一托盘
+    setTowels(1);
+    setCups(1);
+    setWater(1 / levels);
+    arriveT = 20;
+  };
+  /** 这一波的人要什么，从样子看得出来：毛巾 = 头上冒汗（刚打完球），水 = 手里一个空水瓶，只签到 = 背着球拍 */
+  function dressNeed(m: Member) {
+    const r = rnd();
+    m.need = r < 0.4 ? 'towel' : r < 0.7 ? 'water' : 'none';
+    m.got = false;
+    if (m.need !== 'none') tally.needed++;
+    m.obj.userData.setProp?.(m.need === 'water' ? 'cup' : m.need === 'none' ? 'racket' : null);
+    setSweat(m, m.need === 'towel');
+  }
+  /** 高峰过了没人顶：这一波剩下的人自己签了走 */
+  const flushWave = () => {
+    for (const m of queue()) if (m.wave && !m.checked) selfSign(m);
+  };
+  const mesh = (geo: THREE.BufferGeometry, key: Parameters<AssetCtx['mat']>[0], x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, ctx.mat(key));
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  };
+  // 冒汗：头边三滴浅蓝的汗珠，一上一下（要毛巾的人）
+  const sweatOf = new Map<Member, THREE.Group>();
+  const sweatMat = ctx.mat('jug', { noShadowReceive: true, lightUp: 0.6 });
+  function setSweat(m: Member, on: boolean) {
+    let g = sweatOf.get(m);
+    if (on && !g) {
+      g = new THREE.Group();
+      g.name = 'desk:sweat';
+      for (const [dx, dy] of [
+        [-0.2, 1.55],
+        [0.22, 1.62],
+        [0.05, 1.78],
+      ]) {
+        const d = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.06), sweatMat);
+        d.position.set(dx, dy, 0.05);
+        g.add(d);
+      }
+      m.obj.add(g);
+      sweatOf.set(m, g);
+    }
+    if (g) g.visible = on;
+  }
+  const stepSweat = () => {
+    for (const g of sweatOf.values()) {
+      if (!g.visible) continue;
+      g.children.forEach((d, i) => {
+        d.position.y = [1.55, 1.62, 1.78][i] - ((now * 0.6 + i * 0.33) % 1) * 0.25;
+      });
+    }
+  };
+  // 柜台上的水杯托盘（东段，铃的南边）：0..4 杯
+  const tray = new THREE.Group();
+  tray.name = 'desk:cups';
+  tray.add(mesh(new THREE.BoxGeometry(0.36, 0.02, 0.36), 'timber', 0, 0.01, 0));
+  const cupMeshes: THREE.Object3D[] = [];
+  for (let i = 0; i < CUP_MAX; i++) {
+    const c = mesh(
+      new THREE.CylinderGeometry(0.045, 0.038, 0.12, 8),
+      'clothWhite',
+      -0.08 + (i % 2) * 0.16,
+      0.08,
+      -0.08 + Math.floor(i / 2) * 0.16,
+    );
+    tray.add(c);
+    cupMeshes.push(c);
+  }
+  tray.position.set(BELL.x, BELL.y - 0.06, BELL.z + 0.0);
+  ctx.mats.prepare(tray);
+  scene.add(tray);
+  tray.visible = false;
+  function setCups(n: number) {
+    cups = Math.max(0, Math.min(CUP_MAX, n));
+    tray.visible = ctl.on;
+    cupMeshes.forEach((c, i) => {
+      c.visible = i < cups;
+    });
+  }
+  // 扫码枪：铃旁边台面上的一把（深色枪身 + 蓝窗）
+  const scanner = new THREE.Group();
+  scanner.name = 'desk:scanner';
+  scanner.add(mesh(new THREE.BoxGeometry(0.12, 0.1, 0.26), 'ironwork', 0, 0.05, 0));
+  scanner.add(mesh(new THREE.BoxGeometry(0.09, 0.16, 0.09), 'ironwork', 0, 0.08, 0.1));
+  scanner.add(mesh(new THREE.BoxGeometry(0.1, 0.05, 0.03), 'jug', 0, 0.06, -0.13));
+  scanner.position.set(BELL.x, BELL.y - 0.08, BELL.z + 0.38);
+  scanner.rotation.y = 0.5;
+  scanner.visible = false;
+  ctx.mats.prepare(scanner);
+  scene.add(scanner);
+  // 自助签到机：排队那条引导道东边、大门里（立柱 + 斜屏）
+  const KIOSK_AT: V2 = [59.15, 6.9];
+  const KIOSK_STAND: V2 = [58.45, 6.95];
+  const kiosk = new THREE.Group();
+  kiosk.name = 'desk:kiosk';
+  kiosk.add(mesh(new THREE.BoxGeometry(0.62, 0.12, 0.5), 'counter', 0, 0.06, 0));
+  kiosk.add(mesh(new THREE.BoxGeometry(0.26, 0.9, 0.22), 'counter', 0, 0.55, 0));
+  const head = new THREE.Group();
+  head.add(mesh(new THREE.BoxGeometry(0.6, 0.48, 0.14), 'counterTop', 0, 0, 0));
+  head.add(mesh(new THREE.BoxGeometry(0.46, 0.34, 0.04), 'signBoard', 0, 0, -0.08));
+  head.position.set(0, 1.18, 0);
+  head.rotation.x = 0.35;
+  kiosk.add(head);
+  kiosk.position.set(KIOSK_AT[0], o.groundAt(KIOSK_AT[0], KIOSK_AT[1]), KIOSK_AT[1]);
+  kiosk.rotation.y = -P / 2;
+  kiosk.visible = false;
+  ctx.mats.prepare(kiosk);
+  scene.add(kiosk);
+  // 自取毛巾架：去水站的路上（木架 + 一排卷好的毛巾）
+  const RACK_POS: V2 = [57.75, 10.7];
+  const RACK_AT: V2 = [57.05, 10.55];
+  const RACK_MAX = 6;
+  let rackN = RACK_MAX;
+  const rack = new THREE.Group();
+  rack.name = 'desk:rack';
+  for (const dx of [-0.42, 0.42]) rack.add(mesh(new THREE.BoxGeometry(0.08, 0.95, 0.08), 'timber', dx, 0.475, 0));
+  for (const y of [0.42, 0.82]) rack.add(mesh(new THREE.BoxGeometry(0.92, 0.06, 0.3), 'timber', 0, y, 0));
+  const rackTowels: THREE.Object3D[] = [];
+  for (let i = 0; i < RACK_MAX; i++) {
+    const t = buildTowel(ctx);
+    t.scale.setScalar(0.8);
+    t.rotation.y = P / 2;
+    t.position.set(-0.27 + (i % 3) * 0.27, i < 3 ? 0.85 : 0.45, 0);
+    rack.add(t);
+    rackTowels.push(t);
+  }
+  const syncRack = () => {
+    for (const [i, t] of rackTowels.entries()) t.visible = i < rackN;
+  };
+  rack.position.set(RACK_POS[0], o.groundAt(RACK_POS[0], RACK_POS[1]), RACK_POS[1]);
+  rack.rotation.y = P / 2;
+  rack.visible = false;
+  ctx.mats.prepare(rack);
+  scene.add(rack);
+  let rackT = 0;
+  // 熟练的奖励在场景里看得见（简单几何，美术代理以后统一重画；清单在 jobs-service.md）：
+  // 大毛巾车：车上多一层卷好的毛巾
+  const bigCart = new THREE.Group();
+  bigCart.name = 'desk:bigCart';
+  for (let i = 0; i < 4; i++) {
+    const t = buildTowel(ctx);
+    t.position.set(-0.36 + i * 0.24, 0, 0);
+    t.rotation.y = P / 2;
+    bigCart.add(t);
+  }
+  if (cart) {
+    cart.updateMatrixWorld(true);
+    bigCart.position.copy(cart.localToWorld(new THREE.Vector3(0, 1.02, 0)));
+  }
+  bigCart.visible = false;
+  scene.add(bigCart);
+  // 叫得出名字：柜台南段西头立一块软木板，钉着几张会员的照片
+  const photos = new THREE.Group();
+  photos.name = 'desk:photos';
+  photos.add(mesh(new THREE.BoxGeometry(0.5, 0.36, 0.04), 'timber', 0, 0.2, 0));
+  const PHOTO_KEYS = ['clothWhite', 'canvasStripe', 'clothWhite', 'signBoard'] as const;
+  for (let i = 0; i < 4; i++)
+    photos.add(
+      mesh(new THREE.BoxGeometry(0.09, 0.11, 0.02), PHOTO_KEYS[i], -0.16 + i * 0.107, 0.22 + (i % 2) * 0.03, 0.03),
+    );
+  photos.position.set(55.45, COUNTER.h, 9.55);
+  photos.rotation.x = -0.25;
+  photos.visible = false;
+  ctx.mats.prepare(photos);
+  scene.add(photos);
+  // 冰毛巾柜：水站西边一台蓝色小冰柜（搭冰毛巾的人少喝一半水）
+  const COOLER_AT: V2 = [52.65, 10.45];
+  const cooler = new THREE.Group();
+  cooler.name = 'desk:cooler';
+  cooler.add(mesh(new THREE.BoxGeometry(0.6, 0.85, 0.5), 'canvasStripe', 0, 0.425, 0));
+  cooler.add(mesh(new THREE.BoxGeometry(0.62, 0.06, 0.52), 'clothWhite', 0, 0.88, 0));
+  cooler.add(mesh(new THREE.BoxGeometry(0.4, 0.05, 0.02), 'ironwork', 0, 0.7, 0.26));
+  cooler.position.set(COOLER_AT[0], o.groundAt(COOLER_AT[0], COOLER_AT[1]), COOLER_AT[1]);
+  cooler.visible = false;
+  ctx.mats.prepare(cooler);
+  scene.add(cooler);
+  // 员工（总监教出来的）：柜台里，总监不在时站到接待位签到；只在台面空了才去拿毛巾，换水桶慢（干得比总监粗一点）
+  const STAFF_HOME: V2 = [55.0, 8.42];
+  let staff: Person | null = null;
+  const staffAt = () =>
+    !!staff && Math.hypot(staff.x - SPOTS.deskStand[0], staff.z - SPOTS.deskStand[1]) < 0.4 && !atDesk();
+  /**
+   * 员工：'desk.staff' 2 时站到接待位上签到 —— 只签到（慢一倍多），不去毛巾车、不换水桶：干得粗，看得出来（会员湿着走、水桶见底）。
+   * 总监走进柜台（接手）或者 'desk.staff' 1：让到旁边站着
+   */
+  function* staffAI(p: Person): Co {
+    const home = SPOTS.deskStand;
+    while (staff === p) {
+      if (atDesk() || !ctl.staffWork) {
+        if (Math.hypot(p.x - STAFF_HOME[0], p.z - STAFF_HOME[1]) > 0.05) yield* walk(p, [STAFF_HOME], 1.3);
+        p.yaw = turnTo(p.yaw, 1.4, 0.1);
+        place(p);
+        pose(p, 'idle');
+        yield;
+        continue;
+      }
+      if (Math.hypot(p.x - home[0], p.z - home[1]) > 0.05) {
+        yield* walk(p, [home], 1.3);
+        yield* face(p, 1.25);
+      }
+      const m = queue().find((q) => q.state === 'serve' && !q.checked);
+      if (m) {
+        yield* face(p, yawOf(m.x - p.x, m.z - p.z), 0.3);
+        yield* act(p, 'idle', 2.3, 0.6, () => serveNow('staff'));
+        yield* wait(0.5);
+        continue;
+      }
+      pose(p, 'idle');
+      yield;
+    }
+  }
+  const setStaff = (on: boolean) => {
+    if (on && !staff) {
+      const obj = coach(ctx as unknown as D3Ctx);
+      obj.name = 'desk:staff';
+      obj.userData.setProp?.(null);
+      scene.add(obj);
+      staff = { obj, x: STAFF_HOME[0], z: STAFF_HOME[1], yaw: 1.25, ph: 0, posed: '' };
+      place(staff);
+      spawn(staffAI(staff));
+    } else if (!on && staff) {
+      staff.obj.parent?.remove(staff.obj);
+      staff = null;
+    }
+  };
+  // 签到机：每 8 秒，队里站了一会儿的第三个人去机器上签（只签到，不拿毛巾；盖不满：前两个照样等人）
+  let kioskT = 4;
+  function* useKiosk(m: Member): Co {
+    m.state = 'after';
+    yield* walk(m, [KIOSK_STAND]);
+    yield* face(m, P / 2);
+    yield* act(m, 'pickup', 1.2, 0.6, () => {
+      m.checked = true;
+      say(m, '✓', 1.2);
+    });
+    yield* afterServe(m);
+  }
+  const stepGame = (dt: number) => {
+    if (!ctl.on) return;
+    // 高峰的人一波来（startWave）；平时隔一阵来一个
+    arriveT -= dt;
+    if (arriveT <= 0) {
+      if (!ctl.rush) arrive();
+      arriveT = 20 * (0.7 + 0.6 * rnd());
+    }
+    if (ctl.kiosk) {
+      kioskT -= dt;
+      const q = queue().sort((a, b) => a.s - b.s);
+      const m = q[2];
+      if (kioskT <= 0 && m && m.state === 'queue' && m.standT > 3 && (!m.wave || m.need === 'none')) {
+        kioskT = 8;
+        spawn(useKiosk(m));
+      }
+    }
+    if (ctl.rack && rackN < RACK_MAX) {
+      rackT += dt;
+      if (rackT > 15) {
+        rackT = 0;
+        rackN++;
+        syncRack();
+      }
+    }
+    // 冰毛巾柜：台面的毛巾隔 12 秒自己补一条（最多 2 条）
+    if (ctl.coldTowel) {
+      coolT += dt;
+      if (coolT > 12) {
+        coolT = 0;
+        if (towels() < 2) setTowels(towels() + 1);
+      }
+    }
+    stepSweat();
+    if (staff) staff.obj.userData.update?.(dt);
+  };
+  let coolT = 0;
+  const game: DeskGame = {
+    raw() {
+      return {
+        here: atDesk() ? 1 : 0,
+        wave: tally.wave,
+        left: tally.wave - tally.fin,
+        signed: tally.signed,
+        needed: tally.needed,
+        met: tally.met,
+        unmet: tally.unmet,
+        wrong: tally.wrong,
+        quit: tally.quit,
+      };
+    },
+    tail() {
+      const q = queue()
+        .filter((m) => m.wave)
+        .sort((a, b) => b.s - a.s);
+      return q[0]?.obj ?? null;
+    },
+    atCounter() {
+      return queue().find((q) => q.state === 'serve')?.obj ?? null;
+    },
+    lastGuest: () => lastGuest,
+    visitor(on) {
+      if (on) {
+        if (!visitorM) {
+          visitorM = spawnMember(VISIT_AT[0], VISIT_AT[1]);
+          visitorM.state = 'out';
+          visitorM.yaw = P;
+          visitorM.obj.userData.setProp?.('racket');
+          place(visitorM);
+        }
+        return visitorM.obj;
+      }
+      if (visitorM) {
+        const m = visitorM;
+        visitorM = null;
+        spawn(
+          (function* () {
+            yield* walk(m, TO_EXIT);
+            dropMember(m);
+          })(),
+        );
+      }
+      return null;
+    },
+    tune(key, v) {
+      ctl.on = true;
+      if (key === 'desk.rush') ctl.rush = !!v;
+      else if (key === 'desk.mess') startWave(Math.max(1, Math.round(v)));
+      else if (key === 'desk.crowd') {
+        if (v === 3) flushWave();
+      } else if (key === 'desk.impatient') ctl.impatient = !!v;
+      else if (key === 'desk.staff') {
+        setStaff(v > 0);
+        ctl.staffWork = v === 2;
+      } else if (key === 'desk.serveDur') {
+        ctl.serveDur = v;
+        scanner.visible = v < 1;
+      } else if (key === 'desk.armful') {
+        ctl.armful = v;
+        bigCart.visible = v > ARMFUL;
+      } else if (key === 'desk.names') {
+        ctl.names = !!v;
+        photos.visible = !!v;
+      } else if (key === 'desk.kiosk') {
+        ctl.kiosk = !!v;
+        kiosk.visible = !!v;
+      } else if (key === 'desk.coldTowel') {
+        ctl.coldTowel = !!v;
+        cooler.visible = !!v;
+      } else if (key === 'desk.rack') {
+        ctl.rack = !!v;
+        rack.visible = !!v;
+        syncRack();
+      }
+    },
+    onChore(cb) {
+      choreCb = cb;
+    },
+    setRecognize(fn) {
+      recognize = fn;
+    },
+    obstacles: () => {
+      const out: { x: number; z: number; r: number }[] = [];
+      if (kiosk.visible) out.push({ x: KIOSK_AT[0], z: KIOSK_AT[1], r: 0.38 });
+      if (rack.visible) out.push({ x: RACK_POS[0], z: RACK_POS[1], r: 0.45 });
+      if (cooler.visible) out.push({ x: COOLER_AT[0], z: COOLER_AT[1], r: 0.4 });
+      return out;
+    },
+  };
 
   // ── 时间表 ──
   const fired = new Set<string>();
@@ -602,11 +1233,14 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
         const key = `${kk}:${id}`;
         if (now >= at && !fired.has(key) && at > -1) {
           fired.add(key);
+          // 游戏层接上以后来人按游戏钟（stepGame），时间表里只留出门的
+          if (ctl.on && !id.startsWith('o')) continue;
           f();
         }
       }
     }
     stepQueue(dt);
+    stepGame(dt);
     const cur = live;
     live = [];
     for (const c of cur) if (!c.next(dt).done) live.push(c);
@@ -621,10 +1255,20 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     if (!play) director.obj.userData.update?.(dt);
   };
 
+  /** 手里拿的是一条毛巾 / 一杯水（游戏层） */
+  const heldKind = (s: { held: { id: string } | null }): 'towel' | 'water' | null =>
+    s.held?.id.startsWith('tw1-') ? 'towel' : s.held?.id.startsWith('cup1-') ? 'water' : null;
+
   // ── 玩法模式的互动点（同 id 替换 play.ts 的样板） ──
   const attachPlay = (p: Play) => {
     play = p;
+    tray.visible = ctl.on;
     const stats = () => {
+      // 游戏层接上以后不报数（做得怎么样看队伍和人的脸色）
+      if (ctl.on) {
+        for (const k of ['queue', 'towels', 'water', 'served']) p.stat(k, '', null);
+        return;
+      }
       p.stat('queue', '队伍', `${queue().length} 人`);
       p.stat('towels', '毛巾', `${towels()}/${STACK_MAX}`);
       p.stat('water', '水', `${Math.round(water() * 100)}%`);
@@ -645,29 +1289,111 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     p.add({
       id: 'desk-serve',
       at: () => BELL,
+      // 高过来访（3）：一班里柜台的活不让给"听听 / 和 X 说话"
+      priority: 4,
       // 铃在东段台面上（离接待位 ≈ 1 米）
       radius: 1.3,
       stand: () => SPOTS.deskStand,
-      label: () => {
+      // 下一位还没走到柜台：动作键是"等下一位"（按了不做事），不让给"和 X 说话"
+      label: (s) => {
         const m = queue().find((q) => q.state === 'serve');
-        if (!m) return '';
+        if (!m) return ctl.on ? '等下一位' : '';
+        if (ctl.on && heldKind(s)) return '递过去';
         if (!m.checked) return '签到';
+        if (ctl.on) return '等下一位';
         return !m.hasTowel && towels() > 0 ? '递毛巾' : '';
       },
-      canUse: (s) => s.x < COUNTER.east.x0 && !s.held,
+      canUse: (s) => s.x < COUNTER.east.x0 && (!s.held || (ctl.on && !!heldKind(s))),
       onUse: (pp) => {
         const m = queue().find((q) => q.state === 'serve');
-        if (!m) return;
-        pp.busy({
-          name: 'serve',
-          dur: 1.0,
-          pose: 'idle',
-          face: m.obj.position,
-          mid: () => {
-            const w = serveNow();
-            if (w) pp.toast(`${w} ✓ 今天第 ${served} 位`);
+        if (!m || recognizing) return;
+        // 手里拿着毛巾 / 水：递过去（他要的对不对，看他的样子）
+        const hk = ctl.on ? heldKind(pp.state()) : null;
+        if (hk) {
+          const it = pp.held();
+          pp.busy({
+            name: 'give',
+            dur: 0.45,
+            pose: 'pickup',
+            face: m.obj.position,
+            mid: () => {
+              if (giveThing(hk) === 'ok') it?.remove();
+            },
+          });
+          return;
+        }
+        if (m.checked && (ctl.on || m.hasTowel || towels() === 0)) return;
+        const go = (known?: boolean) =>
+          pp.busy({
+            name: 'serve',
+            dur: ctl.serveDur,
+            pose: 'idle',
+            face: m.obj.position,
+            mid: () => {
+              const w = serveNow('director', known);
+              if (w && !ctl.on) pp.toast(`${w} ✓ 今天第 ${served} 位`);
+            },
+          });
+        // 叫得出名字：老会员到柜台，先认人（游戏层给两张相近的脸）
+        const ask = !m.checked && ctl.names ? recognize?.(m.obj) : null;
+        if (!ask) {
+          go();
+          return;
+        }
+        recognizing = true;
+        void ask.then(
+          (ok) => {
+            recognizing = false;
+            if (m.state === 'serve') go(ok);
           },
-        });
+          () => {
+            recognizing = false;
+          },
+        );
+      },
+    });
+    // 游戏层：柜台上拿一条毛巾 / 一杯水（拿 / 放键）；拿着一样再按 = 换成另一样；没有另一样 = 放回去
+    let oneN = 0;
+    const takeOne = (pp: Play, kind: 'towel' | 'water') => {
+      if (kind === 'towel') setTowels(towels() - 1);
+      else setCups(cups - 1);
+      const obj = kind === 'towel' ? buildTowel(ctx) : new THREE.Group();
+      const it = pp.addItem({
+        id: `${kind === 'towel' ? 'tw1' : 'cup1'}-${oneN++}`,
+        name: kind === 'towel' ? '毛巾' : '水',
+        obj,
+        prop: kind === 'water' ? 'cup' : undefined,
+        radius: 0.9,
+      });
+      pp.give(it);
+    };
+    const putOne = (kind: 'towel' | 'water') => {
+      if (kind === 'towel') setTowels(towels() + 1);
+      else setCups(cups + 1);
+    };
+    p.add({
+      id: 'desk-stock',
+      at: () => STACK,
+      radius: 1.4,
+      stand: () => SPOTS.deskStand,
+      priority: 4,
+      pickLabel: (s) => (!ctl.on || s.held ? '' : towels() > 0 ? '拿毛巾' : cups > 0 ? '拿水' : ''),
+      canPickUp: (s) => ctl.on && !s.held && s.x < COUNTER.east.x0 && (towels() > 0 || cups > 0),
+      pickBusy: { pose: 'pickup', dur: 0.3 },
+      onPickUp: (pp) => takeOne(pp, towels() > 0 ? 'towel' : 'water'),
+      accepts: (item, s) =>
+        ctl.on && s.x < COUNTER.east.x0 && (item.id.startsWith('tw1-') || item.id.startsWith('cup1-')),
+      putLabel: (item) => {
+        const k = item.id.startsWith('tw1-') ? 'towel' : 'water';
+        if (k === 'towel') return cups > 0 ? '换水' : '放回去';
+        return towels() > 0 ? '换毛巾' : '放回去';
+      },
+      onPutDown: (item, pp) => {
+        const k = item.id.startsWith('tw1-') ? 'towel' : 'water';
+        item.remove();
+        putOne(k);
+        const other = k === 'towel' ? 'water' : 'towel';
+        if ((other === 'towel' ? towels() : cups) > 0) takeOne(pp, other);
       },
     });
     // 毛巾车：拿一摞（3 条）
@@ -676,12 +1402,13 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     p.add({
       id: 'towel-cart',
       at: () => local(cart, [0.45, 0.95, 0], [53.9, 0.95, 8.7]),
+      priority: 4,
       radius: 1.1,
-      stand: () => SPOTS.towels,
-      pickLabel: () => `拿毛巾（车上 ${stock()}）`,
+      stand: () => towelStand(),
+      pickLabel: () => (ctl.on ? '拿毛巾' : `拿毛巾（车上 ${stock()}）`),
       canPickUp: (s) => stock() > 0 && !s.held,
       onPickUp: (pp) => {
-        const n = Math.min(ARMFUL, stock());
+        const n = Math.min(ctl.armful, stock());
         setStock(stock() - n);
         const obj = new THREE.Group();
         for (let i = 0; i < n; i++) {
@@ -709,26 +1436,66 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       radius: 1.4,
       stand: () => SPOTS.deskStand,
       priority: 1,
-      accepts: (item, s) => item.id.startsWith('towel-') && s.x < COUNTER.east.x0,
-      putLabel: () => (towelWaiter() ? '递毛巾' : '放毛巾'),
+      accepts: (item, s) => (item.id.startsWith('towel-') || item.id.startsWith('cups-')) && s.x < COUNTER.east.x0,
+      putLabel: (item) =>
+        item.id.startsWith('cups-') ? '放水杯' : ctl.on ? '放毛巾' : towelWaiter() ? '递毛巾' : '放毛巾',
       pickBusy: { pose: 'pickup', dur: 0.5 },
       onPutDown: (item, pp) => {
         item.remove();
+        if (item.id.startsWith('cups-')) {
+          setCups(CUP_MAX);
+          return;
+        }
         const waiting = !!towelWaiter();
+        // 游戏层：一摞放回台面（不自动递给这一波的人：递要你自己按）
+        if (ctl.on) {
+          const n = armful.get(item.id) ?? 1;
+          const over = towels() + n - STACK_MAX;
+          setTowels(towels() + n);
+          if (over > 0) setStock(stock() + over);
+          return;
+        }
         putTowels(armful.get(item.id) ?? 1);
-        pp.toast(waiting ? '递过去了' : `台面毛巾 ${towels()} 条`);
+        if (!ctl.on) pp.toast(waiting ? '递过去了' : `台面毛巾 ${towels()} 条`);
       },
     });
     // 水站：换水桶（从员工口出来，站在水站东边）
     p.add({
       id: 'water-swap',
       at: () => JUG,
+      priority: 4,
       // 站位离水桶 1.25 米；有会员站在接水位（SPOTS.water）时总监被推开到 ≈ 1.37 米，半径留出余量
       radius: 1.5,
       stand: () => [54.6, 10.9],
-      label: () => (water() < 0.5 ? '换水桶' : ''),
+      label: (s) => {
+        if (ctl.on) return water() < 0.01 ? '换水桶' : !s.held && cups < CUP_MAX ? '接水' : '';
+        return water() < 0.5 ? '换水桶' : '';
+      },
       canUse: (s) => !s.held,
       onUse: (pp) => {
+        if (ctl.on && water() >= 0.01) {
+          // 接一托盘水（4 杯，用掉水桶的一格），端回柜台"放水杯"
+          pp.busy({
+            name: 'fill',
+            dur: 1.0,
+            pose: 'pickup',
+            face: JUG,
+            mid: () => {
+              setWater(water() - 1 / levels);
+              const g = new THREE.Group();
+              for (let i = 0; i < 4; i++) {
+                const c = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.12, 8), ctx.mat('clothWhite'));
+                c.position.set(-0.08 + (i % 2) * 0.16, 0.06, -0.08 + Math.floor(i / 2) * 0.16);
+                g.add(c);
+              }
+              g.userData.grip = { at: [0, 0.02, 0], axis: [0, -1, 0], up: [0, 0, 1] };
+              ctx.mats.prepare(g);
+              const it = pp.addItem({ id: `cups-${oneN++}`, name: '水杯', obj: g, radius: 0.9 });
+              pp.give(it);
+            },
+          });
+          return;
+        }
         pp.busy({
           name: 'water',
           dur: 1.8,
@@ -736,7 +1503,8 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
           face: JUG,
           mid: () => {
             setWater(1);
-            pp.toast('换了一桶水');
+            chore('water.refill');
+            if (!ctl.on) pp.toast('换了一桶水');
           },
         });
       },
@@ -746,7 +1514,22 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   return {
     update,
     attachPlay,
-    stats: () => ({ queue: queue().length, towels: towels(), water: water(), served, cart: stock() }),
+    stats: () => {
+      const m = queue().find((q) => q.state === 'serve');
+      return {
+        queue: queue().length,
+        towels: towels(),
+        water: water(),
+        served,
+        cart: stock(),
+        cups,
+        // 试玩脚本：柜台前那位要什么、签了没、拿到了没
+        need: m?.wave ? m.need : '',
+        checked: !!m?.checked,
+        got: !!m?.got,
+      };
+    },
+    game,
     debug: () => ({
       now,
       queue: queue().map((m) => ({
