@@ -305,11 +305,11 @@ export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unk
     return b.placed.filter((pl) => ids.includes(pl.prop.a) && Math.hypot(pl.prop.x - at[0], pl.prop.z - at[1]) < r);
   }
   /** 有活 = 信号露着；干完 = 收起来 */
-  const signShow =
-    (objs: readonly THREE.Object3D[]) =>
-    (due: boolean): void => {
+  function signShow(objs: readonly THREE.Object3D[]) {
+    return (due: boolean): void => {
       for (const x of objs) x.visible = due;
     };
+  }
   /**
    * 有活 = 摆着的"坏的 / 收着的"那件；干完 = 换成好的那件（同一个位置新建一件，平时藏着）：
    * 收着的伞 → 撑开的伞，亮红灯的跑步机 → 好的跑步机。

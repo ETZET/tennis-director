@@ -125,9 +125,9 @@ const terrace: Prop[] = [
   { a: 'house:up-planter', x: 7.4, z: ZT + 0.2, y: 1.0, block: false },
   { a: 'house:up-planter', x: 20.6, z: ZT + 0.2, y: 1.0, block: false },
   // 楼下中心球场那一角：网 + 两个人在打
-  { a: 'net', x: 14, z: 49.5, y: COURT_H, r: PI / 2, block: false },
-  { a: 'player', x: 6.5, z: 48.0, y: COURT_H, r: PI / 2, pose: 'ready', prop: 'racket', v: 0, block: false },
-  { a: 'player', x: 22.5, z: 51.0, y: COURT_H, r: -PI / 2, pose: 'ready', prop: 'racket', v: 1, block: false },
+  { a: 'net', x: 14, z: 46.7, y: COURT_H, r: PI / 2, block: false },
+  { a: 'player', x: 6.5, z: 45.2, y: COURT_H, r: PI / 2, pose: 'ready', prop: 'racket', v: 0, block: false },
+  { a: 'player', x: 22.5, z: 48.2, y: COURT_H, r: -PI / 2, pose: 'ready', prop: 'racket', v: 1, block: false },
 ];
 
 export const house2f: MapDef = {
@@ -135,14 +135,14 @@ export const house2f: MapDef = {
   name: '会所 2F',
   W: 28,
   D: 44,
-  view: { x0: 1, x1: 27, z0: 1, z1: 50 },
+  view: { x0: 1, x1: 27, z0: 1, z1: 46 },
   portraitZoom: 1.05,
   interior: true,
   plates: [
     // 楼下：中心球场那一角的地（不能走，往下 4.5 米）
     {
       id: 'below',
-      pts: rect(-6, ZT + 3.5, 34, 62),
+      pts: rect(-6, ZT - 3, 34, 58),
       h: COURT_H,
       top: 'paving',
       el: 'flag',
@@ -155,9 +155,11 @@ export const house2f: MapDef = {
       id: 'floor',
       pts: rect(X0 - T, Z0 - T, X1 + T, ZT + 0.5),
       h: 0,
+      // 楼的外立面一直落到楼下的地面（露台底下那一截白灰泥墙 = "这是二楼"）
+      base: COURT_H,
       top: 'floorWood',
       el: 'none',
-      wall: 'none',
+      wall: 'stucco',
       smooth: 0,
     },
     floor('f-office', rect(RX[0], Z0, RX[1], ZR), 'floorOak'),
@@ -198,7 +200,7 @@ export const house2f: MapDef = {
   strips: [],
   stairs: [DOWN.stair],
   courts: [
-    { id: 'center', x0: -4.3, x1: 32.3, z0: ZT + 4, z1: ZT + 22.3, h: COURT_H + 0.01, axis: 'x', look: 'center' },
+    { id: 'center', x0: -4.3, x1: 32.3, z0: ZT + 1.2, z1: ZT + 19.5, h: COURT_H + 0.01, axis: 'x', look: 'center' },
   ],
   props: [...office, ...banquet, ...kitchen, ...lounge, ...bar, ...corners, ...terrace],
   noWalk: [],
