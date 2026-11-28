@@ -202,6 +202,7 @@ const CSS = `
   width:56px;height:76px;display:flex;align-items:center;justify-content:center;border-radius:8px;background:rgba(44,40,72,.32)}
 .s8-board[hidden]{display:none}
 .s8-board canvas{filter:drop-shadow(0 2px 0 rgba(23,18,48,.6))}
+.s8-hush .kit-mark,.s8-hush .kit-ring,.s8-hush .kit-bar,.s8-hush .kit-wheel,.s8-hush .s3-arrow,.s8-hush .s9-bub,.s8-hush .s9-mood{display:none!important}
 .s8-txt{font:700 13px/1 system-ui,-apple-system,"PingFang SC",sans-serif;color:${hex(CREAM)};white-space:nowrap;
   text-shadow:1px 0 ${hex(INK)},-1px 0 ${hex(INK)},0 1px ${hex(INK)},0 -1px ${hex(INK)};font-variant-numeric:tabular-nums}
 .s8-mark{position:fixed;z-index:6;transform:translate(-50%,-100%);pointer-events:none}
@@ -267,6 +268,11 @@ export interface GripOpts {
 }
 
 export interface RallyUi {
+  /**
+   * 静场（开会时）：别的玩法画在屏幕上的头顶标记、边缘指针、进度环、左上的条、转盘都藏起来；开着的转盘收掉（点外面 = 不选）。
+   * 返回这一下是不是刚静下来
+   */
+  hush(on: boolean): boolean;
   /** 签名板（null = 收起；n = 签了几个，画几行字迹） */
   board(n: number | null): void;
   /** 人头上的标记：key → 世界点 + 图标；不在表里的去掉 */
@@ -302,6 +308,22 @@ export function mountRallyUi(o: { play: Play; canvas: HTMLCanvasElement; onBoard
   const ui: RallyUi = {
     get gripping() {
       return gripping;
+    },
+    hush(on) {
+      const was = document.body.classList.contains('s8-hush');
+      document.body.classList.toggle('s8-hush', on);
+      if (on && !was) {
+        // 开着的转盘（kit.wheel 的纱）：在左上角按下、松开 = 点了转盘外面 = 不选，转盘自己收掉
+        for (const v of document.querySelectorAll<HTMLElement>('.kit-veil')) {
+          const o = { pointerId: 77, clientX: 1, clientY: 1, bubbles: true };
+          v.dispatchEvent(new PointerEvent('pointerdown', o));
+          v.dispatchEvent(new PointerEvent('pointerup', o));
+        }
+        // 钥匙串（S3）的纱：点一下就收
+        for (const v of document.querySelectorAll<HTMLElement>('.s3-veil'))
+          v.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      }
+      return on && !was;
     },
     board(n) {
       if (n === null) {

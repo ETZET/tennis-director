@@ -668,8 +668,9 @@ export function presentRally(host: GameHost): void {
       a.remove = play.add({
         id: `s8:p:${id}`,
         at: () => askAt(a),
-        radius: w.obj ? 2 : 2.6,
-        priority: w.obj ? 3 : 7,
+        radius: w.obj ? 3.2 : 2.6,
+        // 比设施故障（S6 的"修"，4）高：人就在跟前时先是他（第 3 版评判：按出了喷雾管的转盘）
+        priority: w.obj ? 5 : 7,
         noMark: true,
         label: w.mode === 'sign' ? TXT.signLabel : TXT.pledgeLabel,
         autoUse: true,
@@ -1208,12 +1209,15 @@ export function presentRally(host: GameHost): void {
     acc = 0;
     refreshPeople();
     const p0 = host.director.position;
-    nearAsk = st.phase === 'rally' && [...asks.values()].some((a) => askAt(a).distanceTo(p0) < 3.5);
+    nearAsk = st.phase === 'rally' && [...asks.values()].some((a) => askAt(a).distanceTo(p0) < 4.2);
     waveCheck();
     sync();
   });
   host.onFrame((dt) => {
     for (const L of lights) applyLight(L);
+    // 静场：听证会那晚总监在大厅里（或者正在开会），屏幕上只许大厅自己的东西；刚静下来时开着的人物卡也收掉
+    const dp = host.director.position;
+    if (ui.hush(running || (hallOn && !!hall?.inside(dp.x, dp.z)))) cast?.close();
     if (hallOn) stepFriends(dt, false);
     const st = s();
     const marks: { key: string; at: THREE.Vector3; icon: string }[] = [];

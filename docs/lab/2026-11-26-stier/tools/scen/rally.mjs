@@ -101,6 +101,12 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
     return !!c;
   };
   const use = async () => {
+    // 这条脚本只看 S8：别的玩法的来访（S7 的"叫他过来"之类）会占动作键、开人物卡，先用钩子撤掉、关卡
+    await game((G) => {
+      const act = G.integ?.().visits.active;
+      if (act && !act.startsWith('s8')) G.host.visits.cancel(act);
+      G.host.cast?.close();
+    });
     await game((G) => G.host.play.setUse(true));
     await sleep(120);
     await game((G) => G.host.play.setUse(false));
@@ -126,8 +132,9 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
     if (!btn) return false;
     const sp = await R((r, _g, a) => r.grip(a), id);
     const target = (sp.zone[0] + sp.zone[1]) / 2 + off;
-    await page.mouse.move(btn[0], btn[1]);
-    await page.mouse.down();
+    // 手指按下（CDP 触屏）；抬手由页面里盯着条的那一帧发（不受截图、通信延迟影响），再补一个真的 touchEnd
+    cdp ??= await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: btn[0], y: btn[1], id: 1 }] });
     if (shotName) {
       for (let i = 0; i < 100 && (await valueNow()) < 0.12; i++) await sleep(5);
       await shot(shotName);
@@ -151,7 +158,7 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
         }),
       [target],
     );
-    await page.mouse.up();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     return true;
   };
 
@@ -165,7 +172,16 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   // 来访队列：会员头上一个标记；手指走到他跟前、按动作键（键上是他的名字）开卡
   for (let i = 0; i < 40 && !(await R((r) => r.s().phase === 'offer')); i++) await sleep(300);
   // 来访队列两次来访至少隔 20 游戏分钟：等轮到她（别的玩法的来访刚走的话要等一会儿）
-  for (let i = 0; i < 240 && (await game((G) => G.integ?.().visits.active)) !== 's8:offer'; i++) await sleep(500);
+  // 别的玩法的来访排在前面（这条脚本只看 S8）：用钩子撤掉，免得等它
+  for (let i = 0; i < 240; i++) {
+    const act = await game((G) => G.integ?.().visits.active);
+    if (act === 's8:offer') break;
+    if (act) {
+      log('cancel other visit', act);
+      await game((G, id) => G.host.visits.cancel(id), act);
+    }
+    await sleep(500);
+  }
   await step(2);
   await shot('offer-visit');
   log('integ', await game((G) => (G.integ ? G.integ() : null)).catch(() => null));
