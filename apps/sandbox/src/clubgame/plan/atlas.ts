@@ -43,15 +43,15 @@ export interface Spot {
 /** 方案（待批准）的地点 */
 export const SPOTS: Partial<Record<NodeId, Spot>> = {
   practice: { x: 700, y: 158, r: 58, name: '练习场', tier: 2, icon: 'practice', ground: 'lawn', label: [96, 4] },
-  court: { x: 668, y: 292, r: 82, name: '中心球场', tier: 1, icon: 'stadium', ground: 'paving', label: [0, -82] },
+  court: { x: 668, y: 292, r: 82, name: '中心球场', tier: 1, icon: 'stadium', ground: 'paving', label: [30, 88] },
   food: { x: 448, y: 268, r: 58, name: '餐车院子', tier: 2, icon: 'food', ground: 'paving' },
   house: { x: 250, y: 238, r: 84, name: '会所', tier: 1, icon: 'house', ground: 'paving', label: [0, 84] },
   oasis: { x: 118, y: 452, r: 56, name: '歇脚泳池', tier: 2, icon: 'pool', ground: 'deck', label: [0, 60] },
   plaza: { x: 318, y: 492, r: 66, name: '喷泉广场', tier: 1, icon: 'plaza', ground: 'paving', label: [0, 74] },
   academy: { x: 560, y: 512, r: 52, name: '青训场', tier: 2, icon: 'academy', ground: 'lawn', label: [0, 50] },
   street: { x: 606, y: 652, r: 66, name: '球场街', tier: 2, icon: 'street', ground: 'paving', label: [0, 58] },
-  arrive: { x: 834, y: 478, r: 70, name: '到达', tier: 1, icon: 'arrive', ground: 'paving', label: [-6, -66] },
-  golf: { x: 262, y: 764, r: 60, name: '果岭', tier: 2, icon: 'golf', ground: 'none', label: [-92, -42] },
+  arrive: { x: 834, y: 478, r: 70, name: '到达', tier: 2, icon: 'arrive', ground: 'paving', label: [-8, -56] },
+  golf: { x: 262, y: 764, r: 60, name: '果岭', tier: 2, icon: 'golf', ground: 'none', label: [-6, 44] },
 };
 
 /** 现在 main 上：没有餐车院子、会所三层、小镇；会所的位置是会所大堂 */
@@ -72,7 +72,7 @@ export const SUBSPOTS: { of: NodeId; name: string; dx: number; dy: number; icon:
   [
     { of: 'arrive', name: '前台', dx: 0, dy: 34, icon: 'desk' },
     { of: 'arrive', name: '停车场', dx: -36, dy: 146, icon: 'lot' },
-    { of: 'arrive', name: '公交站', dx: 46, dy: 198, icon: 'bus' },
+    { of: 'arrive', name: '公交站', dx: 40, dy: 168, icon: 'bus' },
   ];
 
 /** 一条连接：status：same = 不变，new = 新加，moved = 改了目的地 */

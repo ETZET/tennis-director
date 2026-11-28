@@ -49,15 +49,22 @@ const townWrap = document.getElementById('town-wrap') as HTMLElement;
 if (NOW) townWrap.hidden = true;
 else drawTown(canvasFor('town', TOWN.w, TOWN.h));
 
-// 手机上"放大"：图变两倍宽，外面那层左右滚
-for (const btn of document.querySelectorAll<HTMLButtonElement>('button.zoom')) {
-  btn.addEventListener('click', () => {
-    const box = btn.closest('.map') as HTMLElement;
-    const on = box.classList.toggle('big');
-    btn.textContent = on ? '缩小' : '放大';
-    const sc = box.querySelector('.scroll') as HTMLElement;
-    if (on) sc.scrollLeft = (sc.scrollWidth - sc.clientWidth) / 2;
-  });
+// 手机：默认放大（图两倍宽，上下左右都能拖，一打开对准"你在这"），"看全图"缩回按宽度放下
+function setBig(box: HTMLElement, on: boolean) {
+  box.classList.toggle('big', on);
+  const btn = box.querySelector('button.zoom') as HTMLButtonElement;
+  btn.textContent = on ? '看全图' : '放大';
+  if (!on) return;
+  const sc = box.querySelector('.scroll') as HTMLElement;
+  const [fx, fy] = (box.dataset.focus ?? '0.5,0.5').split(',').map(Number);
+  sc.scrollLeft = sc.scrollWidth * fx - sc.clientWidth / 2;
+  sc.scrollTop = sc.scrollHeight * fy - sc.clientHeight / 2;
+}
+const narrow = matchMedia('(max-width: 760px)').matches;
+for (const box of document.querySelectorAll<HTMLElement>('.map')) {
+  const btn = box.querySelector('button.zoom') as HTMLButtonElement;
+  btn.addEventListener('click', () => setBig(box, !box.classList.contains('big')));
+  if (narrow && !box.hidden) setBig(box, true);
 }
 
 // ── 出口方向：分图出口在哪边 vs 大地图上路从哪边出去 ─────────────────────

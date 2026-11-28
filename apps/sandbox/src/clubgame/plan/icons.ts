@@ -433,29 +433,29 @@ export function lot(g: G, x: number, y: number) {
 
 /** 公交车 + 候车亭 */
 export function bus(g: G, x: number, y: number) {
-  // 候车亭
-  rr(g, x - 30, y - 22, 24, 12, 2, C.teal);
+  // 车（侧面）停在车道上
+  shadow(g, x, y + 12, 26, 4);
+  rr(g, x - 25, y - 11, 50, 22, 5, C.yellow);
+  g.fillStyle = '#6a88b8';
+  for (let i = 0; i < 4; i++) g.fillRect(x - 20 + i * 10, y - 7, 7, 7);
+  g.fillStyle = C.orange;
+  g.fillRect(x - 25, y + 3, 50, 3);
+  for (const dx of [-15, 15]) {
+    g.fillStyle = C.ink;
+    g.beginPath();
+    g.arc(x + dx, y + 11, 4, 0, TAU);
+    g.fill();
+  }
+  // 候车亭（路南边，紧挨着车）
+  rr(g, x - 14, y + 18, 28, 10, 2, C.teal);
   g.strokeStyle = C.ink;
   g.lineWidth = 2;
   g.beginPath();
-  g.moveTo(x - 27, y - 10);
-  g.lineTo(x - 27, y + 2);
-  g.moveTo(x - 9, y - 10);
-  g.lineTo(x - 9, y + 2);
+  g.moveTo(x - 11, y + 28);
+  g.lineTo(x - 11, y + 36);
+  g.moveTo(x + 11, y + 28);
+  g.lineTo(x + 11, y + 36);
   g.stroke();
-  // 车（侧面）
-  shadow(g, x + 18, y + 14, 26, 4);
-  rr(g, x - 6, y - 10, 50, 22, 5, C.yellow);
-  g.fillStyle = '#6a88b8';
-  for (let i = 0; i < 4; i++) g.fillRect(x - 1 + i * 10, y - 6, 7, 7);
-  g.fillStyle = C.orange;
-  g.fillRect(x - 6, y + 4, 50, 3);
-  for (const dx of [4, 34]) {
-    g.fillStyle = C.ink;
-    g.beginPath();
-    g.arc(x + dx, y + 12, 4, 0, TAU);
-    g.fill();
-  }
 }
 
 function street(g: G, x: number, y: number) {

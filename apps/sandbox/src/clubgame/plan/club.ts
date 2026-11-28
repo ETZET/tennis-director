@@ -217,26 +217,30 @@ const TAG_OFF: Record<string, number> = { 'food-house': 34, 'court-food': 30 };
 
 /** 会所旁边的楼层小牌（不画房间平面） */
 function floors(g: G, s: Spot) {
-  const x0 = 34;
-  const y0 = 160;
   const w = 132;
   const rowH = 24;
+  const x0 = s.x - 75 - 14 - w;
+  const y0 = s.y - 40;
+  const h = rowH * 3 + 10;
   g.save();
-  g.strokeStyle = C.ink;
-  g.lineWidth = 2.5;
-  g.beginPath();
-  g.moveTo(x0 + w, y0 + 40);
-  g.lineTo(s.x - 66, s.y + 20);
-  g.stroke();
-  g.fillStyle = C.ink;
-  g.beginPath();
-  g.arc(s.x - 66, s.y + 20, 4, 0, Math.PI * 2);
-  g.fill();
+  // 立在楼西边的一块小牌，尖指着楼
   g.fillStyle = C.cream;
   g.strokeStyle = C.ink;
   g.lineWidth = 2.5;
   g.beginPath();
-  g.roundRect(x0, y0, w, rowH * 3 + 10, 8);
+  g.moveTo(x0 + 8, y0);
+  g.lineTo(x0 + w - 8, y0);
+  g.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + 8);
+  g.lineTo(x0 + w, y0 + h / 2 - 9);
+  g.lineTo(x0 + w + 14, y0 + h / 2);
+  g.lineTo(x0 + w, y0 + h / 2 + 9);
+  g.lineTo(x0 + w, y0 + h - 8);
+  g.quadraticCurveTo(x0 + w, y0 + h, x0 + w - 8, y0 + h);
+  g.lineTo(x0 + 8, y0 + h);
+  g.quadraticCurveTo(x0, y0 + h, x0, y0 + h - 8);
+  g.lineTo(x0, y0 + 8);
+  g.quadraticCurveTo(x0, y0, x0 + 8, y0);
+  g.closePath();
   g.fill();
   g.stroke();
   for (const [i, f] of HOUSE_FLOORS.entries()) {
@@ -305,7 +309,7 @@ export function drawClub(g: G, now: boolean) {
     const y = s.y + sub.dy;
     if (sub.icon === 'lot') lot(g, x, y);
     if (sub.icon === 'bus') bus(g, x, y);
-    if (sub.icon !== 'desk') label(g, sub.name, x + (sub.icon === 'bus' ? 18 : 0), y + 36, 3);
+    if (sub.icon !== 'desk') label(g, sub.name, x, y + (sub.icon === 'bus' ? 50 : 36), 3);
   }
   // 路上的签（怎么过去）：方案里新加 / 改了的用橙色
   for (const q of routes) {
@@ -328,13 +332,14 @@ export function drawClub(g: G, now: boolean) {
     label(g, s.name, s.x + dx, s.y + dy, s.tier);
   }
   label(g, '打位', FAIRWAY.x1 - 44, FAIRWAY.y - 12, 3);
+  label(g, '高尔夫', 520, FAIRWAY.y + 2, 1);
   // 图外：小镇
   if (now && OFFMAP.town) label(g, '车道（还不通小镇）', OFFMAP.town.x - 96, OFFMAP.town.y + 34, 3, C.inkSoft);
   if (!now) {
     const t = OFFMAP.town;
     if (t) {
       label(g, '→ 小镇', t.x - 92, t.y - 28, 2);
-      label(g, '开车 / 坐公交', t.x - 100, t.y - 56, 3, C.orange);
+      tag(g, '开车 / 坐公交', t.x - 96, t.y - 60, C.orange);
       arrowHead(g, MAP.w - 30, t.y);
     }
   }

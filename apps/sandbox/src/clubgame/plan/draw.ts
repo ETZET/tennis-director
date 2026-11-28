@@ -253,7 +253,7 @@ export function mesa(g: G, pts: readonly P[], drop = 16) {
     g,
     pts.map(([x, y]) => [x, y + drop] as P),
   );
-  g.fillStyle = C.cliff;
+  g.fillStyle = C.peakLo;
   g.fill();
   g.strokeStyle = C.ink;
   g.lineWidth = 2;
@@ -262,10 +262,10 @@ export function mesa(g: G, pts: readonly P[], drop = 16) {
     g,
     pts.map(([x, y]) => [x, y + drop * 0.55] as P),
   );
-  g.fillStyle = C.cliffLo;
+  g.fillStyle = '#b48a9c';
   g.fill();
   blobPath(g, pts);
-  g.fillStyle = C.mesa;
+  g.fillStyle = '#e8b08c';
   g.fill();
   g.strokeStyle = C.ink;
   g.lineWidth = 2;
@@ -277,7 +277,7 @@ export function mesa(g: G, pts: readonly P[], drop = 16) {
     g,
     pts.map(([x, y]) => [cx + (x - cx) * 0.86, cy + (y - cy) * 0.86] as P),
   );
-  g.strokeStyle = C.mesaLip;
+  g.strokeStyle = '#f0c49c';
   g.lineWidth = 3;
   g.stroke();
   g.restore();
