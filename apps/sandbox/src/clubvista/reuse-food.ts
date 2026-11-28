@@ -11,7 +11,6 @@ import { build as handTruck } from '../clubfood/assets/hand-truck';
 import { build as lawnGames } from '../clubfood/assets/lawn-games';
 import { build as longTable } from '../clubfood/assets/long-table';
 import { build as patioUmbrella } from '../clubfood/assets/patio-umbrella';
-import { build as pergola } from '../clubfood/assets/pergola';
 import { build as picnicTable } from '../clubfood/assets/picnic-table';
 import { build as supplyStack } from '../clubfood/assets/supply-stack';
 import { build as trailerBurger } from '../clubfood/assets/trailer-burger';
@@ -26,6 +25,19 @@ import type { AssetBuild, AssetCtx } from './ctx';
 
 const as = (b: unknown) => b as AssetBuild;
 
+/**
+ * 换色（第 2 轮评判："一屏只有一个最鲜艳的暖色"，三辆车 + 粉伞 + 条纹棚排成一排）：原样建，只把几个材质名换掉 ——
+ * 不改资产的形状、不复制文件。披萨车车身番茄红 → 陶土砖色（窑砖那一档）；冰棍车的粉伞 → 奶白；吉事果车的芥末黄 + 红条篷 → 旧木 + 奶白。
+ * 一屏最饱和的暖色只留橙色塔可车（能走进去、高峰出餐的那辆）。
+ */
+const recolor =
+  (b: unknown, swap: Record<string, string>): AssetBuild =>
+  (ctx: AssetCtx) => {
+    const mat = ctx.mat.bind(ctx);
+    const c = { ...ctx, mat: (k: string, o?: unknown) => mat((swap[k] ?? k) as never, o as never) } as AssetCtx;
+    return (b as AssetBuild)(c);
+  };
+
 /** 有 setLit(k) 的（凉棚、串灯）：天黑自动亮 */
 const lit =
   (b: unknown): AssetBuild =>
@@ -39,13 +51,12 @@ const lit =
 export const REUSED: Record<string, AssetBuild> = {
   'food:coffee': as(truckCoffee),
   'food:taco': as(truckTaco),
-  'food:pizza': as(truckPizza),
+  'food:pizza': recolor(truckPizza, { accPizza: 'roofClay' }),
   'food:burger': as(trailerBurger),
   'food:agua': as(drinksCart),
   'food:boba': as(tuktukBoba),
-  'food:paletas': as(cartPaletas),
-  'food:churros': as(cartChurros),
-  'food:pergola': lit(pergola),
+  'food:paletas': recolor(cartPaletas, { accPaleta: 'parasolWhite' }),
+  'food:churros': recolor(cartChurros, { accChurro: 'woodWeathered', flowerRed: 'clothWhite' }),
   'food:festoon': lit(festoon),
   'food:long-table': as(longTable),
   'food:picnic': as(picnicTable),
