@@ -19,8 +19,9 @@ import { INTERIORS } from './interiors/all';
 import { entryAt, exitAt, type InteriorDef, ORIGIN } from './interiors/index';
 import { distToLine, FLOOR, HOTEL_PLOT, POIS, type PoiKind, REGIONS, ROADS, regionAt, type V2, VIEW } from './layout';
 import { createValleyNav, type ValleyNav } from './nav';
+import { valleyMat } from './palette';
 import { MOD_BOUNDS } from './relocate';
-import { mountWalk, type WalkApi } from './reuse';
+import { mountWalk, type PalKey, type WalkApi } from './reuse';
 import { mountShadowCull } from './shadowcull';
 import { CLUB_BOX, inFloor } from './terrain';
 import { keepScale, keepScaleCam, TOWN_K } from './townscale';
@@ -29,11 +30,11 @@ import { mountVehicles, type Vehicles } from './vehicles';
 /** 大门外：从分图走路来 / 走回去站的地方（车道上、停车场东头，朝东 = 看着小镇） */
 export const GATE_OUT: [number, number] = [GATE.x + 4.6, 0.8];
 /** 开车来：车停在车道上（刚出大门、停车场东头，车头朝东：身后是大门和停车场，前面是去镇上的路） */
-export const GATE_CAR: [number, number] = [78, 1.8];
+export const GATE_CAR: [number, number] = [70, 1.8];
 /** 坐公交来：主街横街口对面的公交站棚（detail/plaza.ts 的 pz-shelter 281, 7.3）前、路沿边的人行道上（车停在跟前的路边） */
-export const TOWN_BUS: [number, number] = [284.6, 5.9];
+export const TOWN_BUS: [number, number] = [290.2, 6.1];
 /** 接驳公交停哪：站棚东边的路沿外（主街 z ±5），车头朝东，人下来以后开走 */
-const BUS_BAY: [number, number] = [285.5, 3.3];
+const BUS_BAY: [number, number] = [285.2, 2.8];
 /**
  * 上车的圈：站棚东边、路沿外的公交停靠处（从人行道走下路沿 = 上车 → 坐公交回俱乐部）。
  * 不放在站棚里（站棚挡路、站不进去），也不压在人行道上（沿着人行道走过去不会误上车）
@@ -61,6 +62,11 @@ export interface ValleyOpts {
   start?: [number, number];
   /** 每个模拟步（对表用） */
   step?(dt: number): void;
+  /**
+   * 小镇里镜头拉近多少（米/纹素 × 这个，默认 0.75：缩了的楼配大一点的人）。clubgame 给 1：和俱乐部分图里的总监一样大
+   * （第 2 轮评判：换世界时人一下大 1.5 倍，像换了个游戏），顺带一屏多框进一点街景
+   */
+  townZoom?: number;
 }
 
 export interface ValleyApi {
@@ -155,7 +161,7 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
         ? (x, z) => {
             // 公交站一带：镜头往北（主街那边）偏 3 米 —— 画面上半是主街和对面的店，南边那片大屋顶出画
             const db = Math.hypot(x - SHELTER[0], z - SHELTER[1]);
-            if (db < 14) return [0, -3 * Math.min(1, (14 - db) / 4)];
+            if (db < 16) return [0, -4.5 * Math.min(1, (16 - db) / 4)];
             const dx = x - GATE.x;
             if (dx < 0 || dx > 22 || Math.abs(z) > 16) return [0, 0];
             const k = dx < 14 ? 1 : (22 - dx) / 8;
@@ -262,7 +268,8 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       },
       arriveByBus() {
         c.alight(false);
-        a.play.teleport(TOWN_BUS[0], TOWN_BUS[1], 0);
+        // 落在车头前面的人行道上（离车头半个车位），朝西看着车和站棚
+        a.play.teleport(TOWN_BUS[0], TOWN_BUS[1], -Math.PI / 2);
         // 车停在跟前，停两秒多开走（同黑幕上那辆像素小公交）
         c.busStop(BUS_BAY[0], BUS_BAY[1], Math.PI / 2);
         gateArmed = false;
@@ -297,6 +304,25 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       ],
     } satisfies NightLight;
     a.scene.add(lamps);
+    // 门槛：一条球场绿的走道（两边奶白镶边）从车道穿过门洞伸进前台的院子 —— 从上往下看门柱只是一条竖线，
+    // 这条横过去的亮带告诉你"这儿能走进去"（第 2 轮评判）。平铺、不投影
+    {
+      const ctx = mapCtxRef();
+      const x0 = GATE.x - 7;
+      const x1 = GATE.x + 6;
+      const strip = (z0: number, z1: number, key: PalKey) => {
+        const m = new THREE.Mesh(
+          new THREE.BoxGeometry(x1 - x0, 0.03, z1 - z0).translate((x0 + x1) / 2, 0.035, (z0 + z1) / 2),
+          valleyMat(ctx, key),
+        );
+        m.receiveShadow = true;
+        m.name = 'valley:gate-runner';
+        a.scene.add(m);
+      };
+      strip(-1.5, 1.5, 'green');
+      strip(-1.75, -1.5, 'stucco');
+      strip(1.5, 1.75, 'stucco');
+    }
     gateStep = () => {
       const p = a.director.position;
       const mode = vnav.mode;
@@ -388,7 +414,7 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
    * 小镇里镜头拉近一档（townscale.ts：小镇的楼缩了，人在画面里也该大一点，像 Sneaky Sasquatch 那样人占屏幕高的 5%）。
    * 俱乐部、酒店扩张地里还是原来的远近；走出去 / 走回来慢慢推拉（同上下车）
    */
-  const TOWN_ZOOM = 0.75;
+  const TOWN_ZOOM = o.townZoom ?? 0.75;
   function mountInteriors(a: WalkApi) {
     // 默认远近（进山谷时）：店里按它的倍数定远近；出门还原成进门前的
     const mptDefault = a.pipe.rig.metersPerTexel;

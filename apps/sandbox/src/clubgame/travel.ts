@@ -8,15 +8,15 @@ import { spriteCanvas } from '../clubsite/hud/sprite';
 
 const S = (...rows: string[]): Sprite => ({ rows });
 
-/** 小公交（侧面，车头朝右）：奶油车身、一排水色窗、红腰线、前门、车灯 */
+/** 小公交（侧面，车头朝右）：涂装同俱乐部的接驳小巴（奶白车身、俱乐部蓝腰线、深色车窗），前门、车灯 */
 const BUS = S(
   '..WWWWWWWWWWWWWWWWWWWWWW..',
   '.WWWWWWWWWWWWWWWWWWWWWWWW.',
-  '.WAAaWAAaWAAaWAAaWAAaWAAA.',
-  '.WAaaWAaaWAaaWAaaWAaaWAaAW',
-  '.WwwwwwwwwwwwwwwwwwwwWwwAW',
-  '.RRRRRRRRRRRRRRRRRRRRWRRRR',
-  '.WWWWWWWWWWWWWWWWWWWWWWWWY',
+  '.WnnnWnnnWnnnWnnnWnnnWnnn.',
+  '.WnnnWnnnWnnnWnnnWnnnWnnnW',
+  '.WWWWWWWWWWWWWWWWWWWWWnnWW',
+  '.BBBBBBBBBBBBBBBBBBBBWnnBB',
+  '.WWWWWWWWWWWWWWWWWWWWWnnWY',
   '.wwwwwwwwwwwwwwwwwwwwwwwww',
   '.vv.ddd.vvvvvvvvvvv.ddd.v.',
   '...dSsSd...........dSsSd..',
@@ -61,63 +61,63 @@ export function createTravel(): Travel {
   }
   el.append(road, car);
   document.body.appendChild(el);
-  let raf = 0;
-  let t0 = 0;
+  // 车走用 CSS 动画（transform）：合成线程上跑，主线程第一次建小镇卡住的那 3～4 秒车照样在开（第 2 轮评判：车停在半路像死机）
+  if (!document.getElementById('travel-css')) {
+    const st = document.createElement('style');
+    st.id = 'travel-css';
+    st.textContent = `
+@keyframes travel-r { from { transform: translateX(var(--from)); } to { transform: translateX(var(--to)); } }
+@keyframes travel-bob { 0%, 49.9% { translate: 0 0; } 50%, 100% { translate: 0 var(--bob); } }
+.travel-car { animation: travel-r var(--lap) linear infinite, travel-bob 0.24s step-end infinite; will-change: transform; }
+`;
+    document.head.appendChild(st);
+  }
+  car.className = 'travel-car';
 
-  function frame(kind: 'bus' | 'car', dir: 1 | -1) {
+  function draw(kind: 'bus' | 'car', dir: 1 | -1) {
     const k = hudScale() * 2;
     const sp = spriteCanvas(kind === 'bus' ? BUS : CAR, `travel-${kind}`);
-    if (car.width !== sp.width || car.dataset.kind !== kind) {
-      car.width = sp.width;
-      car.height = sp.height;
-      const g = car.getContext('2d') as CanvasRenderingContext2D;
-      g.clearRect(0, 0, car.width, car.height);
-      if (dir < 0) {
-        g.translate(car.width, 0);
-        g.scale(-1, 1);
-      }
-      g.drawImage(sp, 0, 0);
-      car.dataset.kind = kind;
-      car.dataset.dir = String(dir);
+    car.width = sp.width;
+    car.height = sp.height;
+    const g = car.getContext('2d') as CanvasRenderingContext2D;
+    g.clearRect(0, 0, car.width, car.height);
+    if (dir < 0) {
+      g.translate(car.width, 0);
+      g.scale(-1, 1);
     }
-    car.style.width = `${car.width * k}px`;
+    g.drawImage(sp, 0, 0);
+    const cw = car.width * k;
+    car.style.width = `${cw}px`;
     car.style.height = `${car.height * k}px`;
+    car.style.left = '0';
+    car.style.top = '0';
+    // 车从屏幕外开进来、开出去（1.1 秒公交 / 0.8 秒汽车一趟，加载久了就一趟一趟地来）；车身随路一颠一颠
+    car.style.setProperty('--from', `${dir > 0 ? -cw : innerWidth}px`);
+    car.style.setProperty('--to', `${dir > 0 ? innerWidth : -cw}px`);
+    car.style.setProperty('--lap', kind === 'bus' ? '1.1s' : '0.8s');
+    car.style.setProperty('--bob', `${-k}px`);
     // 路：一排点点（暗纸色），屏幕宽
     const W = Math.ceil(innerWidth / k);
-    if (road.width !== W) {
-      road.width = W;
-      road.height = 1;
-      const g = road.getContext('2d') as CanvasRenderingContext2D;
-      g.fillStyle = hex(KEYS.v);
-      for (let x = 0; x < W; x += 4) g.fillRect(x, 0, 2, 1);
-    }
+    road.width = W;
+    road.height = 1;
+    const rg = road.getContext('2d') as CanvasRenderingContext2D;
+    rg.fillStyle = hex(KEYS.v);
+    for (let x = 0; x < W; x += 4) rg.fillRect(x, 0, 2, 1);
     road.style.width = `${W * k}px`;
     road.style.height = `${k}px`;
     road.style.top = `${car.height * k}px`;
-    // 车从屏幕外开进来、开出去（1.1 秒公交 / 0.8 秒汽车一趟，加载久了就再来一趟）；车身随路一颠一颠
-    const lap = kind === 'bus' ? 1100 : 800;
-    const f = ((performance.now() - t0) % lap) / lap;
-    const span = innerWidth + car.width * k;
-    const x = dir > 0 ? -car.width * k + f * span : innerWidth - f * span;
-    const bob = Math.floor((performance.now() - t0) / 120) % 2;
-    car.style.left = `${Math.round(x)}px`;
-    car.style.top = `${-bob * k}px`;
   }
 
   return {
     start(kind, dir) {
-      cancelAnimationFrame(raf);
-      car.dataset.kind = '';
-      t0 = performance.now();
+      draw(kind, dir);
+      // 重新开始动画（换了方向 / 车）
+      car.style.animation = 'none';
+      void car.offsetWidth;
+      car.style.animation = '';
       el.style.display = '';
-      const loop = () => {
-        frame(kind, dir);
-        raf = requestAnimationFrame(loop);
-      };
-      loop();
     },
     stop() {
-      cancelAnimationFrame(raf);
       el.style.display = 'none';
     },
   };

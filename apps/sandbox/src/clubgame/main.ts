@@ -203,6 +203,8 @@ function mountGame() {
           pixelHud: true,
           hudHint: false,
           start: m.GATE_OUT,
+          // 小镇里的人和分图里一样大（valley 自己默认拉近到 0.75；?townzoom= 改）
+          townZoom: Number(params.get('townzoom') ?? 1),
           leave: (how, mode) => void toVista(how === 'bus' ? 'bus' : mode === 'walk' ? 'gate' : 'car'),
           step: () => {
             if (!town || active !== 'town') return;
