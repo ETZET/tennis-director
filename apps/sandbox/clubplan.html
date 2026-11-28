@@ -6,25 +6,38 @@
 <link rel="icon" href="data:,">
 <title>Club Plan · Tennis Director</title>
 <style>
-  html, body { margin: 0; background: #ebe3d2; font: 14px/1.6 "PingFang SC", "Noto Sans SC", system-ui, sans-serif; color: #2b2530; }
-  .wrap { overflow: auto; -webkit-overflow-scrolling: touch; }
-  canvas { display: block; }
-  #legend { background: #fff8e8; padding: 12px 16px 32px; max-width: 1100px; }
-  #legend h1 { font-size: 18px; margin: 4px 0; }
-  #legend h2 { font-size: 15px; margin: 16px 0 6px; }
-  #legend .sub { margin: 0; color: #6a6070; }
-  #legend ul { list-style: none; padding: 0; margin: 0; }
-  #legend li { margin: 4px 0; }
-  #legend li i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
-  #legend li i.dot { width: 18px; height: 18px; border-radius: 50%; color: #fff; font: 700 11px/18px system-ui; text-align: center; font-style: normal; }
-  #legend table { border-collapse: collapse; font-size: 13px; }
-  #legend td, #legend th { padding: 3px 8px; border-bottom: 1px solid #eadfc8; text-align: right; }
-  #legend td:first-child, #legend th:first-child { text-align: left; }
+  html, body { margin: 0; background: #3b2f4a; font: 14px/1.6 "PingFang SC", "Noto Sans SC", system-ui, sans-serif; color: #2b2530; }
+  main { max-width: 1100px; margin: 0 auto; padding: 12px; box-sizing: border-box; }
+  #head { color: #fff6e2; padding: 0 4px 8px; }
+  #head h1 { font-size: 18px; margin: 4px 0; }
+  #head .sub { margin: 0; color: #e8d8c8; font-size: 13px; }
+  #head a { color: #f6d276; }
+  .map { position: relative; margin: 0 0 14px; }
+  .map .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 6px; }
+  .map canvas { display: block; width: 100%; height: auto; }
+  .map.big canvas { width: 220%; }
+  .bar { display: none; justify-content: flex-end; margin: 0 0 6px; }
+  button.zoom { min-width: 72px; min-height: 44px; border: 2px solid #3b2f4a; border-radius: 22px; background: #fff6e2; font: 700 15px "PingFang SC", system-ui, sans-serif; color: #3b2f4a; }
+  @media (max-width: 760px) { .bar { display: flex; } main { padding: 6px; } }
+  #legend { background: #fff6e2; padding: 12px 16px 32px; border-radius: 6px; }
+  #legend h2 { font-size: 16px; margin: 16px 0 6px; }
+  #legend h3 { font-size: 14px; margin: 12px 0 4px; }
+  #legend .sub { margin: 0 0 6px; color: #6a6070; font-size: 13px; }
+  #legend ul { padding-left: 18px; margin: 0; }
+  #legend li { margin: 3px 0; }
+  #legend .hot { color: #d0582a; }
+  #legend table { border-collapse: collapse; font-size: 13px; margin-bottom: 10px; }
+  #legend td, #legend th { padding: 3px 8px; border-bottom: 1px solid #eadfc8; text-align: left; }
+  #legend td.new, #legend td.moved { color: #d0582a; font-weight: 700; }
 </style>
 </head>
 <body>
-<div class="wrap"><canvas id="plan"></canvas></div>
+<main>
+<div id="head"></div>
+<div class="map"><div class="bar"><button class="zoom" type="button">放大</button></div><div class="scroll"><canvas id="club"></canvas></div></div>
+<div class="map" id="town-wrap"><div class="bar"><button class="zoom" type="button">放大</button></div><div class="scroll"><canvas id="town"></canvas></div></div>
 <div id="legend"></div>
+</main>
 <script type="module" src="./src/clubgame/plan/main.ts"></script>
 </body>
 </html>

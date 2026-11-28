@@ -1,53 +1,84 @@
-// 俱乐部拼接方案的数据：每张分图摆在总图的哪里（米，北 = −z），图和图怎么连。
-// clubplan.html 从这里画平面图；以后 clubgame 的小地图、转场也照这份走。
-// - 已有的分图：形状从 clubvista/map-*.ts 现读，这里只给摆放的原点。
-// - 新做的块（餐车院子、会所三层、小镇）：餐车院子从 clubfood/layout.ts 读、会所从 clubhouse/layout.ts 读（旧场景的世界坐标，平移过来）。
+// 俱乐部拼接方案的数据：每个地点在插画大地图上的位置和图标、图和图怎么连、路怎么走。
+// clubplan.html 从这里画"一整张连着的插画地图"（以后也当游戏里的小地图）；连法改了只改这里。
+// 大地图坐标是画布的逻辑像素（MAP.w × MAP.h，北在上、东在右），不是米：重要的地方画大，不按比例。
+// 摆法照旧俱乐部的真实总图（clubsite/world.ts）：会所在西北、东边挨着餐车院子、再往东是中心球场；泳池挨着会所；
+// 大门和前台在东边、车道往东出山口去小镇；高尔夫是南边一长条；四周是棕榈泉的沙漠和山。
+// 分图的出口方向和这张图对不上的，页面下方自动列出来（main.ts 的 exitChecks）。
 // ?v=now 画现在 main 上的连法；默认画方案。
 
 export type MapId = 'arrive' | 'court' | 'practice' | 'oasis' | 'lobby' | 'plaza' | 'street' | 'academy' | 'golf';
 export type BlockId = 'food' | 'house' | 'town';
 export type NodeId = MapId | BlockId;
 
-/** 分图在总图上的原点（分图自己的 (0,0) 放到这里） */
-export const PLACE: Record<MapId, { ox: number; oz: number }> = {
-  practice: { ox: 0, oz: 0 },
-  court: { ox: 0, oz: 76 },
-  arrive: { ox: 0, oz: 160 },
-  oasis: { ox: 210, oz: 0 },
-  academy: { ox: 210, oz: 64 },
-  street: { ox: 210, oz: 146 },
-  plaza: { ox: 140, oz: 160 },
-  golf: { ox: 140, oz: 226 },
-  lobby: { ox: 140, oz: 40 },
+/** 大地图画布（逻辑像素） */
+export const MAP = { w: 1000, h: 860 } as const;
+
+export type Icon =
+  | 'stadium'
+  | 'practice'
+  | 'arrive'
+  | 'pool'
+  | 'house'
+  | 'lobby'
+  | 'plaza'
+  | 'street'
+  | 'academy'
+  | 'golf'
+  | 'food';
+export type Ground = 'paving' | 'lawn' | 'deck' | 'none';
+
+/** 一个地点：图标画在 (x, y)，r = 占地半径（树林绕开、路停在边上）；tier 1 = 大字，2 = 小字 */
+export interface Spot {
+  x: number;
+  y: number;
+  r: number;
+  name: string;
+  tier: 1 | 2;
+  icon: Icon;
+  ground: Ground;
+  /** 名字相对图标中心的位置（默认在下面） */
+  label?: [number, number];
+}
+
+/** 方案（待批准）的地点 */
+export const SPOTS: Partial<Record<NodeId, Spot>> = {
+  practice: { x: 700, y: 158, r: 58, name: '练习场', tier: 2, icon: 'practice', ground: 'lawn', label: [96, 4] },
+  court: { x: 668, y: 292, r: 82, name: '中心球场', tier: 1, icon: 'stadium', ground: 'paving', label: [0, 86] },
+  food: { x: 448, y: 268, r: 58, name: '餐车院子', tier: 2, icon: 'food', ground: 'paving' },
+  house: { x: 250, y: 238, r: 84, name: '会所', tier: 1, icon: 'house', ground: 'paving', label: [0, 84] },
+  oasis: { x: 118, y: 452, r: 56, name: '歇脚泳池', tier: 2, icon: 'pool', ground: 'deck', label: [0, 60] },
+  plaza: { x: 318, y: 492, r: 66, name: '喷泉广场', tier: 1, icon: 'plaza', ground: 'paving', label: [0, 74] },
+  academy: { x: 560, y: 512, r: 52, name: '青训场', tier: 2, icon: 'academy', ground: 'lawn', label: [0, 50] },
+  street: { x: 606, y: 652, r: 66, name: '球场街', tier: 2, icon: 'street', ground: 'paving', label: [0, 58] },
+  arrive: { x: 834, y: 478, r: 70, name: '到达', tier: 1, icon: 'arrive', ground: 'paving', label: [-6, -66] },
+  golf: { x: 262, y: 764, r: 60, name: '果岭', tier: 2, icon: 'golf', ground: 'none', label: [-92, -42] },
 };
 
-/** 每张分图画出来的范围（分图本地坐标）：地图两边各有 ~12 米的边框（崖、林子），出口在边框上 */
-export const FRAME = { x0: -13, x1: 41 } as const;
-
-/** 新做的块：总图上的范围 */
-export const BLOCKS: Record<BlockId, { x0: number; x1: number; z0: number; z1: number; name: string }> = {
-  food: { x0: 70, x1: 122, z0: 76, z1: 132, name: '餐车院子（新 · 搬 clubfood）' },
-  house: { x0: 136, x1: 196, z0: 0, z1: 152, name: '会所三层（新 · 搬旧会所）' },
-  town: { x0: -6, x1: 122, z0: 224, z1: 330, name: '小镇和山谷（已有 valley · 新接）' },
+/** 现在 main 上：没有餐车院子、会所三层、小镇；会所的位置是会所大堂 */
+export const NOW_SPOTS: Partial<Record<NodeId, Spot>> = {
+  ...Object.fromEntries(Object.entries(SPOTS).filter(([k]) => k !== 'food' && k !== 'house')),
+  lobby: { x: 250, y: 238, r: 62, name: '会所大堂', tier: 1, icon: 'lobby', ground: 'paving', label: [0, 68] },
 };
 
-/** 会所三层在 house 块里各自的原点（旧会所世界坐标 x −64…−38、z −42…−8 平移过来），从上到下 2F、1F、B1 */
-export const HOUSE_FLOORS: { level: 2 | 1 | -1; tag: string; title: string; dz: number }[] = [
-  { level: 2, tag: '2F', title: '会员层', dz: 0 },
-  { level: 1, tag: '1F', title: '大堂 + 商店街', dz: 50 },
-  { level: -1, tag: 'B1', title: '健身房', dz: 100 },
+/** 会所三层（地图上只画一栋楼 + 旁边一张楼层小牌） */
+export const HOUSE_FLOORS: { tag: string; title: string }[] = [
+  { tag: '2F', title: '会员层' },
+  { tag: '1F', title: '大堂 + 商店街' },
+  { tag: 'B1', title: '健身房' },
 ];
-/** 旧会所世界坐标 → house 块：x 平移、z 平移（再加各层的 dz）；B1 伸到 x −63.2…−40、z −42.2…−1 */
-export const HOUSE_SHIFT = { dx: 217, dz: 48.4 } as const;
 
-/** 餐车院子：旧世界坐标（clubfood 的 FOOD_COURT x −46…−21.4、z −42.4…−9.4）→ 总图 */
-export const FOOD_SHIFT = { dx: 129.7, dz: 130.4 } as const;
+/** 图里的小地点（小字 + 小图标；归哪个地点、相对位置） */
+export const SUBSPOTS: { of: NodeId; name: string; dx: number; dy: number; icon: 'bus' | 'lot' | 'desk' | 'stand' }[] =
+  [
+    { of: 'arrive', name: '前台', dx: 0, dy: 34, icon: 'desk' },
+    { of: 'arrive', name: '停车场', dx: 100, dy: 130, icon: 'lot' },
+    { of: 'arrive', name: '公交站', dx: -30, dy: 204, icon: 'bus' },
+  ];
 
-/** 一条连接：从哪张图的哪个出口到哪，怎么过去；status：same = 不变，new = 新加，moved = 改了目的地 */
+/** 一条连接：status：same = 不变，new = 新加，moved = 改了目的地 */
 export interface Link {
   a: NodeId;
   b: NodeId;
-  /** a 那头的出口在 a 本地坐标的位置（分图用 exits 里的 at；块用块内坐标）；不给 = 用块的边中点 */
   how: string;
   status: 'same' | 'new' | 'moved';
 }
@@ -80,7 +111,107 @@ export const NOW_LINKS: Link[] = [
   { a: 'plaza', b: 'lobby', how: '走路', status: 'same' },
 ];
 
-/** 方案里每张已有分图要改的地方（平面图下面的清单） */
+/**
+ * 路怎么走：键是 "a-b"（和连接表同向），值是中间的拐点（逻辑像素）。两头是地点中心（图标盖住路头）。
+ * 小镇在图外：路伸出图边。
+ */
+export const ROUTES: Record<string, [number, number][]> = {
+  'arrive-court': [[760, 384]],
+  'court-practice': [],
+  // 长廊：到达往西过干河床的桥，从中心球场和青训场中间穿过去，到喷泉广场
+  'arrive-plaza': [
+    [742, 430],
+    [640, 414],
+    [520, 408],
+    [410, 426],
+  ],
+  'plaza-street': [[452, 600]],
+  'street-academy': [],
+  'plaza-golf': [[300, 660]],
+  'court-food': [],
+  'food-house': [],
+  'plaza-house': [[282, 380]],
+  'house-oasis': [[150, 350]],
+  'arrive-town': [
+    [846, 560],
+    [858, 640],
+    [930, 652],
+    [1010, 652],
+  ],
+  // 现在 main 上：中心球场东口 → 歇脚（地图上在西南，路得绕过长廊）
+  'court-oasis': [
+    [590, 404],
+    [420, 420],
+    [240, 410],
+    [170, 430],
+  ],
+  'oasis-lobby': [[150, 350]],
+  'plaza-lobby': [[282, 380]],
+};
+
+/** 开车的路（画成车道：蓝灰路面 + 黄中线）；其余是走路的土路 */
+export const CAR_LINKS = new Set(['arrive-town']);
+
+/** 图外的地点：路伸出图边的地方写"→ 小镇" */
+export const OFFMAP: Partial<Record<NodeId, { x: number; y: number; name: string }>> = {
+  town: { x: 1010, y: 652, name: '小镇' },
+};
+
+/**
+ * 分图出口改了目的地的（方案）：A 的哪个旧出口现在通 B。
+ * 中心球场原来去"歇脚"的东口改去餐车院子；喷泉广场、歇脚原来去大堂的门改去会所。
+ */
+export const EXIT_ALIAS: Partial<Record<NodeId, Partial<Record<NodeId, string>>>> = {
+  court: { food: 'oasis' },
+  plaza: { house: 'lobby' },
+  oasis: { house: 'lobby' },
+};
+
+/** 干河床（灰蓝卵石）：从北边山里下来，绕过中心球场西南，贴着到达的台地往东出图（到达分图里就是这条） */
+export const WASH: [number, number][] = [
+  [548, 70],
+  [556, 170],
+  [544, 300],
+  [570, 380],
+  [660, 432],
+  [748, 470],
+  [770, 540],
+  [840, 566],
+  [920, 556],
+  [1012, 566],
+];
+
+/** 台地（平顶 + 朝南的崖壁）：大地形，把区域隔开 */
+export const MESAS: [number, number][][] = [
+  // 西南：泳池和果岭之间
+  [
+    [24, 560],
+    [120, 548],
+    [196, 590],
+    [190, 660],
+    [110, 690],
+    [24, 680],
+  ],
+  // 东北：练习场东边，山脚下
+  [
+    [858, 150],
+    [940, 140],
+    [992, 160],
+    [992, 300],
+    [930, 318],
+    [870, 280],
+  ],
+  // 中南：青训场西边一块小台地
+  [
+    [420, 668],
+    [478, 652],
+    [500, 700],
+    [452, 724],
+    [410, 712],
+  ],
+];
+
+/** 方案里每张已有分图要改的地方（地图下面的清单） */
 export const CHANGES: { id: NodeId; text: string }[] = [
   { id: 'court', text: '东出口从"歇脚"改去"餐车院子"（球员通道）' },
   { id: 'oasis', text: '不再连中心球场；从会所后门进（旧总图里泳池挨着会所）' },
@@ -95,3 +226,19 @@ export const ASKS: string[] = [
   '会所 1F 商店街做全十间，还是先挑几间（专卖店、穿线、咖啡、便利店）？',
   '高尔夫现在只有推杆果岭；旧的整条球道要不要补回来？（方案里没放）',
 ];
+
+/** 名字（连接表、清单用） */
+export const NODE_NAME: Record<NodeId, string> = {
+  arrive: '到达',
+  court: '中心球场',
+  practice: '练习场',
+  oasis: '歇脚泳池',
+  lobby: '会所大堂',
+  plaza: '喷泉广场',
+  street: '球场街',
+  academy: '青训场',
+  golf: '果岭',
+  food: '餐车院子（新）',
+  house: '会所三层（新）',
+  town: '小镇和山谷',
+};
