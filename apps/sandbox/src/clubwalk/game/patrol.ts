@@ -1,38 +1,40 @@
 // S5 场地巡查（交警开罚单的翻版）的演出。子代理 PATROL 负责；数都在 clubsite/game/s5-patrol.ts 里算，这里只演、只调命令。
 // 说明：docs/lab/2026-11-26-stier/patrol.md。
 //
-// 玩家视角（最终版）：
-//   右下角"平板"键 → 总监掏出巡查平板（再点收起）。三片场上那组人头顶一个小圆牌（平板 = 今天还没查，沙漏 = 正在打一分，
-//   单子 / 手 / 叉 = 查过了）；那组在画面外时，注意力预算把它变成画面边的指针，点它就往那儿走。
-//   点一个人：离得远 = 走到他跟前看一眼（手环、鞋底、狗），看完平板自己翻开；就在他旁边 = 翻开平板。正在打一分就先在场边等；
-//   等的时候再点他 = 他回头看你一眼，贴着他冒两个图标（平板 = 现在就查，沙漏 = 再等等）。
-//   平板只有原始事实，每个人一排图标格子（手环 / 鞋底 / 会籍 / 狗：灰 = 没看，绿 / 红 = 看到的样子），会籍写"到 D21"，标题上是今天 D2。
-//   点哪一排就是给谁开单（标题跟着换名字）。按钮上只写罚款；别人会怎样不写（第 0 条）——看他的脸色、听他说的话、第二天他来找你。
+// 玩家视角（review-3 版，照原版警察：局长讲三句 → 车载电脑 → 夹板罚单 → 司机一句"我讨厌吃罚单"）：
+//   开工前老场地经理头上一个 "!"（来访），点他：他当面讲三句（最后一句"剩下的你自己看"），把平板塞到总监手里。之后不再有任何说明。
+//   三片场上那组人，离总监最近的那个人头上一个平板图标（有这件活）。点他 = 圆环：对话 / 查平板（他们正在打一分时：现在查 / 等一分）。
+//   查平板：总监走到他跟前看一眼（手环、鞋底、狗），平板和提醒单一起递到手上——平板只写事实（订场、登记几人、每个人一排格子、会籍到哪天，过了红字），
+//   提醒单上勾违规（每项只写罚款数），右下交单：一项没勾 = 放过（手），勾了 = 开单（✓）。点人 → 查平板 → 勾 → 交单，四下。
+//   手里拿着平板（背包里那本书 / 经理刚交的）时点组里的人，直接走过去开平板（工具决定手指做什么），三下；动作键也是"查平板"（Interactable.tool）。
+//   后果由人当场说一句、一个表情（host.say）：被开单的"我讨厌吃罚单"，放过的"谢了，总监"，排队的人嘀咕；开错了他嚷出真相。
+//   一单开完一个完成小块（罚款 + 不带数字的条）；升阶段时老场地经理又来一趟，说一句。第二天的后果照旧走来访。
 import * as THREE from 'three';
 import {
   afterShown,
+  brief,
+  briefed,
   dogOwner,
   type Effect,
-  FAKES_CALL,
   FEE,
   focusOf,
   groupDay,
   look,
   markShown,
   moodToward,
+  needOf,
   open,
   PATROL_GROUPS,
   type PatrolCtx,
   pass,
   pendingAfter,
   pendingMarks,
-  preview,
   record,
+  report,
+  reportedToday,
   type S5State,
   seen,
-  stageName,
   type TabletView,
-  TRAIT_LEARN,
   type Trait,
   ticket,
   truth,
@@ -43,25 +45,16 @@ import {
   view,
 } from '../../clubsite/game/s5-patrol';
 import { CLOSE_MIN } from '../../clubsite/game/types';
-import type { KitCard, KitRow } from '../../clubsite/hud';
+import { registerActionIcon } from '../../clubsite/hud';
 import type { PeopleCtx } from '../../clubsite/people/props';
 import type { Item } from '../../clubsite/play';
 import type { GameHost } from './host';
 import { courtCenter, edgeAt, GROUP_SPECS, type GroupNow, groupsNow } from './patrol-groups';
-import { type Cell, faceIcon, rowIcon, V_ICON } from './patrol-icons';
+import { type Cell, cellIcon, faceIcon, V_ICON } from './patrol-icons';
 import { buildDog, buildTablet, type Dog } from './patrol-props';
+import { openTablet, type TabletOpen, type TabletPage, type TabletRow } from './patrol-tablet';
 
-/** 开错单时那一项的真相（"他其实……"） */
-const CLEAN: Record<Violation, string> = {
-  nobook: '订了场',
-  guest: '登记了',
-  overtime: '还没到点',
-  shoes: '穿的白底鞋',
-  expired: '会籍有效',
-  dog: '没带狗',
-};
-
-/** 转盘上每个盘下面的名字（≤ 4 个字） */
+/** 提醒单上每一项的名字（≤ 4 个字） */
 const V_SHORT: Record<Violation, string> = {
   nobook: '没订场',
   guest: '没登记',
@@ -71,63 +64,69 @@ const V_SHORT: Record<Violation, string> = {
   dog: '带狗',
 };
 
+/** 开错了：他当场嚷出来的那句（就是真相，*词* 标红） */
+const SAYS_FAKE: Record<Violation, string> = {
+  nobook: '我*订了场*的！',
+  guest: '他*登记*过了！',
+  overtime: '还*没到点*呢！',
+  shoes: '我穿的*白底鞋*！',
+  expired: '我*会籍*还有效！',
+  dog: '那*不是*我的狗！',
+};
+
 const TXT = {
-  btn: '巡查平板',
-  tablet: '巡查平板',
-  done: '今天查过了',
-  ticket: '开单',
-  pass: '放过',
-  later: '等等',
-  wheelTitle: (n: string) => `给 ${n} 开单`,
-  booked: (k: number) => `订·${k}人`,
-  noBook: '没人订',
-  today: (d: number, m: number) => `D${d} ${hm(m)}`,
-  until: (d: number) => `到D${d}`,
-  ticketTitle: '提醒单',
-  fakeTitle: '开错了',
-  fakeRow: (n: string, v: Violation) => `${n}其实${CLEAN[v]}`,
-  fakes: '错单',
-  progress: '进度',
-  board: '董事会来电',
-  boardRow: `${FAKES_CALL} 张错单`,
-  ok: '知道了',
-  clear: '没毛病',
-  passTitle: '放过',
-  dayDone: '今天三片场都查完了',
-  blocked: '过不去',
-  goNow: '现在查',
-  keepWait: '再等等',
-  saysFair: ['好吧，我认', '下次注意', '唉……行吧'],
-  saysFake: ['凭什么！', '我没有！', '看清楚再开！'],
+  book: '巡查平板',
+  check: '查平板',
+  now: '现在查',
+  wait: '等一分',
+  /** 老场地经理开工前的三句（最后一句放手） */
+  brief: ['球场归你巡了，平板拿着', '没把握的单，别开', '剩下的你自己看'],
+  /** 升阶段：他又来一趟 */
+  promote: '干得不错，平板给你更新了',
+  /** 攒够错单：董事会来电（总监自己的手机） */
+  call: '董事会：又开错了？',
+  /** 巡场报告（保安那一半） */
+  reportAsk: '今天场上怎么样？',
+  reportTitle: '巡场报告',
+  reportOk: '记下了，辛苦',
+  reportWrong: '这条不对吧？',
+  reportEmpty: '没事就好',
+  saysFair: ['我讨厌吃罚单', '好吧，我认', '唉……行吧'],
+  saysThreat: '明天我不来了',
   saysSpared: '谢了，总监',
+  saysClean: '辛苦了，总监',
   saysWitness: ['凭什么他们可以？', '我们排了半天！', '不公平'],
   saysQueueGlad: '总算有人管了',
   saysDisturb: '打着球呢！',
   saysWait: '……这就停',
+  saysDone: '刚查过了',
   saysGrudge: '哼',
   saysThanks: '昨天谢了',
   saysWronged: '还冤枉我呢',
   saysProxy: (n: string) => `你罚了我家${n}？`,
-  /** 被罚的人当场的狠话（他打算明天不来了） */
-  saysThreat: '明天我不来了',
-  /** 第二天来找总监时说的一句（按原因） */
+  /** 第二天来找总监时说的一句（按原因；≤ 12 字） */
   visit: {
-    proud: '当着那么多人罚我？今天的场我退了',
-    grudge: '昨天那张单我记着呢，今天不打了',
-    sore: '算了，今天的场我退了',
-    fair: '排了半天，你放他们过去？我不订了',
-    social: '昨天谢了！我带朋友来入会',
-    spender: '昨天谢了，我订了一节课',
+    proud: '当众罚我？场我退了',
+    grudge: '那张单我记着呢',
+    sore: '算了，今天不打了',
+    fair: '放他们过？我不订了',
+    social: '谢了！我带朋友来入会',
+    spender: '谢了，我订了节课',
     focused: '',
   } as Record<Trait, string>,
-  visitRow: { cancel: '退订', bring: '朋友入会', lesson: '买课' },
+  visitDone: { cancel: '退订', bring: '朋友入会', lesson: '买课' },
   saysBring: '我带朋友来入会了',
-  saysLesson: '我订了一节课',
   saysCancel: '今天不打了',
+  ticket: '提醒单',
+  booked: (n: string, k: number) => `${n} 订·${k}人`,
+  noBook: '没人订',
+  until: (d: number) => `会籍到D${d}`,
 };
 
-/** 就在他旁边（米）：点他 = 看平板；远了 = 走过去看一眼 */
-const NEAR = 3.2;
+/** 谁来交代规矩（老场地主管雷；不在就是场地维护罗莎、格斯） */
+const BRIEFERS = ['ray', 'rosa', 'gus'];
+
+/** 走到他跟前（米）：到了就看一眼；看完平板递上来 */
 const LOOK_R = 2.4;
 const LOOK_SEC = 0.6;
 /** 在场边等了这么久，这组人看见你在等，停下来让你查（三片场一样） */
@@ -140,10 +139,12 @@ const hm = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 
 type Job = {
-  kind: 'walk' | 'wait' | 'look';
+  /** walk 走过去（打着一分就走到场边）→ wait 场边等这一分 → ready 判断下一步 → look 看一眼 → 平板 */
+  kind: 'walk' | 'wait' | 'ready' | 'look';
   gid: string;
   who: string;
-  next: 'look' | 'card';
+  /** 现在就查（打着一分也不等，会打断） */
+  rush: boolean;
   t: number;
   tries: number;
   /** 连着多久没路可走还在动（玩家自己拿手指走了） */
@@ -151,10 +152,8 @@ type Job = {
 };
 
 export function presentPatrol(host: GameHost): void {
-  const { cast, play, kit, hud, game } = host;
+  const { cast, play, kit, hud, game, attention } = host;
   if (!cast) return;
-  // INTEG 在做的公共设施（还没有时退回老做法）：来访队列、人物卡上学到的认识
-  const { attention } = host;
   /** 名字一律用演员表的叫法（中文界面中文名） */
   const nm = (id: string | null | undefined) => (id ? (cast?.nameOf(id) ?? id) : '');
   // 纯逻辑写日志时也用这个叫法
@@ -169,11 +168,14 @@ export function presentPatrol(host: GameHost): void {
   let groups: GroupNow[] = [];
   let scanT = 0;
   let marksT = 0;
+  let briefT = 0;
   let modal = false;
-  let introDay = 0;
-  let introStage = -1;
   let job: Job | null = null;
+  let tablet: TabletOpen | null = null;
   let simT = 0;
+  /** 升了阶段、经理还没来说那一句（第几阶段） */
+  let promoteFor: number | null = null;
+  const pushed = new Map<string, string>();
   const say = (() => {
     const r = game.rng('s5:say');
     return (list: readonly string[]) => list[Math.floor(r() * list.length)];
@@ -218,6 +220,7 @@ export function presentPatrol(host: GameHost): void {
     }
   }
   const groupOf = (gid: string) => groups.find((g) => g.spec.id === gid) ?? null;
+  const groupWith = (id: string) => groups.find((g) => g.members.some((m) => m.id === id)) ?? null;
   const pctx = (g: GroupNow): PatrolCtx => ({ witnesses: g.queue.map((q) => q.id), favor: (id) => cast.favor(id) });
   /** 一个人头上的临时小圆牌（几秒） */
   const tempMark = (
@@ -236,7 +239,19 @@ export function presentPatrol(host: GameHost): void {
     facing.set(obj, simT + sec);
   };
 
-  // ── 平板：右下角一个键，掏出来 / 收起来 ──
+  // ── 平板：手里的工具（经理当面交的；之后在背包里一本书，点了拿出来 / 收起来） ──
+  function giveTablet() {
+    if (!ctx) return;
+    play.item('s5:tablet')?.remove();
+    const it: Item = play.addItem({
+      id: 's5:tablet',
+      name: TXT.book,
+      obj: buildTablet(ctx),
+      radius: 0.6,
+      droppable: false,
+    });
+    play.give(it);
+  }
   function toggle() {
     if (modal) return;
     if (out()) {
@@ -247,49 +262,197 @@ export function presentPatrol(host: GameHost): void {
       job = null;
       return;
     }
-    if (!ctx) return;
-    play.item('s5:tablet')?.remove();
-    const it: Item = play.addItem({
-      id: 's5:tablet',
-      name: TXT.tablet,
-      obj: buildTablet(ctx),
-      radius: 0.6,
-      droppable: false,
-    });
-    play.give(it);
-    intro();
+    giveTablet();
   }
-  hud.addButton({ id: 's5:tablet', icon: 's5-tablet', label: TXT.btn, onTap: toggle, pressed: out });
-  // 拿着平板时：场景里的人不抢动作键、点屏幕不选人（点人 = 巡查）
+  let bookAdded = false;
+  const addBook = () => {
+    if (bookAdded) return;
+    bookAdded = true;
+    hud.addButton({ id: 's5:tablet', icon: 's5-tablet', label: TXT.book, onTap: toggle, pressed: out });
+  };
+  if (briefed(game)) addBook();
+  // 拿着平板时：场景里的人不抢动作键、点屏幕不选人（点组里的人 = 巡查）
   cast.mute(() => out());
 
-  /** 每天第一次掏平板（或者刚升了阶段）：这个阶段盯哪两种、各罚多少、错单几张（规矩本身，不是答案） */
-  function intro() {
-    const s = st();
-    if (introDay === game.s.clock.day && introStage === s.stage) return;
-    introDay = game.s.clock.day;
-    introStage = s.stage;
-    const f = focusOf(s.stage);
-    const rows: KitRow[] = f.map((v) => ({ icon: V_ICON[v], text: V_NAME[v], value: `+${FEE[v]}` }));
-    rows.push({ icon: 's5-wrong', text: TXT.fakes, value: `${s.fakes}/${FAKES_CALL}` });
-    void kit.card({
+  // ── 老场地经理：开工前当面讲三句、交平板；升阶段时又来一趟（都走来访：他头上 "!"，点他） ──
+  function pickBriefer(): string | null {
+    let best: string | null = null;
+    let bd = Number.POSITIVE_INFINITY;
+    for (const id of BRIEFERS) {
+      const o = cast?.objOf(id);
+      if (!o) continue;
+      // 雷优先（老场地主管），不在才找别人
+      const d = flat(o) + (id === 'ray' ? -1000 : 0);
+      if (d < bd) {
+        bd = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+  function doBrief(who: string) {
+    const fresh = brief(game);
+    const obj = cast?.objOf(who);
+    if (obj) faceMe(obj, 10);
+    TXT.brief.forEach((line, i) => {
+      setTimeout(() => host.say(who, line, i === TXT.brief.length - 1 ? 'happy' : undefined, { sec: 3 }), i * 3100);
+    });
+    // 第一句的时候把平板塞到总监手里（手里空着才塞），讲完收进背包（一本书）：手不一直占着，要用时圆环里"查平板"自己会拿出来
+    let lent = false;
+    setTimeout(() => {
+      lent = fresh && !play.held();
+      if (lent) giveTablet();
+      addBook();
+    }, 600);
+    setTimeout(
+      () => {
+        if (lent && out() && !modal && !job) play.take()?.remove();
+      },
+      TXT.brief.length * 3100 + 400,
+    );
+  }
+  function doPromote(who: string) {
+    promoteFor = null;
+    const obj = cast?.objOf(who);
+    if (obj) faceMe(obj, 4);
+    host.say(who, TXT.promote, 'happy', { sec: 3.2 });
+  }
+  /** 巡场报告（保安那一半）：三片场都有了结论，或者到了下午四点，经理来要一张"今天场上发生了什么"。报对给钱、报错不给，事先不说；可以空着交 */
+  let askedReport = 0;
+  function doReport(who: string) {
+    askedReport = game.s.clock.day;
+    const obj = cast?.objOf(who);
+    if (obj) faceMe(obj, 6);
+    host.say(who, TXT.reportAsk, '?', { sec: 2.4 });
+    setTimeout(async () => {
+      const r = await host.closeup({
+        f: 's5',
+        surface: 'paper',
+        title: TXT.reportTitle,
+        icon: 's5-tablet',
+        confirm: true,
+        items: unlocked(st().stage).map((v) => ({ kind: 'check', id: v, icon: V_ICON[v], text: V_NAME[v] })),
+      });
+      if (!r.ok) return;
+      const res = report(game, r.checked as Violation[]);
+      if (!res.ok) return;
+      if (res.wrong.length) host.say(who, TXT.reportWrong, '?');
+      else if (res.paid) {
+        host.say(who, TXT.reportOk, 'happy');
+        host.done(TXT.reportTitle, res.paid, { icon: 's5-tablet' });
+      } else host.say(who, TXT.reportEmpty);
+    }, 900);
+  }
+  const reportDue = () =>
+    !reportedToday(game) &&
+    askedReport !== game.s.clock.day &&
+    (PATROL_GROUPS.every((x) => groupDay(game, x.id)?.verdict) || game.s.clock.minute >= 16 * 60);
+  function stepBrief() {
+    const need = !briefed(game) ? 'brief' : promoteFor != null ? 'promote' : reportDue() ? 'report' : null;
+    if (!need) return;
+    const id =
+      need === 'brief' ? 's5:brief' : need === 'promote' ? `s5:promote:${promoteFor}` : `s5:report:${game.s.clock.day}`;
+    if (host.visits.active() === id) return;
+    const who = pickBriefer();
+    if (!who) return;
+    if (pushed.get(id) === who && host.visits.queued().includes(id)) return;
+    pushed.set(id, who);
+    host.visits.push({
+      id,
+      who,
+      f: 's5',
       icon: 's5-tablet',
-      title: `${stageName(s.stage)}${f.length ? ` ${s.progress}/${view(game, PATROL_GROUPS[0].id)?.need ?? 0}` : ''}`,
-      rows,
-      sec: 3.2,
+      expires: need === 'report' ? 6 * 60 : 24 * 60,
+      open: () => (need === 'brief' ? doBrief(who) : need === 'promote' ? doPromote(who) : doReport(who)),
     });
   }
 
-  // ── 点人：拿着平板时，点那组里的人 ──
+  // ── 点人：圆环里"查平板"（打着一分时：现在查 / 等一分） ──
+  const canCheck = (id: string | null): GroupNow | null => {
+    if (!id || !briefed(game) || modal) return null;
+    const g = groupWith(id);
+    if (!g || groupDay(game, g.spec.id)?.verdict) return null;
+    return g;
+  };
+  host.ringItem('s5:check', (w) => {
+    const g = canCheck(w.id);
+    if (!g || !w.id) return null;
+    const id = w.id;
+    const waiting = job?.kind === 'wait' && job.gid === g.spec.id;
+    const rush = waiting || playing(g);
+    return {
+      id: 's5:check',
+      icon: 's5-tablet',
+      label: rush ? TXT.now : TXT.check,
+      priority: 10,
+      pick: () => {
+        if (waiting && job) job.rush = true;
+        else startCheck(g.spec.id, id, rush);
+      },
+    };
+  });
+  host.ringItem('s5:wait', (w) => {
+    const g = canCheck(w.id);
+    if (!g || !w.id || !playing(g) || (job?.kind === 'wait' && job.gid === g.spec.id)) return null;
+    const id = w.id;
+    return {
+      id: 's5:wait',
+      icon: 'clock',
+      label: TXT.wait,
+      priority: 9,
+      pick: () => void startCheck(g.spec.id, id, false),
+    };
+  });
+
+  // ── 手里拿着平板：点组里的人直接查（不出圆环）、画面边的指针 = 往那片场走 ──
   host.tap.register({
     id: 's5:patrol',
     priority: 15,
     hit(x, y, w, h) {
-      if (!out() || modal || play.isBusy()) return null;
+      if (!out() || modal || play.isBusy() || !briefed(game)) return null;
       const hit = hitTest(x, y, w, h);
       return hit ? () => tapMember(hit.gid, hit.who) : null;
     },
   });
+  // 动作键（备用）：拿着平板站在组里的人旁边 = "查平板"
+  registerActionIcon(TXT.check, 's5-tablet');
+  let actTarget: { gid: string; who: string; obj: THREE.Object3D } | null = null;
+  const actAt = new THREE.Vector3();
+  play.add({
+    id: 's5:check',
+    at: () => {
+      if (!actTarget) return actAt.set(0, -999, 0);
+      actTarget.obj.getWorldPosition(actAt);
+      actAt.y += 1;
+      return actAt;
+    },
+    radius: 2.6,
+    priority: 3,
+    tool: 's5:tablet',
+    noMark: true,
+    autoUse: false,
+    label: TXT.check,
+    canUse: () => out() && !modal && !!actTarget && briefed(game),
+    onUse: () => {
+      if (actTarget) startCheck(actTarget.gid, actTarget.who, false);
+    },
+  });
+  function pickActTarget() {
+    actTarget = null;
+    if (!out()) return;
+    let bd = 2.6;
+    for (const g of groups) {
+      if (groupDay(game, g.spec.id)?.verdict) continue;
+      for (const m of g.members) {
+        const d = flat(m.obj);
+        if (d < bd) {
+          bd = d;
+          actTarget = { gid: g.spec.id, who: m.id, obj: m.obj };
+        }
+      }
+    }
+  }
+
   const hv = new THREE.Vector3();
   /** 这组的指针在画面边上的哪儿（不在边上 = null） */
   function edgeOf(gid: string, W: number, H: number): { x: number; y: number } | null {
@@ -315,7 +478,6 @@ export function presentPatrol(host: GameHost): void {
       }
     }
     if (best) return best;
-    // 画面边上的指针（预算画的；位置照 kit 贴边的算法估）
     for (const spec of GROUP_SPECS) {
       const p = edgeOf(spec.id, W, H);
       if (p && Math.hypot(p.x - x, p.y - y) < 34) return { gid: spec.id, who: null };
@@ -324,11 +486,10 @@ export function presentPatrol(host: GameHost): void {
   }
 
   function tapMember(gid: string, who: string | null) {
-    const gd = groupDay(game, gid);
     const g = groupOf(gid);
     const m = who ? (g?.members.find((x) => x.id === who) ?? null) : null;
-    if (gd?.verdict) {
-      if (m) kit.float(m.obj, TXT.done, 'plain', 's5-ok');
+    if (groupDay(game, gid)?.verdict) {
+      if (m) host.say(m.obj, TXT.saysDone);
       return;
     }
     if (!m || !g) {
@@ -337,59 +498,33 @@ export function presentPatrol(host: GameHost): void {
       if (!spec) return;
       const [cx] = courtCenter(spec);
       const [ex, ez] = edgeAt(spec, cx);
-      if (!play.walkTo(ex, ez)) hud.pop(TXT.blocked, null, 1.6);
+      play.walkTo(ex, ez);
       return;
     }
+    // 在场边等着的时候再点他 = 现在就查（会打断这一分）
     if (job?.kind === 'wait' && job.gid === gid) {
-      // 等着的时候再点他：他回头看你一眼，贴着他冒两个图标（现在查 / 再等等），不直接扣分
-      void askInterrupt(g, m);
+      job.rush = true;
       return;
     }
-    if (flat(m.obj) <= NEAR) {
-      if (playing(g)) {
-        job = { kind: 'wait', gid, who: m.id, next: 'card', t: 0, tries: 0, free: 0 };
-        return;
-      }
-      void runTablet(gid, m.id, false);
-      return;
-    }
-    // 远：走到他跟前看一眼，看完平板自己翻开
-    job = { kind: 'walk', gid, who: m.id, next: gd?.looked.includes(m.id) ? 'card' : 'look', t: 0, tries: 0, free: 0 };
-    startWalk(job);
+    startCheck(gid, m.id, false);
   }
 
-  /** 等着的时候再点他：他回头看你，贴着他两个图标的小转盘（平板 = 现在就查，会打断这一分；沙漏 = 接着等） */
-  async function askInterrupt(g: GroupNow, m: { id: string; obj: THREE.Object3D }) {
-    const j = job;
-    modal = true;
-    faceMe(m.obj, 2.5);
-    let go = false;
-    try {
-      const pick = await kit.wheel(m.obj, [
-        { id: 'go', icon: 's5-tablet', label: TXT.goNow },
-        { id: 'wait', icon: 'clock', label: TXT.keepWait },
-      ]);
-      go = pick?.[0] === 'go' && job === j;
-    } finally {
-      modal = false;
-    }
-    if (!go) return;
-    job = null;
-    kit.ring('s5:wait', null);
-    void runTablet(g.spec.id, m.id, playing(g));
+  /** 去查他：走过去（打着一分、不急 = 走到场边等）→ 看一眼 → 平板递上来 */
+  function startCheck(gid: string, who: string, rush: boolean) {
+    const g = groupOf(gid);
+    const m = g?.members.find((x) => x.id === who);
+    if (!g || !m) return;
+    job = { kind: 'ready', gid, who, rush, t: 0, tries: 0, free: 0 };
   }
 
-  /** 走到他跟前；正在打一分就先走到场边（不进场） */
+  /** 走到他跟前；打着一分、不急就先走到场边（不进场） */
   function startWalk(j: Job): boolean {
     const g = groupOf(j.gid);
     const m = g?.members.find((x) => x.id === j.who);
     if (!g || !m) return false;
     m.obj.getWorldPosition(tv);
-    const ok = playing(g) ? walkEdge(g, tv.x) : walkNear(tv);
-    if (!ok) {
-      hud.pop(TXT.blocked, null, 1.6);
-      job = null;
-    }
+    const ok = playing(g) && !j.rush ? walkEdge(g, tv.x) : walkNear(tv);
+    if (!ok) job = null;
     return ok;
   }
   function walkEdge(g: GroupNow, x: number): boolean {
@@ -415,204 +550,154 @@ export function presentPatrol(host: GameHost): void {
     j.t += dt;
     const g = groupOf(j.gid);
     const m = g?.members.find((x) => x.id === j.who);
-    if (!g || !m || groupDay(game, j.gid)?.verdict) {
+    const cancel = () => {
       job = null;
       kit.ring('s5:wait', null);
-      return;
-    }
-    // 玩家自己拿手指走了：不跟他抢
-    // （路走完了还在滑的那一下不算：要连着 0.6 秒没路可走还在动）
+    };
+    if (!g || !m || groupDay(game, j.gid)?.verdict) return cancel();
+    // 玩家自己拿手指走了：不跟他抢（路走完了还在滑的那一下不算：要连着 0.6 秒没路可走还在动）
     if (!play.pathLeft() && play.state().speed > 0.1) j.free += dt;
     else j.free = 0;
-    if (j.free > 0.6 && j.t > 0.4) {
-      job = null;
-      kit.ring('s5:wait', null);
-      return;
-    }
-    if (j.kind === 'look') {
-      // 站在他旁边看一眼（stepLook 在转圈）；看完了平板自己翻开
-      if (groupDay(game, j.gid)?.looked.includes(m.id)) {
-        j.kind = 'wait';
-        j.next = 'card';
-        j.t = 0;
-      } else if (j.t > 3 || flat(m.obj) > LOOK_R + 0.6) {
-        j.kind = 'walk';
-        j.t = 0;
-        startWalk(j);
-      }
-      return;
-    }
-    if (j.kind === 'wait') {
-      if (playing(g)) {
-        kit.ring('s5:wait', host.director, Math.min(1, j.t / MAX_WAIT), 'clock');
-        if (j.t < MAX_WAIT) return;
-        // 等够了：他们看见你在等，停下来
-        paused.set(g.spec.id, simT + PAUSE_SEC);
-        play.say(m.obj, TXT.saysWait, 1.8);
-        faceMe(m.obj, 1.8);
-      }
-      kit.ring('s5:wait', null);
-      if (j.next === 'card' && flat(m.obj) <= NEAR + 1) {
-        job = null;
-        void runTablet(j.gid, m.id, false);
-        return;
-      }
-      j.kind = 'walk';
-      j.t = 0;
-      startWalk(j);
-      return;
-    }
-    // walk
+    if (j.free > 0.6 && j.t > 0.4 && j.kind !== 'ready') return cancel();
     const d = flat(m.obj);
-    if (d <= LOOK_R - 0.2) {
-      if (play.pathLeft()) play.walkTo(dpos().x, dpos().z);
-      if (playing(g)) {
-        j.kind = 'wait';
-        j.t = 0;
-        return;
-      }
-      if (j.next === 'look' && !groupDay(game, j.gid)?.looked.includes(m.id)) {
-        j.kind = 'look';
-        j.t = 0;
-        return;
-      }
-      job = null;
-      void runTablet(j.gid, m.id, false);
-      return;
-    }
-    if (!play.pathLeft() && j.t > 0.3) {
-      // 路走完了还没到：打着一分 → 在场边等；不然重新找路
-      if (playing(g)) {
-        j.kind = 'wait';
-        j.t = 0;
-        return;
-      }
-      if (++j.tries > 6) {
-        hud.pop(TXT.blocked, null, 1.6);
+    const busy = playing(g) && !j.rush;
+    switch (j.kind) {
+      case 'ready': {
+        if (d > LOOK_R + 0.6) {
+          j.kind = 'walk';
+          j.t = 0;
+          startWalk(j);
+          return;
+        }
+        if (busy) {
+          j.kind = 'wait';
+          j.t = 0;
+          return;
+        }
+        if (!groupDay(game, j.gid)?.looked.includes(m.id)) {
+          j.kind = 'look';
+          j.t = 0;
+          return;
+        }
+        if (play.pathLeft()) play.walkTo(dpos().x, dpos().z);
         job = null;
+        void runTablet(j.gid, m.id);
         return;
       }
-      m.obj.getWorldPosition(tv);
-      if (!walkNear(tv)) {
-        hud.pop(TXT.blocked, null, 1.6);
-        job = null;
+      case 'look': {
+        // 站在他旁边看一眼（stepLook 在转圈）；看完了平板递上来
+        if (groupDay(game, j.gid)?.looked.includes(m.id)) {
+          j.kind = 'ready';
+          return;
+        }
+        if (j.t > 3 || d > LOOK_R + 0.6) {
+          j.kind = 'walk';
+          j.t = 0;
+          startWalk(j);
+        }
+        return;
       }
-      j.t = 0;
+      case 'wait': {
+        if (busy) {
+          kit.ring('s5:wait', host.director, Math.min(1, j.t / MAX_WAIT), 'clock');
+          if (j.t < MAX_WAIT) return;
+          // 等够了：他们看见你在等，停下来
+          paused.set(g.spec.id, simT + PAUSE_SEC);
+          host.say(m.obj, TXT.saysWait, 'wait');
+          faceMe(m.obj, 1.8);
+        }
+        kit.ring('s5:wait', null);
+        j.kind = 'ready';
+        j.t = 0;
+        return;
+      }
+      case 'walk': {
+        if (d <= LOOK_R - 0.2) {
+          if (play.pathLeft()) play.walkTo(dpos().x, dpos().z);
+          j.kind = 'ready';
+          j.t = 0;
+          return;
+        }
+        if (!play.pathLeft() && j.t > 0.3) {
+          // 路走完了还没到：打着一分 → 在场边等；不然重新找路
+          if (busy) {
+            j.kind = 'wait';
+            j.t = 0;
+            return;
+          }
+          if (++j.tries > 6) return cancel();
+          m.obj.getWorldPosition(tv);
+          if (!walkNear(tv)) return cancel();
+          j.t = 0;
+        }
+        return;
+      }
     }
   }
 
-  async function runTablet(gid: string, who: string, interrupt: boolean) {
+  // ── 平板 + 提醒单（手的特写） ──
+  async function runTablet(gid: string, who: string) {
     const g = groupOf(gid);
     const me = g?.members.find((x) => x.id === who);
-    if (!g || !me) return;
+    const v0 = view(game, gid);
+    if (!g || !me || !v0 || v0.verdict) return;
+    // 静场（别的玩法要一个安静的屏幕）时不开
+    const hushBy = host.hushed();
+    if (hushBy && hushBy !== 's5') return;
     modal = true;
-    let focus = who;
-    const focusObj = () => g.members.find((x) => x.id === focus)?.obj ?? me.obj;
     hud.focus(me.obj);
+    // 手里空着：总监把平板拿出来看（看完收回去）；手里本来拿着平板就照旧
+    const lent = !play.held();
+    if (lent) giveTablet();
     try {
       me.obj.getWorldPosition(tv);
       play.busy({ name: 's5-tablet', dur: 0.5, pose: 'idle', face: [tv.x, tv.z] });
-      const o = open(game, gid, interrupt || playing(g));
+      const o = open(game, gid, playing(g));
       if (o.effects.length) {
-        play.say(me.obj, TXT.saysDisturb, 2.4);
-        applyEffects(o.effects);
+        host.say(me.obj, TXT.saysDisturb, 'grr');
+        applyEffects(o.effects, null);
       }
-      for (;;) {
-        const v = view(game, gid);
-        if (!v || v.verdict) break;
-        const card = tabletCard(v, focus);
-        const done = pickRows(card.rowWho, focus, (id) => {
-          focus = id;
-          hud.focus(focusObj());
-          return cardTitle(v, id);
-        });
-        const choice = await kit.card(card.card);
-        done();
-        if (choice === 'ticket') {
-          const opts = unlocked(st().stage).map((x) => ({ id: x, icon: V_ICON[x], label: V_SHORT[x] }));
-          const items = await kit.wheel(thumbAnchor, opts, { multi: true, title: TXT.wheelTitle(nm(focus)) });
-          if (!items?.length) continue;
-          await doTicket(g, focus, items as Violation[]);
-          break;
-        }
-        if (choice === 'pass') {
-          await doPass(g, focus);
-          break;
-        }
-        break;
-      }
+      const v = view(game, gid);
+      if (!v || v.verdict) return;
+      tablet = openTablet({
+        page: tabletPage(v),
+        lines: unlocked(v.stage).map((x) => ({ id: x, icon: V_ICON[x], text: V_SHORT[x], fee: FEE[x] })),
+        who,
+        nameOf: nm,
+        onWho: (id) => hud.focus(g.members.find((x) => x.id === id)?.obj ?? me.obj),
+      });
+      const r = await tablet.done;
+      tablet = null;
+      if (r.verdict === 'ticket' && r.items.length) doTicket(g, r.who, r.items as Violation[]);
+      else if (r.verdict === 'pass') doPass(g, r.who);
     } finally {
+      tablet = null;
       modal = false;
       hud.focus(null);
+      if (lent && out()) play.take()?.remove();
     }
   }
-  /** 转盘钉在总监下方（拇指区；不盖住被开单的人） */
-  const thumbV = new THREE.Vector3();
-  const thumbAnchor = () => thumbV.set(dpos().x, dpos().y, dpos().z + 4.5);
 
-  /**
-   * 卡上点哪一排就选谁（kit 的卡没有"点一行"，这里在卡出来以后给那几排接上手指）：选中的那一排垫一层草帽色、
-   * 至少 44 px 高；标题换成他的名字。返回"卡关了"时调的收尾。
-   */
-  function pickRows(rowWho: (string | null)[], first: string, onPick: (id: string) => string): () => void {
-    let el: HTMLElement | null = null;
-    let raf = 0;
-    let tries = 0;
-    const paint = (rows: HTMLElement[], id: string) =>
-      rows.forEach((r, i) => {
-        r.style.background = rowWho[i] === id ? 'rgba(232, 184, 96, 0.38)' : '';
-        r.style.borderRadius = '3px';
-      });
-    const hook = () => {
-      const cards = [...document.querySelectorAll<HTMLElement>('.kit-card')].filter((c) => !c.dataset.s5);
-      el = cards[cards.length - 1] ?? null;
-      if (!el) {
-        if (++tries < 120) raf = requestAnimationFrame(hook);
-        return;
-      }
-      el.dataset.s5 = '1';
-      const rows = [...el.querySelectorAll<HTMLElement>('.kit-rows .kit-row')];
-      const name = el.querySelector<HTMLElement>('.pxs-name');
-      paint(rows, first);
-      rows.forEach((r, i) => {
-        const id = rowWho[i];
-        if (!id) return;
-        r.style.minHeight = '44px';
-        r.style.cursor = 'pointer';
-        r.style.touchAction = 'none';
-        r.addEventListener('pointerdown', (e) => {
-          e.stopPropagation();
-          e.preventDefault();
-        });
-        r.addEventListener('pointerup', (e) => {
-          e.stopPropagation();
-          paint(rows, id);
-          const t = onPick(id);
-          if (name) name.textContent = t;
-        });
-      });
-    };
-    raf = requestAnimationFrame(hook);
-    return () => cancelAnimationFrame(raf);
-  }
-
-  function cardTitle(v: TabletView, focus: string): string {
-    return v.stage >= 1 ? `${nm(focus)} · ${TXT.today(v.day, v.now)}` : nm(focus);
-  }
-
-  /** 平板：订场一排（谁订的、几个人、几点到几点）+ 每个人一排图标格子。只有原始事实，结论不替玩家写 */
-  function tabletCard(v: TabletView, focus: string): { card: KitCard; rowWho: (string | null)[] } {
-    const rows: KitRow[] = [];
-    const rowWho: (string | null)[] = [];
+  /** 平板上一页：订场一排 + 人 + 客人（每人一排格子）+ 这一阶段要抓的（图标 + 不带数字的条）。只有事实 */
+  function tabletPage(v: TabletView): TabletPage {
+    const clock = v.stage >= 1;
     const by = v.bookedBy ? cast?.person(v.bookedBy) : undefined;
+    let booking: TabletPage['booking'];
     if (by) {
-      const slot = v.booked
-        ? `${hm(v.from)}–${v.to >= CLOSE_MIN ? '22:00' : hm(v.to)}`
-        : // 别人的订场：另一个时段
-          `${hm(16 * 60)}–${hm(18 * 60)}`;
-      rows.push({ icon: faceIcon(by), text: TXT.booked(v.registered), value: slot });
-    } else rows.push({ icon: 's5-booked', text: TXT.noBook });
-    rowWho.push(null);
+      const from = v.booked ? v.from : 16 * 60;
+      const to = v.booked ? v.to : 18 * 60;
+      booking = {
+        icon: faceIcon(by),
+        text: TXT.booked(nm(by.id), v.registered),
+        value: `${hm(from)}-${to >= CLOSE_MIN ? '22:00' : hm(to)}`,
+        // 时段对不上现在几点（平板上有钟以后才标）
+        bad: clock && (v.now >= to || v.now < from),
+      };
+    } else booking = { icon: 's5-nobook', text: TXT.noBook, bad: true };
+    const people: TabletRow[] = [];
+    const guests: TabletRow[] = [];
+    const seenAs = (x: boolean | null | undefined, good: boolean): Cell['state'] =>
+      x === null || x === undefined ? 'unknown' : x === good ? 'ok' : 'bad';
     for (const p of v.people) {
       const cp = cast?.person(p.id);
       if (!cp) continue;
@@ -624,45 +709,34 @@ export function presentPatrol(host: GameHost): void {
           : rec.spared
             ? ` 放${rec.spared}`
             : '';
-      const seen = (x: boolean | null | undefined, good: boolean): Cell['state'] =>
-        x === null || x === undefined ? 'unknown' : x === good ? 'ok' : 'bad';
-      const cells: Cell[] = [{ kind: 'band', state: seen(p.band, true) }];
-      if (p.shoes !== undefined) cells.push({ kind: 'shoes', state: seen(p.shoes, false) });
-      if (p.expiry !== undefined) cells.push({ kind: 'card', state: 'plain' });
-      if (p.dog !== undefined) cells.push({ kind: 'dog', state: seen(p.dog, false) });
-      rows.push({
-        icon: rowIcon(cp, cells),
-        text: `${nm(p.id)}${recTxt}`,
-        value: p.expiry === undefined ? undefined : p.expiry === null ? '—' : TXT.until(p.expiry),
-      });
-      rowWho.push(p.id);
+      const cells = [cellIcon('band', seenAs(p.band, true))];
+      if (p.shoes !== undefined) cells.push(cellIcon('shoes', seenAs(p.shoes, false)));
+      if (p.dog !== undefined) cells.push(cellIcon('dog', seenAs(p.dog, false)));
+      const row: TabletRow = { id: p.id, face: faceIcon(cp), name: `${nm(p.id)}${recTxt}`, cells };
+      if (typeof p.expiry === 'number') {
+        row.note = TXT.until(p.expiry);
+        row.noteBad = p.expiry < v.day;
+      }
+      (p.guest ? guests : people).push(row);
     }
-    const pv = preview(game);
-    const fee =
-      pv.ticket.feeMin === pv.ticket.feeMax ? `+${pv.ticket.feeMin}` : `${pv.ticket.feeMin}–${pv.ticket.feeMax}`;
     return {
-      rowWho,
-      card: {
-        icon: 's5-tablet',
-        title: cardTitle(v, focus),
-        rows,
-        buttons: [
-          { id: 'later', label: TXT.later },
-          { id: 'pass', label: TXT.pass, icon: 's5-pass' },
-          { id: 'ticket', label: TXT.ticket, icon: 's5-ticket', primary: true, gives: [{ icon: 'coin', value: fee }] },
-        ],
-      },
+      title: v.name,
+      sub: clock ? `D${v.day} ${hm(v.now)}` : undefined,
+      focus: { icons: focusOf(v.stage).map((x) => V_ICON[x]), progress: v.need ? v.progress / v.need : 1 },
+      booking,
+      people,
+      guests,
     };
   }
 
-  /** 好感变化：演员表里改（人物卡"最近"留一行），人头上只冒心 / 皱眉脸，不飘数（第 0 条） */
-  function applyEffects(list: readonly Effect[]) {
+  /** 好感变化：演员表里改（人物卡"最近"留一行），人头上只冒心 / 皱眉脸，不飘数（第 0 条）。skip = 已经当场说了话的那个人 */
+  function applyEffects(list: readonly Effect[], skip: string | null) {
     let k = 0;
     const shown = new Set<string>();
     for (const e of list) {
       const d = cast?.nudge(e.who, e.delta, e.line) ?? 0;
       const obj = cast?.objOf(e.who);
-      if (!obj || Math.abs(d) < 0.05 || shown.has(e.who)) continue;
+      if (!obj || Math.abs(d) < 0.05 || shown.has(e.who) || e.who === skip) continue;
       shown.add(e.who);
       const good = d > 0;
       const t = 250 * k++;
@@ -672,119 +746,77 @@ export function presentPatrol(host: GameHost): void {
     }
   }
 
-  async function doTicket(g: GroupNow, who: string, items: Violation[]) {
+  function doTicket(g: GroupNow, who: string, items: Violation[]) {
     const r = ticket(game, g.spec.id, who, items, pctx(g));
     if (!r.ok) return;
     const obj = cast?.objOf(who);
-    const s = st();
     if (r.fair) {
+      // 他当场一句、一个表情；打算明天不来的人撂一句狠话（这是他的脸色，不是预告的数）
       if (obj) {
-        // 打算明天不来的人当场撂一句狠话（这是他的脸色，不是预告的数）
-        play.say(obj, r.cancel ? TXT.saysThreat : say(TXT.saysFair), 2.6);
-        tempMark(`s5:t:t:${who}`, obj, 's5-ticket', 'loss', 4);
+        host.say(obj, r.cancel ? TXT.saysThreat : say(TXT.saysFair), 'grr');
+        away.set(obj, simT + 2.8);
       }
       // 排队的人看见了：有一个点头
       const q = g.queue[0];
-      if (q) setTimeout(() => play.say(q.obj, TXT.saysQueueGlad, 2.2), 900);
-      kit.float(host.director, `+${r.fee}`, 'coin', 'coin');
-      setTimeout(() => applyEffects(r.effects), 450);
-      const cp = cast?.person(who);
-      const rows: KitRow[] = [
-        { icon: cp ? faceIcon(cp) : 's5-ticket', text: r.items.map((v) => V_NAME[v]).join('、'), value: r.fee },
-      ];
-      // 被牵连的人：只露脸和关系（不写好感的数）
-      const ties = r.effects.filter((x) => x.why === 'tie').slice(0, 2);
-      for (const e of ties) {
-        const tp = cast?.person(e.who);
-        rows.push({ icon: tp ? faceIcon(tp) : 'grr', text: `${nm(e.who)}（${e.rel}）` });
-      }
-      if (r.stageUp) rows.push({ icon: 's5-tablet', text: stageName(s.stage), value: '↑' });
-      else if (r.counts)
-        rows.push({ icon: 's5-tablet', text: TXT.progress, value: `${s.progress}/${view(game, g.spec.id)?.need}` });
-      await kit.card({ icon: 's5-ticket', title: TXT.ticketTitle, rows, sec: 4 });
-      if (r.stageUp) {
-        const f = focusOf(s.stage);
-        kit.stamp('s5-tablet', `${stageName(s.stage)}${f.length ? `：查${f.map((v) => V_NAME[v]).join('、')}` : ''}`);
-        introStage = -1;
-      }
-    } else {
-      if (obj) {
-        play.say(obj, say(TXT.saysFake), 2.8);
-      }
-      applyEffects(r.effects);
-      g.queue.forEach((q, i) => {
-        setTimeout(() => tempMark(`s5:t:q:${q.id}`, q.obj, 'grr', 'loss', 3), 400 + i * 300);
+      if (q) setTimeout(() => host.say(q.obj, TXT.saysQueueGlad, 'happy'), 1300);
+      setTimeout(() => applyEffects(r.effects, who), 450);
+      const s = st();
+      // 完成小块：罚款 + 不带数字的条（这一阶段走到哪了）
+      host.done(TXT.ticket, r.fee, {
+        icon: 's5-ticket',
+        progress: r.stageUp ? 1 : needOf(s.stage) ? s.progress / needOf(s.stage) : 1,
       });
-      await kit.card({
-        icon: 's5-wrong',
-        title: TXT.fakeTitle,
-        rows: [
-          { icon: V_ICON[r.wrong[0]], text: TXT.fakeRow(nm(who), r.wrong[0]) },
-          {
-            icon: 's5-wrong',
-            text: TXT.fakes,
-            value: r.call ? `${FAKES_CALL}/${FAKES_CALL}` : `${s.fakes}/${FAKES_CALL}`,
-          },
-        ],
-        sec: 4,
-      });
-      if (r.call) {
-        await kit.card({
-          icon: 's5-phone',
-          title: TXT.board,
-          rows: [
-            { icon: 's5-wrong', text: TXT.boardRow },
-            { icon: 's5-tablet', text: TXT.progress, value: -2 },
-          ],
-          buttons: [{ id: 'ok', label: TXT.ok, primary: true }],
-        });
-      }
+      if (r.stageUp) promoteFor = s.stage;
+      return;
     }
-    dayDone();
+    // 开错了：他嚷出真相；排队的人皱眉
+    if (obj) {
+      host.say(obj, SAYS_FAKE[r.wrong[0]] ?? SAYS_FAKE.nobook, 'angry');
+      faceMe(obj, 2.5);
+    }
+    applyEffects(r.effects, who);
+    g.queue.forEach((q, i) => {
+      setTimeout(() => tempMark(`s5:t:q:${q.id}`, q.obj, 'grr', 'loss', 3), 400 + i * 300);
+    });
+    // 攒够了错单：董事会打来电话（总监自己的手机）
+    if (r.call) setTimeout(() => host.say(host.director, TXT.call, 's5-phone', { sec: 3.5 }), 2900);
   }
 
-  async function doPass(g: GroupNow, who: string) {
+  function doPass(g: GroupNow, who: string) {
     const r = pass(game, g.spec.id, who, pctx(g));
     if (!r.ok) return;
     const obj = r.who ? cast?.objOf(r.who) : null;
-    if (r.items.length) {
-      if (obj) play.say(obj, TXT.saysSpared, 2.4);
-      // 排队的人：一个个说话、冒皱眉脸（这是最像取舍的一刻）
-      g.queue.forEach((q, i) => {
-        setTimeout(() => play.say(q.obj, TXT.saysWitness[i % TXT.saysWitness.length], 2.6), 500 + i * 450);
-      });
-      applyEffects(r.effects);
-      const cp = r.who ? cast?.person(r.who) : undefined;
-      await kit.card({
-        icon: 's5-pass',
-        title: TXT.passTitle,
-        rows: [{ icon: cp ? faceIcon(cp) : 's5-pass', text: r.items.map((v) => V_NAME[v]).join('、') }],
-        sec: 3,
-      });
-    } else if (obj) {
-      kit.float(obj, TXT.clear, 'gain', 's5-ok');
+    if (!r.items.length) {
+      if (obj) host.say(obj, TXT.saysClean);
+      return;
     }
-    dayDone();
+    if (obj) {
+      host.say(obj, TXT.saysSpared, 'heart');
+      faceMe(obj, 2.5);
+    }
+    // 排队的人：一个个嘀咕（这是最像取舍的一刻）
+    g.queue.forEach((q, i) => {
+      setTimeout(() => host.say(q.obj, TXT.saysWitness[i % TXT.saysWitness.length], 'grr'), 1400 + i * 1500);
+    });
+    applyEffects(r.effects, r.who);
   }
 
-  function dayDone() {
-    if (PATROL_GROUPS.every((x) => groupDay(game, x.id)?.verdict)) hud.pop(TXT.dayDone, 's5-tablet', 2.6);
-  }
-
-  // ── 组的标记：画面里 = 带头的人头上的小圆牌；画面外 = 画面边上的指针 ──
+  // ── 组的标记：这组里离总监最近的人头上一个平板图标（有这件活）。拿着平板时画面外的组变成画面边的指针 ──
   const centers = new Map<string, THREE.Vector3>();
   /** 每组标记指着的点（带头的人头顶，或者场地中间）：点画面边的指针用 */
   const groupAt = new Map<string, () => THREE.Vector3>();
   function clearGroupMarks() {
-    for (const spec of GROUP_SPECS) {
-      attention.mark(`s5:g:${spec.id}`, null);
-    }
+    for (const spec of GROUP_SPECS) attention.mark(`s5:g:${spec.id}`, null);
   }
+  const onScreen = (p: THREE.Vector3) => {
+    const s = play.project(p, innerWidth, innerHeight);
+    return s.x > 8 && s.x < innerWidth - 8 && s.y > 40 && s.y < innerHeight - 40;
+  };
   function groupMarks() {
+    const isOut = out();
     for (const spec of GROUP_SPECS) {
       const gd = groupDay(game, spec.id);
       const g = groupOf(spec.id);
-      // 标记挂在这组里离总监最近的那个人头上（带头的人可能在场地另一头、画面外）
       let lead: { id: string; obj: THREE.Object3D } | undefined;
       let ld = Number.POSITIVE_INFINITY;
       for (const m of g?.members ?? []) {
@@ -801,20 +833,6 @@ export function presentPatrol(host: GameHost): void {
         centers.set(spec.id, c);
       }
       const cc = c;
-      const vd = gd?.verdict;
-      const busy = !!g && playing(g);
-      const icon = vd
-        ? vd.kind === 'pass'
-          ? 's5-pass'
-          : vd.fair
-            ? 's5-ticket'
-            : 's5-wrong'
-        : busy
-          ? 'clock'
-          : 's5-tablet';
-      const tone = vd ? (vd.kind === 'pass' ? 'plain' : vd.fair ? 'gain' : 'loss') : busy ? 'coin' : 'plain';
-      const key = `s5:g:${spec.id}`;
-      // 指针：没查完的组才指
       const lo = lead?.obj;
       const at = lo
         ? () => {
@@ -826,27 +844,34 @@ export function presentPatrol(host: GameHost): void {
             const [x, z] = courtCenter(spec);
             return cc.set(x, 2.5, z);
           };
-      // 查过的组不再占预算；没查的：在画面里 = 头顶，画面外 = 边缘指针（预算决定放不放行）
       groupAt.set(spec.id, at);
-      if (vd) attention.mark(key, null);
-      else attention.mark(key, lead?.obj ?? at, icon, { tone, priority: busy ? 6 : 5 });
+      const key = `s5:g:${spec.id}`;
+      // 查过的组不再占预算；没拿平板时只标画面里的（不往画面边上挤指针）
+      if (gd?.verdict || (!isOut && !(lo && onScreen(at())))) attention.mark(key, null);
+      else attention.mark(key, lead?.obj ?? at, 's5-tablet', { tone: 'plain', priority: 5 });
     }
   }
 
   // ── 走近看：手环、鞋底、狗 ──
   function stepLook(dt: number) {
+    const want = job?.kind === 'look' ? job.who : null;
+    if (!out() && !want) {
+      kit.ring('s5:look', null);
+      return;
+    }
     let best: { gid: string; id: string; obj: THREE.Object3D; d: number } | null = null;
     for (const g of groups) {
       const gd = groupDay(game, g.spec.id);
       if (!gd || gd.verdict) continue;
       for (const m of g.members) {
         if (gd.looked.includes(m.id)) continue;
+        if (!out() && m.id !== want) continue;
         const d = flat(m.obj);
         // 正要看的那个人优先（旁边站着别人也先看他）
-        const want = job?.kind === 'look' && job.who === m.id;
-        const r = want ? LOOK_R + 0.6 : LOOK_R;
-        if (d <= r && (!best || want || d < best.d) && !(best && best.d < 0)) {
-          best = { gid: g.spec.id, id: m.id, obj: m.obj, d: want ? -1 : d };
+        const isWant = m.id === want;
+        const r = isWant ? LOOK_R + 0.6 : LOOK_R;
+        if (d <= r && (!best || isWant || d < best.d) && !(best && best.d < 0)) {
+          best = { gid: g.spec.id, id: m.id, obj: m.obj, d: isWant ? -1 : d };
         }
       }
     }
@@ -863,9 +888,10 @@ export function presentPatrol(host: GameHost): void {
     if (!r) return;
     const stage = st().stage;
     tempMark(`s5:look:${best.id}`, best.obj, r.band ? 's5-band' : 's5-noband', r.band ? 'plain' : 'loss', 5);
+    const b = best;
     if (stage >= 1)
-      setTimeout(() => kit.float(best.obj, '', r.shoes ? 'loss' : 'gain', r.shoes ? 's5-sole-bad' : 's5-sole-ok'), 300);
-    if (stage >= 2 && r.dog) setTimeout(() => kit.float(best.obj, '', 'loss', 's5-dog'), 700);
+      setTimeout(() => kit.float(b.obj, '', r.shoes ? 'loss' : 'gain', r.shoes ? 's5-sole-bad' : 's5-sole-ok'), 300);
+    if (stage >= 2 && r.dog) setTimeout(() => kit.float(b.obj, '', 'loss', 's5-dog'), 700);
   }
 
   // ── 狗：趴在场边（主人的包旁边）；是谁的要走近看人才知道 ──
@@ -897,6 +923,7 @@ export function presentPatrol(host: GameHost): void {
     dog: '刚才有人看见狗进了场',
   };
   const tellRumor = () => {
+    if (!briefed(game)) return;
     const f = focusOf(st().stage);
     for (const grp of PATROL_GROUPS) {
       const v = groupDay(game, grp.id)?.plan.find((x) => f.includes(x));
@@ -910,41 +937,23 @@ export function presentPatrol(host: GameHost): void {
   game.on('core/dawn', tellRumor);
 
   // ── 第二天的后果 ──
-  // 退场 / 带朋友来：那个人来找总监（来访队列 host.visits；没有时退回"走到他附近他说一句"）。
+  // 退场 / 带朋友来：那个人来找总监（来访：他头上 "!"，点他 / 他圆环里的 "!"）→ 他当场说一句 + 一个完成小块（钱）。
   // 第一次因为某种性子出事：纯逻辑发 s5/learn，这里记进人物卡（cast.learn）。
   game.on('s5/learn', (e) => {
     const d = e.data as { who: string; icon: string; line: string };
     cast?.learn(d.who, d.icon, d.line);
   });
-  function visitCard(a: { who: string; kind: 'cancel' | 'bring' | 'lesson'; amount: number; why?: Trait }): KitCard {
-    const line = a.why ? TXT.visit[a.why] : a.kind === 'cancel' ? TXT.saysCancel : TXT.saysBring;
-    return {
-      icon: a.kind === 'cancel' ? 's5-cancel' : 'coin',
-      who: a.who,
-      title: nm(a.who),
-      rows: [
-        { icon: a.why ? TRAIT_LEARN[a.why].icon : 's5-cancel', text: line },
-        {
-          icon: a.kind === 'cancel' ? 's5-cancel' : 'coin',
-          text: TXT.visitRow[a.kind],
-          value: a.kind === 'cancel' ? -a.amount : a.amount,
-        },
-      ],
-      sec: 5,
-    };
-  }
   function stepMarks() {
     for (const m of pendingMarks(game)) {
       const obj = cast?.objOf(m.who);
       if (!obj || flat(obj) > 9) continue;
       markShown(game, m);
       if (m.kind === 'spared') {
-        play.say(obj, TXT.saysThanks, 2.6);
+        host.say(obj, TXT.saysThanks, 'heart');
         faceMe(obj, 2);
-      } else play.say(obj, m.kind === 'fake' ? TXT.saysWronged : TXT.saysGrudge, 2.6);
+      } else host.say(obj, m.kind === 'fake' ? TXT.saysWronged : TXT.saysGrudge, 'grr');
     }
     for (const a of pendingAfter(game)) {
-      // 走来访队列：他头上一个标记，点他 / 走到他跟前按动作键 = 开这张小卡
       afterShown(game, a);
       host.visits.push({
         id: `s5:after:${a.who}:${a.day}`,
@@ -954,12 +963,16 @@ export function presentPatrol(host: GameHost): void {
         expires: 300,
         open: () => {
           const obj = cast?.objOf(a.who);
+          const line = a.why ? TXT.visit[a.why] : a.kind === 'cancel' ? TXT.saysCancel : TXT.saysBring;
           if (obj) {
-            play.say(obj, a.why ? TXT.visit[a.why] : a.kind === 'cancel' ? TXT.saysCancel : TXT.saysBring, 3);
+            host.say(obj, line, a.kind === 'cancel' ? 'grr' : 'happy', { sec: 3.2 });
             if (a.kind === 'cancel') away.set(obj, simT + 3);
             else faceMe(obj, 3);
           }
-          void kit.card(visitCard(a));
+          // 钱（退订是负的；这笔天亮时已经进了账，这里只是让你看见是谁、多少）
+          host.done(`${nm(a.who)} · ${TXT.visitDone[a.kind]}`, a.kind === 'cancel' ? -a.amount : a.amount, {
+            icon: a.kind === 'cancel' ? 's5-cancel' : 'coin',
+          });
         },
       });
     }
@@ -981,7 +994,7 @@ export function presentPatrol(host: GameHost): void {
         const k2 = moodToward(game, t.with);
         if ((k2 === 'ticketed' || k2 === 'fake') && !cast?.objOf(t.with)) {
           proxied.add(pk);
-          play.say(b.obj, TXT.saysProxy(nm(t.with)), 2.8);
+          host.say(b.obj, TXT.saysProxy(nm(t.with)), 'grr');
           tempMark(key, b.obj, 'grr', 'loss', 3);
           break;
         }
@@ -1030,20 +1043,21 @@ export function presentPatrol(host: GameHost): void {
             g.spec.id,
             g.members.map((m) => m.id),
           );
+      pickActTarget();
     }
     trackSwings();
     stepDogs(dt);
-    const isOut = out();
-    if (isOut && !modal) {
+    // 静场（别的玩法）：平板收掉、不再走
+    const hushBy = host.hushed();
+    if (hushBy && hushBy !== 's5') {
+      tablet?.close();
+      job = null;
+    }
+    if (briefed(game) && !modal) {
       groupMarks();
       stepLook(dt);
       stepJob(dt);
-    } else if (!isOut) {
-      clearGroupMarks();
-      kit.ring('s5:look', null);
-      kit.ring('s5:wait', null);
-      job = null;
-    }
+    } else if (!briefed(game)) clearGroupMarks();
     for (const [k, until] of temp)
       if (simT > until) {
         attention.mark(k, null);
@@ -1053,6 +1067,11 @@ export function presentPatrol(host: GameHost): void {
     if (marksT <= 0) {
       marksT = 0.5;
       stepMarks();
+    }
+    briefT -= dt;
+    if (briefT <= 0) {
+      briefT = 1;
+      stepBrief();
     }
     stepAway();
   });
@@ -1066,6 +1085,10 @@ export function presentPatrol(host: GameHost): void {
     truthOf: (gid: string, who: string) => truthOf(game, gid, who),
     view: (gid: string) => view(game, gid),
     job: () => job,
+    briefed: () => briefed(game),
+    briefer: () => pickBriefer(),
+    /** 开着的平板写给谁（没开 = null） */
+    tablet: () => (tablet ? { who: tablet.who() } : null),
     groups: () =>
       groups.map((g) => ({
         gid: g.spec.id,
@@ -1083,5 +1106,6 @@ export function presentPatrol(host: GameHost): void {
     },
     pointer: (gid: string) => edgeOf(gid, innerWidth, innerHeight),
     tap: (gid: string, who: string | null) => tapMember(gid, who),
+    check: (gid: string, who: string, rush = false) => startCheck(gid, who, rush),
   };
 }

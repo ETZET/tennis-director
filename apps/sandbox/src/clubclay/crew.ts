@@ -49,8 +49,8 @@ export interface ClayCrew {
   /** 等久了：门外的会员跺脚、来回走 */
   impatient(on: boolean): void;
   /**
-   * 门外等的会员的反应（HUD 只画心情泡，点泡才看整句）：1 点头（这一样弄好了）· 2 摇头皱眉 ·
-   * 3 / 4 / 5 / 7 老会员说一句经验（先拖后扫 / 扫完又拖把线盖了 / 水浇在一处积了水 / 边走边浇水匀）· 6 白等了
+   * 门外等的会员的反应（只是动作；说的话游戏层用 host.say）：1 点头（这一样弄好了）· 2 摇头皱眉 ·
+   * 3 / 7 点头（先拖后扫 / 边走边浇）· 4 / 5 摇头（扫完又拖把线盖了 / 水浇在一处积了水）· 6 摇头（白等了）
    */
   react(kind: number): void;
   /** 后场有几格积水：多出来的时候门外的会员摇头；进场时绕开、站位往里挪 */
@@ -75,7 +75,7 @@ export function createClayCrew(o: {
   scene: THREE.Object3D;
   make(asset: string, variant: number): THREE.Object3D;
 }): ClayCrew {
-  const { play, far, ctx, scene, make } = o;
+  const { far, ctx, scene, make } = o;
   const rnd = ctx.rng('clay-crew');
   const st = far.state as ClayState;
   const state = { crowd: 0 as Crowd, staff: 0 as 0 | 1 | 2, sprinklers: 0, spraying: 0 };
@@ -207,20 +207,9 @@ export function createClayCrew(o: {
     return true;
   };
 
-  const say = (w: { obj: THREE.Object3D }, key: string, text: string | null) =>
-    text ? play.bubble(`crew:${key}`, w.obj, text, 2.2) : play.bubble(`crew:${key}`, null);
-
   let puddleN = 0;
-  /** 会员说的话（心情泡按字挑图标：漂亮 = 心、哎呀 = 不耐烦、水 = 水滴、感叹号 = !） */
-  const REACT: Record<number, string> = {
-    1: '漂亮',
-    2: '哎呀',
-    3: '先拖平再扫线，线一下就亮了！',
-    4: '哎呀，扫完又拖，线又盖住了',
-    5: '水别对着一处浇，积成一滩了',
-    6: '哎呀，白等了',
-    7: '边走边浇，水就匀了！',
-  };
+  /** 会员的反应只是动作（点头 / 摇头）：说的那一句由游戏层当场说（host.say，白气泡直接看得见），场景里不再画心情泡 */
+  const NOD = new Set([1, 3, 7]);
   /** 头上的动作：点头 / 摇头 / 探头看场子（叠在姿势上，一段时间） */
   const gest = members.map(() => ({ kind: '' as '' | 'nod' | 'shake' | 'look', t: 0, dur: 0 }));
   const headOf = (o: THREE.Object3D): THREE.Object3D | null => {
@@ -239,11 +228,10 @@ export function createClayCrew(o: {
   const react = (kind: number) => {
     const i = kind === 1 ? 1 : 0;
     const m = members[i];
-    if (!m.obj.visible || !REACT[kind]) return;
+    if (!m.obj.visible || kind < 1 || kind > 7) return;
     // 转过来看一眼场子
     if (state.crowd === 1) m.obj.rotation.y = -Math.PI / 2;
-    gesture(i, kind === 1 || kind === 3 || kind === 7 ? 'nod' : 'shake', 1.4);
-    play.say(m.obj, REACT[kind], kind >= 3 ? 3 : 1.4);
+    gesture(i, NOD.has(kind) ? 'nod' : 'shake', 1.4);
   };
   /** 一阵小星：后场上随机十几处往上蹦一下 */
   const flash = () => {
@@ -292,15 +280,10 @@ export function createClayCrew(o: {
         pose(m, 'walk');
       }
     });
-    // "等"的图标由游戏层挂（kit.mark，人在画面外也贴着边）；这里只在走掉时说一句
-    say(members[0], 'm0', null);
-    say(members[1], 'm1', null);
-    if (c === 3 && members[0].obj.visible) play.say(members[0].obj, '哎呀，不等了', 2);
+    // "等"的图标、走掉 / 进场时说的那一句都在游戏层（注意力预算、host.say）
     if (c !== 1) impatient = false;
     if (c === 2) {
-      // 后场有积水：皱眉，底线后的那个人往里站
-      if (puddleN > 0) play.say(members[0].obj, '哎呀，底线这儿一滩', 2.2);
-      else play.say(members[1].obj, '好了！', 1.6);
+      // 后场有积水：底线后的那个人往里站
       members[0].spot = W(DIM.L / 2 + 0.7 - (puddleN > 0 ? 2.6 : 0), 1.2);
     }
   };
@@ -635,4 +618,35 @@ export function backLineTape(st: ClayState): Record<string, number> {
     if (n) out[l.id] = s / n;
   });
   return out;
+}
+
+/** 后场的线（底线 + 四条边线的后场那一截），按这个顺序数 */
+const BACK_LINES = ['baseE', 'sideN', 'singleN', 'singleS', 'sideS'];
+
+/**
+ * 夹板纸上的件数（"自己出力的计数"）：后场拖 4 片（两道 × 南北两半，一片 ≈ 2.3 × 6.1 米，拖平的格子到 85% 算一片）、
+ * 扫 5 段线（底线 + 四截边线，盖土平均 < 0.15 算一段）。浇水看 damp（游戏层按 READY 算一遍）。
+ */
+export function backPieces(st: ClayState): { drag: number; dragN: number; line: number; lineN: number } {
+  const xm = (BACK.x0 + BACK.x1) / 2;
+  const n = [0, 0, 0, 0];
+  const ok = [0, 0, 0, 0];
+  const i0 = Math.max(0, Math.floor((st.hw + BACK.x0) / st.cx));
+  const i1 = Math.min(st.nx - 1, Math.ceil((st.hw + BACK.x1) / st.cx));
+  const j0 = Math.max(0, Math.floor((st.hd + BACK.z0) / st.cz));
+  const j1 = Math.min(st.nz - 1, Math.ceil((st.hd + BACK.z1) / st.cz));
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const [x, z] = st.center(i, j);
+      if (!inBack(x, z)) continue;
+      const q = (x < xm ? 0 : 1) + (z < 0 ? 0 : 2);
+      n[q]++;
+      const d = st.dust[j * st.nx + i];
+      ok[q] += d < 0.27 ? 1 : d < 0.68 ? 0.3 : 0;
+    }
+  const drag = n.filter((c, q) => c > 0 && ok[q] / c >= 0.85).length;
+  const tape = backLineTape(st);
+  const ids = BACK_LINES.filter((id) => id in tape);
+  const line = ids.filter((id) => tape[id] < 0.15).length;
+  return { drag, dragN: 4, line, lineN: ids.length };
 }

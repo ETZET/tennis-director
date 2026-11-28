@@ -328,6 +328,13 @@ export interface FoodJobsExt {
   guest(): THREE.Object3D | null;
   /** 第二天来找总监的人：座位上随便一位（on = false 不用管） */
   visitor(on: boolean): THREE.Object3D | null;
+  /**
+   * 手里那一杯递给 who（review-3 第十条：从手里拖到人身上）：'ok' 送对了（离手）、'wrong' 他要的不是这个（"……"，杯子还在手上）、
+   * '' 他没点东西 / 手里没杯子
+   */
+  deliverTo(who: THREE.Object3D): 'ok' | 'wrong' | '';
+  /** 人当场说的一句交给游戏层（host.say）；null = 照旧 play.say */
+  setSay(fn: ((obj: THREE.Object3D, text: string, mood?: string) => void) | null): void;
 }
 
 export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: AssetCtx): RegionJobs & FoodJobsExt {
@@ -364,6 +371,11 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
   const NAME: Record<Kind, string> = { hot: '热咖啡', cold: '冰水' };
   const slow = (k: Kind) => (k === 'hot' ? ctl.lamp : ctl.ice);
   const ORDER_WAIT = 60;
+  let sayHook: ((obj: THREE.Object3D, text: string, mood?: string) => void) | null = null;
+  const say = (who: THREE.Object3D, text: string, sec: number, mood?: string) => {
+    if (sayHook) sayHook(who, text, mood);
+    else play.say(who, text, sec);
+  };
 
   // ── 场景里看得见的：单子串、保温灯、冰桶、自取冷柜、员工（简单几何，清单在 jobs-service.md） ──
   const mesh = (geo: THREE.BufferGeometry, key: Parameters<AssetCtx['mat']>[0], x: number, y: number, z: number) => {
@@ -454,7 +466,7 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
   };
   const giveUpAll = () => {
     for (const o of [...open]) {
-      if (o.who.visible) play.say(o.who, '算了…', 1.6);
+      if (o.who.visible) say(o.who, '算了…', 1.6, 'tired');
       tally.gone++;
       close(o);
     }
@@ -472,7 +484,7 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
       id: `food-fetch-${k}`,
       at: () => at,
       radius: 1.7,
-      priority: 4,
+      priority: 3,
       stand: () => [w.x + 0.9, w.z],
       label: (s) => (open.length && !s.held ? `取${NAME[k]}` : ''),
       canUse: (s) => open.length > 0 && !s.held,
@@ -517,37 +529,62 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
     }
     return best;
   };
+  /** 送一杯给 o（动作键 / 拖到他身上）：对了离手，错了他"……"、杯子还在手上 */
+  const deliver = (o: Order, it: Item): 'ok' | 'wrong' => {
+    if (!cup) return 'wrong';
+    if (cup.kind !== o.kind) {
+      tally.wrong++;
+      say(o.who, '……', 1.4, '?');
+      return 'wrong';
+    }
+    it.remove();
+    const t = tempLeft(now() - cup.t0, slow(cup.kind));
+    tally.temps.push(t);
+    tally.right++;
+    if (t < 0.5) tally.cold++;
+    const good = t > 0.6;
+    say(
+      o.who,
+      good ? (o.kind === 'hot' ? '还热！正好' : '冰的！正好') : t > 0.25 ? '温了…' : '凉了…',
+      1.8,
+      good ? 'happy' : 'sad',
+    );
+    chore('food.serve');
+    cup = null;
+    close(o);
+    return 'ok';
+  };
   play.add({
     id: 'food-deliver',
     at: () => {
       const o = nearest();
       return o ? o.who.getWorldPosition(whoAt).setY(whoAt.y + 1.2) : whoAt.set(0, -50, 0);
     },
-    // 客人坐在长凳上、隔着桌子：够得着就行
-    radius: 2.6,
-    priority: 4,
+    // 座位那一片（端着一杯时拿 / 放那一格一直在：按住它拖到人身上 = 递；轻点 = 端去给最近那张单）
+    radius: 14,
+    priority: 3,
+    tool: 'food-cup',
+    // 点人由游戏层的点击路由管（点哪位递给哪位）；这一格只给拿 / 放键（备用：端去给最近那张单）
+    tapToUse: false,
     accepts: (it) => !!cup && it.id === cup.item.id && open.length > 0,
     putLabel: '递过去',
     pickBusy: { pose: 'pickup', dur: 0.4 },
     onPutDown: (it, p) => {
       const o = nearest();
       if (!cup || !o) return;
-      if (cup.kind !== o.kind) {
-        // 送错了：他看一眼杯子，摇头不要；杯子还在手上
-        tally.wrong++;
-        p.say(o.who, '……', 1.4);
+      // 客人坐在长凳上、隔着桌子：2.6 米以内够得着；远的 = 端着走过去再递
+      if (o.who.getWorldPosition(whoAt).distanceTo(p.director.position) > 2.6) {
         p.give(it);
+        const who = o.who;
+        p.approach({ at: () => who.getWorldPosition(whoAt), radius: 2.4 }, () => {
+          const h = p.held();
+          const q = open.find((x) => x.who === who);
+          if (h && q && cup && h.id === cup.item.id) deliver(q, h);
+        });
         return;
       }
-      it.remove();
-      const t = tempLeft(now() - cup.t0, slow(cup.kind));
-      tally.temps.push(t);
-      tally.right++;
-      if (t < 0.5) tally.cold++;
-      p.say(o.who, t > 0.6 ? (o.kind === 'hot' ? '还热！' : '冰的！') : t > 0.25 ? '温了…' : '凉了…', 1.8);
-      chore('food.serve');
-      cup = null;
-      close(o);
+      // 送错了：他看一眼杯子，摇头不要；杯子还在手上
+      if (deliver(o, it) === 'wrong') p.give(it);
     },
   });
 
@@ -561,14 +598,14 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
     // 等太久 / 人走了：算了
     for (const o of [...open]) {
       if (!o.who.visible || now() - o.t0 > ORDER_WAIT) {
-        if (o.who.visible) play.say(o.who, '算了…', 1.6);
+        if (o.who.visible) say(o.who, '算了…', 1.6, 'tired');
         tally.gone++;
         close(o);
       } else if (o.self > 0 && now() > o.self) {
         // 自取冷柜：自己去拿了（不算总监的活）
         tally.right++;
         tally.temps.push(0.9);
-        play.say(o.who, '我自己拿', 1.4);
+        say(o.who, '我自己拿', 1.4);
         close(o);
       }
     }
@@ -581,7 +618,7 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
         staffT = 0;
         tally.right++;
         tally.temps.push(0.7);
-        play.say(o.who, '谢谢', 1.2);
+        say(o.who, '谢谢', 1.2, 'happy');
         close(o);
       }
     }
@@ -611,6 +648,15 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
     orders: () => open.map((o) => ({ obj: o.who, kind: o.kind })),
     guest: () => lastGuest,
     visitor: (on) => (on ? (G.seated()[0] ?? null) : null),
+    deliverTo(who) {
+      const o = open.find((q) => q.who === who);
+      const it = play.held();
+      if (!o || !cup || !it || it.id !== cup.item.id) return '';
+      return deliver(o, it);
+    },
+    setSay(fn) {
+      sayHook = fn;
+    },
     probe: () => {
       const st = life.state;
       const temp = tally.temps.length ? tally.temps.reduce((a, b) => a + b, 0) / tally.temps.length : Number.NaN;

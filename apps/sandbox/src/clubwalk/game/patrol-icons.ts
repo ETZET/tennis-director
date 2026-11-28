@@ -309,3 +309,27 @@ export function rowIcon(p: CastPerson, cells: Cell[]): string {
   registerIcons({ [id]: sp }, { [id]: sp });
   return id;
 }
+
+// ── 特写平板上一格一格的事实（review-3：特写里的格子 ≥ 44 px）：一格一张 9×9 的图，平板按 5 倍画（45 px） ──
+const cellIcons = new Set<string>();
+/** 一格（手环 / 鞋底 / 狗 × 没看 / 看到正常 / 看到相反）：按内容登记一次 */
+export function cellIcon(kind: CellKind, state: Cell['state']): string {
+  const id = `s5-cell:${kind}:${state}`;
+  if (cellIcons.has(id)) return id;
+  cellIcons.add(id);
+  const bg = CELL_BG[state];
+  const g = GLYPH[kind];
+  const rows: string[] = [];
+  for (let y = 0; y < 9; y++) {
+    let r = '';
+    for (let x = 0; x < 9; x++) {
+      const edge = y === 0 || y === 8 || x === 0 || x === 8;
+      const ch = edge ? 'K' : g[y - 1][x - 1];
+      r += ch === '.' ? bg : state === 'plain' && ch === 'W' ? 's' : ch;
+    }
+    rows.push(r);
+  }
+  const sp = { rows };
+  registerIcons({ [id]: sp }, { [id]: sp });
+  return id;
+}

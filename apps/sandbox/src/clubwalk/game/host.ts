@@ -13,10 +13,11 @@ import type { Game } from '../../clubsite/game';
 import type { ChoreKind } from '../../clubsite/game/types';
 import type { HudKit, PixelHud, Tone } from '../../clubsite/hud';
 import type { CloseupResult, CloseupSpec, Kit2, StripSpec } from '../../clubsite/hud/kit2';
-import type { Anchor, Hud, Play } from '../../clubsite/play';
+import type { Anchor, HandTarget, Hud, Play } from '../../clubsite/play';
 import type { Region, RegionJobs } from '../../clubsite/region';
 import type { AssetCtx } from '../../clubsite/render/ctx';
 import type { CastMount } from '../cast';
+import type { HostHandSource } from './integ3';
 
 export interface RegionView {
   region: Region;
@@ -100,6 +101,17 @@ export interface GameHost {
   hush(on: boolean, reason: string): boolean;
   /** 现在谁在静场（没有 = null） */
   hushed(): string | null;
+  // ── 第三批（INTEG-3，说明：docs/lab/2026-11-26-stier/integ3.md；review-3 第二节第 10 条"动作搬到世界里"） ──
+  // 点东西直接开始：Interactable 默认就是（tapToUse、onTap，clubsite/play）；点击路由给 reach = 够不着先走过去。
+  // 工具手势：host.play.toolGesture(手里东西的 id 前缀, trailGesture(play) | holdGesture(play, …) | 自己的)。
+  /**
+   * 拖东西到人身上：从世界里的一个起点（at：柜台上那叠毛巾）或手里的东西（held：id 前缀，HUD 上拿 / 放那一格按住拖）按住拖，
+   * 松手在一个人身上 = give(to)（to.id = 演员表 id 或登记的 id）；松手在别处 = 放回。icon = 手指下面跟着的小图标（像素 HUD 的图标 id）。
+   * 能收的人默认 = 总监附近看得见的演员表的人，加 handTargets 登记的。返回移除函数
+   */
+  handoff(src: HostHandSource): () => void;
+  /** 多登记一批能收的人（前台排队的客人这种不在演员表里的）：fn(thing) 返回 { id, obj }[] */
+  handTargets(fn: (thing: string) => readonly HandTarget[]): () => void;
 }
 
 // ── 点人的圆环 ──
@@ -128,6 +140,11 @@ export interface TapRoute {
   priority: number;
   /** 点在 (x, y)（CSS 像素，画面 w × h）：命中返回要做的事，不命中返回 null。要便宜，别在这里改状态 */
   hit(x: number, y: number, w: number, h: number): (() => void) | null;
+  /**
+   * 点了以后要总监够得着才做（INTEG-3，review-3 第十条"点什么就对什么动手"）：给了 = 命中时总监离 at() ≤ radius 就马上做，
+   * 不然自己走过去（stand() 给站哪），到了再做；中途手指按住别处 = 取消。不给 = 原来的（命中马上做，不管远近）
+   */
+  reach?: { at(): THREE.Vector3; radius: number; stand?(): readonly [number, number] | null };
 }
 export interface TapRouter {
   register(r: TapRoute): () => void;

@@ -43,8 +43,8 @@ export interface CloseupSpec {
   title?: string;
   icon?: string;
   items: CloseupItem[];
-  /** 拖进去算拿走的区域（口袋、穿线台）：有 drag 项时要给 */
-  zone?: { icon: string; text?: string };
+  /** 拖进去算拿走的区域（口袋、穿线台）：有 drag 项时要给。count: false = 不写"拿了几个"（挑一样装上，不是全拿走；默认写） */
+  zone?: { icon: string; text?: string; count?: boolean };
   /** 要确认：右下多一个 ✓ */
   confirm?: boolean;
   /** 能拖的都拿走、能签的都签上 → 自己收（ok = true）；没有能拖能签的不起作用 */
@@ -306,7 +306,7 @@ export function buildCloseup(
       'k2c-zone',
       big(spec.zone.icon),
       spec.zone.text ? span(spec.zone.text) : null,
-      dragIds.length ? zoneCount : null,
+      dragIds.length && spec.zone.count !== false ? zoneCount : null,
     );
     face.appendChild(zone);
     drawZone();

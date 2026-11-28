@@ -95,6 +95,16 @@ clubsite/hud/icons.ts 图标；各玩法自己的图标用 registerIcons 在自�
 - **规矩**：来访不占动作键（点他本人或他圆环里的 "!"）；动作键给和手里工具相关（`play.add({ tool })`）、离总监最近的那件；游戏层的动作统一 priority 3。
 - HUD 瘦身：右下只有背包（书：钥匙串、日志、人物簿、地图、进度本）；钱、日钟只在变的时候冒；`?gamehud=old` 老样子。
 
+### 公共设施第三批（INTEG-3，详见 [integ3.md](integ3.md)；review-3 第二节第 10 条"动作搬到世界里"）
+
+- **点东西直接开始**：互动点 / 地上的东西点了 = 对它动手（够得着直接做，够不着走过去再做，手指按住别处 = 取消）；`Interactable.tapToUse: false` 关掉，
+  `onTap(play)` 换成自己的（圆环、特写）；`play.approach({ at, radius }, fn)`；点击路由 `host.tap.register({ …, reach })` = 够不着先走过去。
+- **工具手势** `host.play.toolGesture(手里东西的 id 前缀, g)`：手里拿着它时手指过了轻点门槛先问 `g.down(p)`，不是 false 就归它。
+  现成的 `trailGesture(play, { where?, lead? })`（边走边画：总监沿手指画的路走）、`holdGesture(play, { aim, reach? })`（按住一块地：站着往那儿干）。
+- **拖东西到人身上** `host.handoff({ id, thing, icon, at? | held?, give(to) })`、`host.handTargets(fn)`：从柜台上的东西或手里的东西（拿 / 放那一格）按住拖，
+  松手在人身上 = `give`，别处 = 放回；递得着的人身上一圈。
+- 不登记 = 原来的行为。示范 `?gesture=1`（红土三样工具、前台毛巾）。
+
 ## 三、界面（特别重要）
 
 守 [redo-ui.md](../2026-11-07-3d-pixel/redo-ui.md)「界面规则」九条，再加这几条：

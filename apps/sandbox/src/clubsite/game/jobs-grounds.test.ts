@@ -265,9 +265,9 @@ describe('教人 vs 自己干（4 个游戏日）', () => {
     // 别的岗还不熟（★★）：自己干好
     expect(selfGood).toBeGreaterThan(deskOk);
     // 别的岗熟了（★★★）：教人好。
-    // 2026-11-28 合并前台 / 餐车第 3 轮后餐车改了高峰和工钱，教人只剩自己干的 0.98——取舍没了。
-    // 先只守"差不多"，红土下一轮（review-3）把平衡调回"熟了就该教人"，再改回 toBeGreaterThan(selfGood)。
-    expect(foodGood / selfGood).toBeGreaterThan(0.95);
+    // 2026-11-28 合并前台 / 餐车第 3 轮后餐车改了高峰和工钱，教人只剩自己干的 0.98；红土第 4 轮把员工顶班的分数
+    // STAFF_SCORE 0.35 → 0.45（改在红土这边，前台餐车的表不动），教人又比自己干多一点。
+    expect(foodGood).toBeGreaterThan(selfGood);
     // 红土自己都做得马虎（乱序 ★★）：教人去顶不熟的岗也差不多
     expect(Math.abs(deskOk / selfSloppy - 1)).toBeLessThan(0.15);
   });
