@@ -53,6 +53,12 @@ const every =
   (day, m) =>
     m < from || m >= 21 * 60 ? null : `${day}:${Math.floor((m - from) / mins)}`;
 
+/** 隔 every 分钟出一次，但只挂 on 分钟（没人管就过去了，不攒）：餐车院子的活一次只亮一两件 */
+const windowed =
+  (mins: number, on: number, from = 7 * 60): Due['key'] =>
+  (day, m) =>
+    m < from || m >= 21 * 60 || (m - from) % mins >= on ? null : `${day}:${Math.floor((m - from) / mins)}`;
+
 export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unknown } {
   const { play } = o;
   const doneKeys = new Set<string>();
@@ -579,7 +585,7 @@ export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unk
     const drop = find('trash-drop');
     if (bins && drop) {
       const cid = `${id}:bins`;
-      const when = every(150, 8 * 60 + 10 + lag);
+      const when = windowed(150, 70, 8 * 60 + 10 + lag);
       const binObj = nearestPlaced(b, bins.at, (x) => !!x.userData.setFill, 3);
       const binAt = vec(bins);
       const dropAt = vec(drop, 0.6);
@@ -648,7 +654,7 @@ export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unk
       let carried = 0;
       const tables = traySpots.map((sp, i) => {
         const cid = `${id}:${sp.id}`;
-        const when = every(75, 8 * 60 + 40 + i * 19 + lag);
+        const when = windowed(120, 35, 8 * 60 + 40 + i * 29 + lag);
         const table = nearestPlaced(b, sp.at, (x) => typeof x.userData.top === 'number', 2.4);
         // 脏托盘：桌面上（桌心往东 0.9 米），没活的时候藏起来
         const tray = o.kit.makeAsset('food:tray', 4).obj;
@@ -729,7 +735,7 @@ export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unk
       const cart = nearestPlaced(b, supply.at, (x) => !!x.userData.setLoad, 3);
       const trucks = restocks.map((sp, i) => {
         const cid = `${id}:${sp.id}`;
-        const when = every(170, 9 * 60 + i * 47 + lag);
+        const when = windowed(180, 60, 9 * 60 + i * 61 + lag);
         const truck = nearestPlaced(b, sp.at, (x) => !!x.userData.setStock, 3.2);
         const at = vec(sp);
         play.add({

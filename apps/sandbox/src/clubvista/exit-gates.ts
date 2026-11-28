@@ -84,6 +84,8 @@ const TEASE: Record<string, Tease[]> = {
 const TUNE: Record<string, Tune> = {
   // 练习场的南口在画面右下（右下三个按钮那儿）：门往图里多挪，落到按钮上面
   'practice>court': { d: 9 },
+  // 练习场东桥（第五轮）：门放到桥东头外面的地上（默认的 3 米正好落在桥头，柱子把桥口堵窄）
+  'practice>arrive': { d: 1.4 },
   // 建筑的门：门本身就是出口（会所的拱门、更衣棚的门、大堂的两道门）
   'plaza>lobby': { kind: 'none' },
   'oasis>lobby': { kind: 'none' },
