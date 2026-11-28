@@ -185,15 +185,18 @@ export function drawTown(g: G) {
   const hs = [...houses()].sort((a, b) => a.z - b.z);
   const r = rng(8);
   for (const h of hs) {
-    const roofs: [string, string][] = [
-      [C.roof, C.roofLo],
-      ['#e8c88a', '#b89a68'],
-      [C.teal, C.seatLo],
-      ['#d8a0b8', '#a07090'],
-    ];
-    const [rf, rl] = roofs[Math.floor(r() * roofs.length)];
-    const w = Math.max(9, Math.min(h.w, h.d) * K);
-    building(g, tx(h.x), ty(h.z) + w * 0.35, w, w * 0.45, w * 0.4, rf, rl);
+    const roofs = [C.roof, '#e8c88a', C.teal, '#d8a0b8'];
+    const rf = roofs[Math.floor(r() * roofs.length)];
+    const w = Math.max(8, Math.min(h.w, h.d) * K * 0.85);
+    const x = tx(h.x);
+    const y = ty(h.z);
+    g.fillStyle = C.wall;
+    g.fillRect(x - w / 2, y - w * 0.1, w, w * 0.45);
+    g.fillStyle = rf;
+    g.fillRect(x - w / 2 - 1, y - w * 0.55, w + 2, w * 0.5);
+    g.strokeStyle = C.inkSoft;
+    g.lineWidth = 1.2;
+    g.strokeRect(x - w / 2 - 1, y - w * 0.55, w + 2, w);
   }
   for (const o of [...BUILDINGS].sort((a, b) => a.z - b.z)) {
     const [rf, rl, wall] = KIND_ROOF[o.kind] ?? KIND_ROOF.misc;
@@ -271,7 +274,9 @@ export function drawTown(g: G) {
     g.textBaseline = 'middle';
     g.fillText(s.glyph, x, y + 0.5);
   }
-  for (const { p, x, y } of marks) L.put(p.name, x, y, 3, 10);
+  // 先写要紧的（活动、找人），景点最后，挤不下就不写
+  const pri: Record<Poi['kind'], number> = { event: 0, person: 1, errand: 2, find: 3, view: 4 };
+  for (const { p, x, y } of [...marks].sort((a, b) => pri[a.p.kind] - pri[b.p.kind])) L.put(p.name, x, y, 3, 10);
   // 区域大字（锁着的加一把锁）
   for (const q of REGIONS) {
     const at = regionAt[q.id];
@@ -285,7 +290,8 @@ export function drawTown(g: G) {
     }
   }
   label(g, '酒店（以后）', tx((HOTEL_PLOT.x0 + HOTEL_PLOT.x1) / 2), ty(HOTEL_PLOT.z1) - 10, 3, C.inkSoft);
-  label(g, '风车田', tx(400), ty(-226), 3);
+  label(g, '风车田（远景）', tx(400), ty(-226), 3);
+  label(g, '高尔夫', tx(14), ty(64), 3);
   label(g, '俱乐部车道', tx(150), ty(0) - 14, 3);
   for (const [x, y, hot] of pins) pin(g, x, y, hot);
   compass(g, TOWN.w - 58, 58);

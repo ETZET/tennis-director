@@ -119,7 +119,7 @@ function mountains(g: G) {
 /** 树林：地点之间的分界、山脚、河床两岸长得密，地点里面和路上不长 */
 function forest(g: G, spots: Spot[], routes: Route[]) {
   const r = rng(21);
-  const roadPts = routes.map((q) => ({ pts: sample(q.pts, 6), w: q.car ? 20 : 15 }));
+  const roadPts = routes.map((q) => ({ pts: sample(q.pts, 6), w: q.car ? 22 : 20 }));
   const washPts = sample(WASH, 6);
   const trees: { x: number; y: number; k: TreeKind; s: number }[] = [];
   const STEP = 15;
@@ -133,7 +133,8 @@ function forest(g: G, spots: Spot[], routes: Route[]) {
       // 地点里面
       const d = spots.map((s) => Math.hypot((x - s.x) / 1.15, (y - s.y) / 0.95) - s.r);
       if (d.some((v) => v < 12)) continue;
-      if (roadPts.some((q) => distToPts(q.pts, x, y) < q.w)) continue;
+      const dr = Math.min(...roadPts.map((q) => distToPts(q.pts, x, y) - q.w));
+      if (dr < 0) continue;
       const dw = distToPts(washPts, x, y);
       if (dw < 22) continue;
       const onMesa = MESAS.some((m) => inPoly(m, x, y + 8));
@@ -148,7 +149,8 @@ function forest(g: G, spots: Spot[], routes: Route[]) {
       if (y < 200 || x < 110 || x > 900) p += 0.3;
       if (Math.abs(y - FAIRWAY.y) < 70 && x < FAIRWAY.x1) p += 0.25;
       if (sorted[0] > 90) p += 0.15;
-      if (onMesa) p *= 0.45;
+      if (dr < 18) p *= 0.4; // 路两边留出来，路才看得见
+      if (onMesa) p = 0.32;
       if (roll > p) continue;
       const kr = r();
       const k: TreeKind =
@@ -194,6 +196,25 @@ function bridges(g: G, routes: Route[]) {
   }
 }
 
+/** 车道出图边的箭头尖 */
+function arrowHead(g: G, x: number, y: number) {
+  g.save();
+  g.fillStyle = C.roadPaint;
+  g.strokeStyle = C.ink;
+  g.lineWidth = 2.5;
+  g.beginPath();
+  g.moveTo(x + 8, y);
+  g.lineTo(x - 10, y - 13);
+  g.lineTo(x - 10, y + 13);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+
+/** 签离路多远（太短的路签放远一点） */
+const TAG_OFF: Record<string, number> = { 'food-house': 34, 'court-food': 30 };
+
 /** 会所旁边的楼层小牌（不画房间平面） */
 function floors(g: G, s: Spot) {
   const x0 = 34;
@@ -201,14 +222,16 @@ function floors(g: G, s: Spot) {
   const w = 132;
   const rowH = 24;
   g.save();
-  g.strokeStyle = C.inkSoft;
-  g.lineWidth = 2;
-  g.setLineDash([4, 4]);
+  g.strokeStyle = C.ink;
+  g.lineWidth = 2.5;
   g.beginPath();
   g.moveTo(x0 + w, y0 + 40);
-  g.lineTo(s.x - 62, s.y + 10);
+  g.lineTo(s.x - 66, s.y + 20);
   g.stroke();
-  g.setLineDash([]);
+  g.fillStyle = C.ink;
+  g.beginPath();
+  g.arc(s.x - 66, s.y + 20, 4, 0, Math.PI * 2);
+  g.fill();
   g.fillStyle = C.cream;
   g.strokeStyle = C.ink;
   g.lineWidth = 2.5;
@@ -282,34 +305,46 @@ export function drawClub(g: G, now: boolean) {
     const y = s.y + sub.dy;
     if (sub.icon === 'lot') lot(g, x, y);
     if (sub.icon === 'bus') bus(g, x, y);
-    label(g, sub.name, x + (sub.icon === 'bus' ? 18 : 0), y + (sub.icon === 'desk' ? 0 : 34), 3);
+    if (sub.icon !== 'desk') label(g, sub.name, x + (sub.icon === 'bus' ? 18 : 0), y + 36, 3);
   }
   // 路上的签（怎么过去）：方案里新加 / 改了的用橙色
   for (const q of routes) {
     if (q.link.how === '走路' && q.link.status === 'same') continue;
     if (OFFMAP[q.link.b] || OFFMAP[q.link.a]) continue;
-    const { p } = midOf(q.pts);
-    tag(g, q.link.how, p[0], p[1], q.link.status === 'same' || now ? undefined : C.orange);
+    // 签放在路边（往路的上方让开），不盖住路和桥
+    const { p, ang } = midOf(q.pts);
+    let nx = Math.sin(ang);
+    let ny = -Math.cos(ang);
+    if (ny > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const off = TAG_OFF[`${q.link.a}-${q.link.b}`] ?? 22;
+    tag(g, q.link.how, p[0] + nx * off, p[1] + ny * off, q.link.status === 'same' || now ? undefined : C.orange);
   }
   // 名字
   for (const s of spots) {
     const [dx, dy] = s.label ?? [0, s.r + 16];
     label(g, s.name, s.x + dx, s.y + dy, s.tier);
   }
+  label(g, '打位', FAIRWAY.x1 - 44, FAIRWAY.y - 12, 3);
   // 图外：小镇
   if (now && OFFMAP.town) label(g, '车道（还不通小镇）', OFFMAP.town.x - 96, OFFMAP.town.y + 34, 3, C.inkSoft);
   if (!now) {
     const t = OFFMAP.town;
     if (t) {
-      label(g, '→ 小镇', t.x - 82, t.y + 34, 2);
-      label(g, '公交 / 开车', t.x - 82, t.y + 60, 3, C.orange);
+      label(g, '→ 小镇', t.x - 92, t.y - 28, 2);
+      label(g, '开车 / 坐公交', t.x - 100, t.y - 56, 3, C.orange);
+      arrowHead(g, MAP.w - 30, t.y);
     }
   }
   if (!now && spotMap.house) floors(g, spotMap.house);
   // 定位针（只几个）：到达 = 你在这
   const pinAt = (id: NodeId, hot = false) => {
     const s = spotMap[id];
-    if (s) pin(g, s.x + s.r * 0.78, s.y - s.r * 0.5, hot);
+    if (!s) return;
+    const k = id === 'court' ? 1.02 : 0.78;
+    pin(g, s.x + s.r * k, s.y - s.r * 0.5, hot);
   };
   pinAt('arrive', true);
   pinAt('court');

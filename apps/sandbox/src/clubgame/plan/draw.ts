@@ -24,6 +24,8 @@ export const C = {
   roadLo: '#40467a',
   roadPaint: '#f6d276',
   trail: '#e6aa7c',
+  path: '#fff0d4',
+  pathLo: '#ecd0a8',
   trailLo: '#b07a78',
   turf: '#96cd5c',
   turfHi: '#b0e070',
@@ -317,13 +319,13 @@ export function wash(g: G, pts: readonly P[], w: number, seed: number) {
 export function road(g: G, pts: readonly P[], car: boolean, width?: number) {
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  const w = width ?? (car ? 18 : 11);
+  const w = width ?? (car ? 18 : 15);
   smooth(g, pts);
-  g.strokeStyle = C.ink;
-  g.lineWidth = w + 4;
+  g.strokeStyle = car ? C.ink : C.inkSoft;
+  g.lineWidth = w + (car ? 4 : 5);
   g.stroke();
   smooth(g, pts);
-  g.strokeStyle = car ? C.road : C.trail;
+  g.strokeStyle = car ? C.road : C.path;
   g.lineWidth = w;
   g.stroke();
   if (car) {
@@ -335,9 +337,9 @@ export function road(g: G, pts: readonly P[], car: boolean, width?: number) {
     g.setLineDash([]);
   } else {
     smooth(g, pts);
-    g.strokeStyle = '#f2c094';
+    g.strokeStyle = C.pathLo;
     g.lineWidth = 3;
-    g.setLineDash([2, 10]);
+    g.setLineDash([3, 11]);
     g.stroke();
     g.setLineDash([]);
   }
@@ -479,8 +481,8 @@ export function tree(g: G, x: number, y: number, kind: TreeKind, s: number, seed
 // ── 名字和标记 ────────────────────────────────────────────────────────
 /** 名字：深字 + 白描边；tier 1 大字（区域）、2 小字（地点）、3 更小（图里的小地方） */
 export function label(g: G, t: string, x: number, y: number, tier: 1 | 2 | 3, color: string = C.ink) {
-  const size = tier === 1 ? 30 : tier === 2 ? 21 : 15;
-  g.font = `${tier === 3 ? 600 : 800} ${size}px ${FONT}`;
+  const size = tier === 1 ? 30 : tier === 2 ? 22 : 17;
+  g.font = `${tier === 3 ? 700 : 800} ${size}px ${FONT}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
@@ -501,8 +503,8 @@ export class Labels {
   }
   put(t: string, x: number, y: number, tier: 1 | 2 | 3, gap: number, color: string = C.ink): boolean {
     const g = this.g;
-    const size = tier === 1 ? 30 : tier === 2 ? 21 : 15;
-    g.font = `${tier === 3 ? 600 : 800} ${size}px ${FONT}`;
+    const size = tier === 1 ? 30 : tier === 2 ? 22 : 17;
+    g.font = `${tier === 3 ? 700 : 800} ${size}px ${FONT}`;
     const w = g.measureText(t).width + 6;
     const h = size + 4;
     const tries: P[] = [
@@ -510,6 +512,12 @@ export class Labels {
       [x, y - gap - h / 2],
       [x + gap + w / 2, y],
       [x - gap - w / 2, y],
+      [x + gap + w / 2, y + gap + h / 2],
+      [x - gap - w / 2, y + gap + h / 2],
+      [x + gap + w / 2, y - gap - h / 2],
+      [x - gap - w / 2, y - gap - h / 2],
+      [x, y + gap * 2.6 + h / 2],
+      [x, y - gap * 2.6 - h / 2],
     ];
     for (const [cx, cy] of tries) {
       const b: [number, number, number, number] = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
@@ -524,13 +532,13 @@ export class Labels {
 
 /** 一个小签（路上的"球员通道"之类）：圆角小牌，可加"新"字角标 */
 export function tag(g: G, t: string, x: number, y: number, accent?: string) {
-  g.font = `700 13px ${FONT}`;
-  const w = g.measureText(t).width + 14;
+  g.font = `700 15px ${FONT}`;
+  const w = g.measureText(t).width + 16;
   g.fillStyle = C.cream;
   g.strokeStyle = accent ?? C.inkSoft;
   g.lineWidth = 2;
   g.beginPath();
-  g.roundRect(x - w / 2, y - 11, w, 22, 11);
+  g.roundRect(x - w / 2, y - 12, w, 24, 12);
   g.fill();
   g.stroke();
   g.fillStyle = accent ?? C.inkSoft;
