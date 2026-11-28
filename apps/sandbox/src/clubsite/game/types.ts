@@ -83,6 +83,9 @@ export interface LedgerLine {
   amount: number;
 }
 
+/** 一行账的身份（发票上"这一项"）：玩法 + 机器键，例如 's1.shift.clay'。firstSeen / lastClose.fresh 用它 */
+export const ledgerKey = (l: Pick<LedgerLine, 'f' | 'key'>) => `${l.f}.${l.key}`;
+
 /** 领域事件（同步总线；演出只订阅，不改状态） */
 export interface GameEvent {
   f: FeatureId | 'core';
@@ -105,8 +108,13 @@ export interface GameState {
   log: LogLine[];
   /** 今天的账：收盘时结成一张卡，清空 */
   today: LedgerLine[];
-  /** 昨天收盘的结果（结算卡读它） */
-  lastClose: { day: number; lines: LedgerLine[]; total: number; rep: number } | null;
+  /**
+   * 昨天收盘的结果（结算卡读它）。fresh = 这一天第一次出现在发票上的账目（ledgerKey），发票上那一行微微亮一下
+   * （INTEG-2，review-3 第二节第 7 条：奖励项第一次出现时才露名字）。老存档没有 = 当作没有新的
+   */
+  lastClose: { day: number; lines: LedgerLine[]; total: number; rep: number; fresh?: string[] } | null;
+  /** 每个账目（ledgerKey）第一次进账的那天：firstSeen 查它。老存档没有 = 从读档那天起记（INTEG-2 加的可选字段） */
+  seen?: Record<string, number>;
   /** 各玩法自己的状态（类型在各自模块里，形状自己定，但要能 JSON 往返） */
   f: Partial<Record<FeatureId, unknown>>;
 }

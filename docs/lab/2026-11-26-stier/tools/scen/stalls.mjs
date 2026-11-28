@@ -183,7 +183,7 @@ export default async ({ page, shot, game, step, log, sleep }) => {
   sp = await game(() => window.__stalls.spot('burger'));
   await game((G, p) => G.host.play.teleport(p[0] + 1.2, p[1] + 1.2, 0), sp.talk);
   await step(3);
-  await game((G) => G.host.cast.open('dusty'));
+  await game((G) => window.__cast.open('dusty'));
   await sleep(900);
   await shot('dusty-card-row');
   log('buy day 2 (person card)', await tapSel('.pxc-game .pxs-big', '买一份'));

@@ -181,7 +181,7 @@ export default async ({ page, shot, game, log, sleep }) => {
       G.host.cast.learn(id, 'grr', '爱面子：当众被罚就退场');
       const again = G.host.cast.learn(id, 'grr', '爱面子：当众被罚就退场');
       G.host.cast.learn(id, 'cup', '嘴馋：请吃东西最管用');
-      G.host.cast.open(id);
+      window.__cast.open(id); // 调试直接开人物卡（INTEG-2 起玩法调 host.cast.open 在新界面里出圆环）
       return { again, learned: G.host.cast.learned(id) };
     }, vid);
     await sleep(600);

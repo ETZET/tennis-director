@@ -1,8 +1,10 @@
 // 注意力预算（INTEG）：各玩法申请头顶标记、左上的条、边缘指针，这里每帧按优先级和离总监的距离挑：同屏最多 3 个头顶标记、
 // 1 个条、2 个边缘指针（review-2 第二节第 1 条）。挑法是纯函数（integ-logic.ts 的 pickAttention / pickBar），这里只投影、画。
 // 底下照旧是 kit.mark / kit.bar：kit.mark 在画面外会贴着画面边画，那就是"边缘指针"。
+// INTEG-2：icon 是世界符号（! ? $）时 kit.mark 画大一号的符号；'$' 画在物件上（包围盒顶上）；新界面（瘦身）里条转成顶部窄条（kit2.strip）。
 import * as THREE from 'three';
 import type { HudKit, Tone } from '../../clubsite/hud';
+import type { Kit2 } from '../../clubsite/hud/kit2';
 import type { Anchor, Play } from '../../clubsite/play';
 import type { Attention, AttnBar, AttnMarkOpts } from './host';
 import { ATTENTION_LIMITS, type AttnReq, pickAttention, pickBar } from './integ-logic';
@@ -10,6 +12,9 @@ import { ATTENTION_LIMITS, type AttnReq, pickAttention, pickBar } from './integ-
 interface Req {
   kind: 'mark' | 'pointer';
   at: Anchor;
+  /** 头顶多高（米）：给了 / '$' 画在物件上时，交给 kit.mark 的是一个算好位置的函数 */
+  dy: number | null;
+  draw: Anchor;
   icon: string;
   tone: Tone;
   priority: number;
@@ -29,8 +34,24 @@ export function createAttention(o: {
   kit: HudKit;
   canvas: HTMLCanvasElement;
   director: THREE.Object3D;
+  /** 新界面（瘦身）：条画成顶部窄条；不给 = 老的左上条 */
+  kit2?: Kit2 | null;
+  /** 这个 Object3D 是不是演员表里的人（'$' 画在物件上时用：人头顶 2.1 米，物件包围盒顶上） */
+  isPerson?: (obj: THREE.Object3D) => boolean;
 }): AttentionMount {
   const { play, kit, canvas, director } = o;
+  /** 物件的包围盒顶（相对原点，米）：第一次算了记住 */
+  const tops = new WeakMap<THREE.Object3D, number>();
+  const box = new THREE.Box3();
+  const topOf = (ob: THREE.Object3D) => {
+    let t = tops.get(ob);
+    if (t === undefined) {
+      box.setFromObject(ob);
+      t = Number.isFinite(box.max.y) ? box.max.y - ob.getWorldPosition(new THREE.Vector3()).y + 0.4 : 2.1;
+      tops.set(ob, t);
+    }
+    return t;
+  };
   const reqs = new Map<string, Req>();
   const bars = new Map<string, { key: string; spec: AttnBar; priority: number; order: number }>();
   let order = 0;
@@ -40,17 +61,32 @@ export function createAttention(o: {
   let barShown: string | null = null;
   const v = new THREE.Vector3();
 
-  const world = (a: Anchor): THREE.Vector3 | null => {
+  const world = (a: Anchor, dy: number | null = null): THREE.Vector3 | null => {
     if (typeof a === 'function') {
       const r = a();
       return r ? v.copy(r) : null;
     }
     if ((a as { isObject3D?: boolean }).isObject3D) {
       (a as THREE.Object3D).getWorldPosition(v);
-      v.y += 2.1;
+      v.y += dy ?? 2.1;
       return v;
     }
     return v.copy(a as THREE.Vector3);
+  };
+  /** 这一条申请头顶的高度：给了 dy 用 dy；'$' 在不是人的物件上 = 包围盒顶上 0.4；别的 = null（kit 默认 2.1） */
+  const dyOf = (at: Anchor, icon: string, dy: number | undefined): number | null => {
+    if (dy != null) return dy;
+    if (icon !== '$' || !(at as { isObject3D?: boolean }).isObject3D) return null;
+    const ob = at as THREE.Object3D;
+    return o.isPerson?.(ob) ? null : topOf(ob);
+  };
+  const drawAnchor = (at: Anchor, dy: number | null): Anchor => {
+    if (dy == null) return at;
+    const out = new THREE.Vector3();
+    return () => {
+      const p = world(at, dy);
+      return p ? out.copy(p) : null;
+    };
   };
   const set = (
     key: string,
@@ -60,25 +96,29 @@ export function createAttention(o: {
     tone: Tone,
     pr: number,
     own: boolean,
+    dy0?: number,
   ) => {
     if (!at) {
       reqs.delete(key);
       return;
     }
     const r = reqs.get(key);
+    const dy = dyOf(at, icon, dy0);
     if (r) {
+      if (r.at !== at || r.dy !== dy) r.draw = drawAnchor(at, dy);
+      r.dy = dy;
       r.kind = kind;
       r.at = at;
       r.icon = icon;
       r.tone = tone;
       r.priority = pr;
       r.own = own;
-    } else reqs.set(key, { kind, at, icon, tone, priority: pr, own, order: order++ });
+    } else reqs.set(key, { kind, at, dy, draw: drawAnchor(at, dy), icon, tone, priority: pr, own, order: order++ });
   };
 
   const api: AttentionMount = {
     mark(key, at, icon = 'note', mo: AttnMarkOpts = {}) {
-      set(key, 'mark', at, icon, mo.tone ?? 'plain', mo.priority ?? 0, !!mo.own);
+      set(key, 'mark', at, icon, mo.tone ?? 'plain', mo.priority ?? 0, !!mo.own, mo.dy);
     },
     pointer(key, at, icon = 'note', priority = 0) {
       set(key, 'pointer', at, icon, 'plain', priority, false);
@@ -99,7 +139,7 @@ export function createAttention(o: {
       const h = canvas.clientHeight;
       const list: AttnReq[] = [];
       for (const [key, r] of reqs) {
-        const p = world(r.at);
+        const p = world(r.at, r.dy);
         const dist = p ? Math.hypot(p.x - director.position.x, p.z - director.position.z) : Infinity;
         list.push({
           key,
@@ -116,14 +156,19 @@ export function createAttention(o: {
         const r = reqs.get(key);
         if (!r || (r.own && where === 'head')) continue;
         now.add(key);
-        kit.mark(`attn:${key}`, r.at, r.icon, r.tone);
+        kit.mark(`attn:${key}`, r.draw, r.icon, r.tone);
       }
       for (const key of drawn) if (!now.has(key)) kit.mark(`attn:${key}`, null);
       drawn.clear();
       for (const k of now) drawn.add(k);
       // 条
       const b = pickBar([...bars.values()]);
-      if (b) kit.bar(b.spec);
+      // 新界面：老的左上条画成顶部窄条（同一个 key，和玩法直接用 host.strip 的一起按 priority 挑）
+      if (o.kit2) {
+        if (b && b.key !== barShown && barShown) o.kit2.strip(`attn:${barShown}`, null);
+        if (b) o.kit2.strip(`attn:${b.key}`, { kind: 'bar', ...b.spec }, b.priority);
+        else if (barShown) o.kit2.strip(`attn:${barShown}`, null);
+      } else if (b) kit.bar(b.spec);
       else if (barShown) kit.bar(null);
       barShown = b?.key ?? null;
     },

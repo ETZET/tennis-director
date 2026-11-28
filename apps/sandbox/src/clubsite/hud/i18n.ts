@@ -34,6 +34,8 @@ const zh = {
   close: '关上',
   board: '今天的人',
   unknown: '聊聊才知道',
+  bag: '背包',
+  progress: '进度本',
 } as const;
 
 const en: Record<keyof typeof zh, string> = {
@@ -67,6 +69,8 @@ const en: Record<keyof typeof zh, string> = {
   close: 'Close',
   board: 'Today',
   unknown: 'Talk to find out',
+  bag: 'Backpack',
+  progress: 'Progress',
 };
 
 export type TKey = keyof typeof zh;

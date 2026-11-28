@@ -120,6 +120,13 @@ export interface CastMount {
   learn(id: string, icon: string, text: string): boolean;
   /** 学到的认识（早的在前） */
   learned(id: string): readonly LearnedEntry[];
+  /**
+   * 点屏幕上的人（INTEG-2）：给了 fn，点中一个人时先问它（id、他的 Object3D）；返回 true = 游戏层接了（出圆环），
+   * 总监照样走到他跟前、到了只转身，不再冒上方那行字；返回 false / 不给 = 原来的（上方那行字，再点一次开卡）。返回移除函数
+   */
+  onTapPerson(fn: (id: string, obj: THREE.Object3D) => boolean): () => void;
+  /** 他此刻自己的一句话（按性子、在干什么挑的台词；点人时那句）；不认识 / 没有 = '' */
+  lineOf(id: string): string;
 }
 
 /** 互动点：总监多近才给人注册（米） */
@@ -521,6 +528,7 @@ export function mountCast(o: MountCastOpts): CastMount {
 
   // 点屏幕上的人：直接走到"他"跟前（play 的 autoUse 只认离总监最近的那个互动点，排队的人挤在一起时会点错人）。
   // 点到的地方离某个人的互动点 ≤ 30 像素就是点他；不然照常（地面、场景里的活）
+  let tapHook: ((id: string, obj: THREE.Object3D) => boolean) | null = null;
   const origTap = play.tapScreen.bind(play);
   play.tapScreen = (x, y, W, H) => {
     if (!play.isBusy() && !panelOpen() && !muted()) {
@@ -536,7 +544,9 @@ export function mountCast(o: MountCastOpts): CastMount {
       }
       if (best) {
         const bb = binder.objOf(best);
-        if (bb && o.peek) peekAt(best, bb);
+        // 游戏层接了（点人出圆环）：不冒上方那行字，照样走过去
+        const took = !!bb && !!tapHook?.(best, bb.obj);
+        if (bb && o.peek && !took) peekAt(best, bb);
         if (walkTo(best, true)) return;
       }
     }
@@ -698,6 +708,13 @@ export function mountCast(o: MountCastOpts): CastMount {
       return r.fresh;
     },
     learned: (id) => memOf(state, id, CAST.get(id)).learned ?? [],
+    onTapPerson(fn) {
+      tapHook = fn;
+      return () => {
+        if (tapHook === fn) tapHook = null;
+      };
+    },
+    lineOf: (id) => (CAST.get(id) ? nowOf(id).thought : ''),
     whoOf(anchor) {
       const b = binder.bound.find((x) => x.obj === anchor);
       const p = b ? CAST.get(b.id) : null;

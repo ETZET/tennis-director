@@ -3,8 +3,11 @@
 import type * as THREE from 'three';
 import type { Daylight } from '../../clubsite/daylight';
 import { createGame, FEATURES, type Game, type GameState } from '../../clubsite/game';
+import { active as activeShift } from '../../clubsite/game/s1-shift';
 import type { ChoreKind } from '../../clubsite/game/types';
 import { type HudKit, mountKit, type PixelHud } from '../../clubsite/hud';
+import { mountKit2 } from '../../clubsite/hud/kit2';
+import { showKit2Gallery } from '../../clubsite/hud/kit2-gallery';
 import type { Hud, Play } from '../../clubsite/play';
 import type { AssetCtx } from '../../clubsite/render/ctx';
 import type { CastMount } from '../cast';
@@ -12,9 +15,10 @@ import { portraitOf } from '../cast/pxcard';
 import { CLUB_ANCHORS } from './anchors';
 import type { GameHost, Presenter, RegionView } from './host';
 import { createAttention } from './integ-attention';
-import { repLine } from './integ-logic';
+import { invoiceRows, repLine } from './integ-logic';
 import { createTapRouter } from './integ-tap';
 import { createRumors, createVisits } from './integ-visits';
+import { createRing } from './integ2-ring';
 import { PRESENTERS } from './presenters';
 
 export interface MountGameOpts {
@@ -80,6 +84,11 @@ export function mountGame(o: MountGameOpts): GameMount {
       return { anchor: typeof w === 'string' ? (o.cast?.objOf(w) ?? null) : w, portrait: p ? portraitOf(p) : null };
     },
   });
+  // 第二批小组件（INTEG-2）：圆环、特写、顶部窄条、完成小块、当场的一句。新界面（瘦身：背包、钱和日钟只在变的时候冒、头顶只用世界符号）
+  // 默认开；?gamehud=old 保留老样子对比
+  const kit2 = mountKit2({ play: o.play, canvas: o.canvas });
+  const slim = params.get('gamehud') !== 'old';
+  o.hud.setSlim(slim);
   const steps = new Set<(dt: number) => void>();
   const frames = new Set<(dt: number) => void>();
   const regionFns = new Set<(id: string, v: RegionView) => void>();
@@ -87,15 +96,49 @@ export function mountGame(o: MountGameOpts): GameMount {
 
   // 公共设施（INTEG）：点击路由只包一次 play.tapScreen（演员表的点人已经包在里面，排最后）；注意力预算；来访队列；今天的传闻
   const tap = createTapRouter(o.play);
-  const attention = createAttention({ play: o.play, kit, canvas: o.canvas, director: o.director });
-  const visits = createVisits({ game, play: o.play, cast: o.cast, attention, tap });
-  const rumors = createRumors({ game, cast: o.cast, hud: o.hud, play: o.play, visits });
+  const attention = createAttention({
+    play: o.play,
+    kit,
+    canvas: o.canvas,
+    director: o.director,
+    kit2: slim ? kit2 : null,
+    isPerson: (obj) => !!o.cast?.idOf(obj),
+  });
+  const visits = createVisits({ game, play: o.play, cast: o.cast, attention, tap, signs: slim });
+  const rumors = createRumors({ game, cast: o.cast, hud: o.hud, play: o.play, visits, kit2: slim ? kit2 : null });
+  const say: GameHost['say'] = (who, text, mood, so) => {
+    const obj = typeof who === 'string' ? (o.cast?.objOf(who) ?? null) : who;
+    if (obj) kit2.say(obj, text, mood, so);
+  };
+  // 人物大卡只在圆环里选了"人物卡"才开（rawOpen）；玩法自己调 cast.open：新界面里换成出圆环，
+  // 一班进行中（s1 active）一律不开——不管哪个玩法、哪种界面（公共层守，INTEG-2；前台第 3 轮安妮卡的卡自己弹出来的那种）
+  let cardBlocked = 0;
+  const rawOpen = o.cast ? o.cast.open.bind(o.cast) : (_id: string) => {};
+  const ring = createRing({ kit2, cast: o.cast, say, onTap: slim, openCard: rawOpen });
+  if (o.cast) {
+    const c = o.cast;
+    c.open = (id) => {
+      if (activeShift(game)) {
+        cardBlocked++;
+        return;
+      }
+      if (slim && c.objOf(id)) ring.ring(id);
+      else rawOpen(id);
+    };
+  }
 
   const host: GameHost = {
     tap,
     attention,
     visits,
     rumors,
+    kit2,
+    ring: ring.ring,
+    ringItem: ring.ringItem,
+    closeup: (spec) => kit2.closeup(spec),
+    strip: (key, spec, pr) => kit2.strip(key, spec, pr),
+    done: (name, amount, d) => kit2.done(name, amount, d),
+    say,
     game,
     play: o.play,
     hud: o.hud,
@@ -136,12 +179,33 @@ export function mountGame(o: MountGameOpts): GameMount {
   // 今天开门时的声望（收盘那句按今天的变化挑；读档接着玩的那天从挂上时算）
   let repAtDawn = game.s.rep;
   game.on('core/dawn', () => {
+    // 新界面：声望那句不上发票，挪成第二天的一条传闻（员工头上的 "?"，点他说）；昨天没怎么变的不说
+    const c = game.s.lastClose;
+    if (slim && c) {
+      const d = c.rep - repAtDawn;
+      if (Math.abs(d) >= 1) rumors.offer({ f: 'core', line: repLine(c.rep, d, c.day) });
+    }
     repAtDawn = game.s.rep;
   });
   // 收盘：结算卡（准则 5：每天收盘结算一次，讲清楚为什么）。声望不写数（review-2 第 0 条）：换成一句世界里的话
   game.on('core/day-end', () => {
     const c = game.s.lastClose;
     if (!c || params.get('settle') === '0') return;
+    // 新界面：一张发票，逐项列钱；某一项第一次出现的那天，那一行微微亮一下（不加说明）；不写声望（挪去第二天的传闻）
+    if (slim) {
+      void kit.sheet({
+        title: `第 ${c.day} 天 · 发票`,
+        invoice: true,
+        rows: invoiceRows(c.lines, c.fresh ?? []).map((r) => ({
+          icon: ICON_OF[r.f] ?? 'note',
+          text: r.n > 1 ? `${r.text} ×${r.n}` : r.text,
+          value: r.amount === 0 ? undefined : r.amount,
+          fresh: r.fresh,
+        })),
+        total: c.total,
+      });
+      return;
+    }
     void kit.sheet({
       title: `第 ${c.day} 天 · 收盘`,
       rows: c.lines
@@ -156,6 +220,23 @@ export function mountGame(o: MountGameOpts): GameMount {
   });
   // 日志按钮（因果日志，准则 3）
   o.hud.addButton({ id: 'log', icon: 'log', label: '日志', onTap: () => kit.log(game.s.log) });
+  // 进度本（新界面，背包里一本空的占位）：以后各玩法的熟练、钥匙、朋友都是条，没碰过的写 ???（review-3 第二节第 8 条）
+  if (slim)
+    o.hud.addButton({
+      id: 'progress',
+      icon: 'progress',
+      label: TXT.progress,
+      onTap: () =>
+        void kit.card({
+          icon: 'progress',
+          title: TXT.progress,
+          rows: [
+            { icon: 'lock', text: '???' },
+            { icon: 'lock', text: '???' },
+            { icon: 'lock', text: '???' },
+          ],
+        }),
+    });
 
   // 游戏层建好之前就接上的区域（开局就在画面里的前台、代客）：现在补挂 onChore（之后接上的走 attached）
   const hookChore = (id: string) => {
@@ -174,6 +255,8 @@ export function mountGame(o: MountGameOpts): GameMount {
       console.error('[game] presenter failed', e);
     }
   }
+  // 组件画廊（?kitsheet=1）：第二批的几格插在最上面（玩法的图标这时都登记了）
+  if (params.get('kitsheet') === '1') showKit2Gallery();
 
   // 调试钩子（评判脚本、测试用）
   (window as unknown as Record<string, unknown>).__game = {
@@ -187,6 +270,15 @@ export function mountGame(o: MountGameOpts): GameMount {
     emit: (ev: Parameters<Game['emit']>[0]) => game.emit(ev),
     /** 公共设施的调试：注意力预算放行了谁、来访队列、点击路由的顺序、今天的传闻 */
     integ: () => ({ attention: attention.debug(), visits: visits.debug(), taps: tap.list(), rumors: rumors.today() }),
+    /** 第二批（INTEG-2）：新界面开没开、圆环、顶部窄条现在画的是谁、背包开没开 */
+    integ2: () => ({
+      slim,
+      ring: ring.debug(),
+      strip: kit2.stripShown(),
+      bag: o.hud.bag.isOpen(),
+      cardBlocked,
+      firstSeen: game.s.seen ?? {},
+    }),
     reset: () => {
       localStorage.removeItem(SAVE_KEY);
       location.reload();
@@ -218,6 +310,7 @@ export function mountGame(o: MountGameOpts): GameMount {
       for (const fn of frames) fn(dt);
       attention.frame();
       kit.frame();
+      kit2.frame();
     },
     attached(id) {
       const v = o.region(id);
@@ -227,6 +320,10 @@ export function mountGame(o: MountGameOpts): GameMount {
     },
   };
 }
+
+const TXT = {
+  progress: '进度本',
+};
 
 const ICON_OF: Record<string, string> = {
   s1: 'clock',

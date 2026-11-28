@@ -27,6 +27,8 @@ import { PAL } from '../render/palette';
 import { COIN_KEYS, CREAM, hex, INK, INK_SHADOW, PALE_SUN } from './colors';
 import { textCanvas } from './font';
 import { ICONS, iconRows, iconSpriteOf, MINI, miniSpriteOf, registerIcons } from './icons';
+import { signCanvas } from './kit2-draw';
+import { isSign } from './kit2-logic';
 import { actIcon, costChip, px, SHEET_CSS, tap } from './sheet';
 import { blit, rasterize, type Sprite, spriteCanvas } from './sprite';
 
@@ -40,6 +42,8 @@ export interface KitRow {
   value?: number | string;
   /** 0..3 星 */
   stars?: number;
+  /** 发票上这一项今天第一次出现：那一行微微亮一下，不加说明（INTEG-2，game.firstSeen） */
+  fresh?: boolean;
 }
 
 export interface KitButton {
@@ -101,7 +105,8 @@ export interface HudKit {
   card(c: KitCard): Promise<string | null>;
   wheel(at: Anchor, opts: WheelOpt[], o?: { multi?: boolean; title?: string }): Promise<string[] | null>;
   stamp(icon: string, text: string): void;
-  sheet(s: { title: string; rows: KitRow[]; total?: number }): Promise<void>;
+  /** invoice：发票的样子（每行的钱后面一枚金币，第一次出现的行亮一下；INTEG-2） */
+  sheet(s: { title: string; rows: KitRow[]; total?: number; invoice?: boolean }): Promise<void>;
   log(lines: KitLogLine[]): void;
   /** 每帧（hud.frame 之后）：跟着世界点挪 */
   frame(): void;
@@ -188,6 +193,9 @@ const CSS = `
 .kit-ring.full{animation:kit-pops .3s steps(3,end)}
 @keyframes kit-pops{0%{scale:.4}60%{scale:1.25}100%{scale:1}}
 .kit-mark.edge{opacity:.85}
+/* 世界符号（! ? $，INTEG-2）：不套小圆牌，一跳一跳 */
+.kit-mark.sign{animation:kit-bob .9s steps(2,end) infinite}
+@keyframes kit-bob{50%{translate:0 calc(var(--s) * -1px)}}
 
 /* 一班的条：左上日钟下面，没有底板（图标、条、星都自带描边）。第一行 = 岗位 + 进度，下面评分项两个一行（宽 ≤ 40%） */
 .kit-bar{position:absolute;left:max(8px,env(safe-area-inset-left));top:calc(max(6px,env(safe-area-inset-top)) + var(--s) * 52px);
@@ -253,6 +261,11 @@ const CSS = `
 .kit-row .vals>div{display:flex;align-items:center;gap:${sp(1)}}
 .kit-row.wait{opacity:0}
 .kit-row.show{animation:kit-in .18s steps(3,end)}
+/* 发票上第一次出现的一项：那一行底下微微亮两下（淡日黄），不加说明（INTEG-2） */
+.kit-row.fresh{position:relative;isolation:isolate}
+.kit-row.fresh::before{content:"";position:absolute;inset:0 ${sp(-2)};background:${hex(PALE_SUN)};opacity:0;z-index:-1;animation:kit-fresh 1.6s steps(8,end) var(--fd,.6s) both}
+@keyframes kit-fresh{0%{opacity:0}25%{opacity:.6}50%{opacity:.15}75%{opacity:.5}100%{opacity:0}}
+.kit-row .vc{display:flex;align-items:center;gap:${sp(1)};margin-left:auto}
 @keyframes kit-in{0%{opacity:0;transform:translateX(-8px)}100%{opacity:1;transform:none}}
 .pxs-kit .dayhd{display:flex;align-items:center;gap:${sp(3)};margin-top:${sp(2)}}
 .pxs-kit .dayhd .pxs-rule{flex:1}
@@ -297,6 +310,7 @@ const CSS = `
 .kit-gal .sw.court{background:${hex(ramp('cliffLip', 1))}}
 .kit-gal .sw.dark{background:${hex(ramp('underside', 1))}}
 .kit-gal .st{position:static!important;transform:none!important;animation:none}
+.kit-gal .kit-row.fresh::before{animation-iteration-count:infinite;animation-duration:2.4s}
 .kit-gal .pxs-sheet{position:relative!important;left:auto!important;right:auto!important;bottom:auto!important;transform:none!important;animation:none!important;width:100%!important;max-width:420px!important;margin:30px 0 10px}
 .kit-gal .cell{display:flex;flex-direction:column;align-items:center;gap:3px}
 .kit-gal .cap{font:600 10px/1.2 system-ui,sans-serif;color:${cream};${OUTLINE}}
@@ -824,9 +838,9 @@ export function mountKit(o: MountKitOpts): HudKit {
     };
     requestAnimationFrame(tick);
   };
-  /** 纸上的一行：小图标 + 一句（墨字）+ 星 + 数 */
-  const rowEl = (r: KitRow) => {
-    const row = div('kit-row', miniEl(r.icon));
+  /** 纸上的一行：小图标 + 一句（墨字）+ 星 + 数（coin = 数后面一枚金币：发票） */
+  const rowEl = (r: KitRow, coin = false) => {
+    const row = div(`kit-row${r.fresh ? ' fresh' : ''}`, miniEl(r.icon));
     const sp2 = r.text ? splitStars(r.text) : { text: '' };
     if (sp2.text) {
       const t = div('pxs-line txt');
@@ -835,7 +849,13 @@ export function mountKit(o: MountKitOpts): HudKit {
     }
     const st = r.stars ?? sp2.stars;
     if (st != null) row.appendChild(starsEl(st));
-    if (r.value != null) row.appendChild(paperNum(r.value));
+    if (r.value != null) {
+      if (coin) {
+        const n = paperNum(r.value);
+        n.classList.remove('v');
+        row.appendChild(div('vc', n, miniEl('coin')));
+      } else row.appendChild(paperNum(r.value));
+    }
     return row;
   };
 
@@ -1057,14 +1077,24 @@ export function mountKit(o: MountKitOpts): HudKit {
   };
 
   // ── 收盘结算卡、日志（同一张纸，中间一段能滚） ──
-  const buildSettle = (sh: { title: string; rows: KitRow[]; total?: number }, close: () => void, animate = true) => {
+  const buildSettle = (
+    sh: { title: string; rows: KitRow[]; total?: number; invoice?: boolean },
+    close: () => void,
+    animate = true,
+  ) => {
     const { el, body } = paperEl('kitsettle', close);
     el.classList.add('kit-sheet');
+    if (sh.invoice) el.classList.add('kit-invoice');
     const n = div('pxs-name');
     n.textContent = sh.title;
-    body.appendChild(div('hd', iconEl('moon'), n));
+    body.appendChild(div('hd', iconEl(sh.invoice ? 'note' : 'moon'), n));
     const list = div('list');
-    const rows = sh.rows.map((r) => rowEl(r));
+    const rows = sh.rows.map((r) => rowEl(r, !!sh.invoice));
+    // 第一次出现的行：等它亮出来以后再亮一下
+    rows.forEach((r, i) => {
+      if (r.classList.contains('fresh'))
+        r.style.setProperty('--fd', `${animate ? 0.4 + Math.min(14, i) * 0.09 : 0.2}s`);
+    });
     // 空的一天：讲清楚为什么是 0（准则 5：没人在岗、没客人就不动）
     if (!rows.length) rows.push(rowEl({ icon: 'note', text: TXT.idle }));
     for (const r of rows) list.appendChild(r);
@@ -1072,17 +1102,17 @@ export function mountKit(o: MountKitOpts): HudKit {
     if (sh.total != null) {
       const total = sh.total;
       body.appendChild(div('pxs-rule'));
-      const coinNum = px(costChip('coin', signed(animate ? 0 : total), total < 0 ? NEG : INK), 2);
+      const coinNum = px(costChip(sh.invoice ? null : 'coin', signed(animate ? 0 : total), total < 0 ? NEG : INK), 2);
       const today = div('pxs-name');
       today.textContent = TXT.today;
-      body.appendChild(div('kit-coins tot', today, div('sp'), coinNum));
+      body.appendChild(div('kit-coins tot', today, div('sp'), coinNum, sh.invoice ? miniEl('coin', 2) : null));
       if (animate && total)
         countUp(
           coinNum,
           total,
           180 + Math.min(14, rows.length) * 90,
           600,
-          (v) => costChip('coin', signed(v), v < 0 ? NEG : INK),
+          (v) => costChip(sh.invoice ? null : 'coin', signed(v), v < 0 ? NEG : INK),
           2,
         );
     }
@@ -1435,7 +1465,14 @@ export function mountKit(o: MountKitOpts): HudKit {
         m.el.style.transform = `translate(${snap(x)}px, ${snap(y)}px) translate(-50%, -100%)`;
         const key = `${m.icon}|${m.tone}`;
         if (key !== m.drawn) {
-          blit(m.el, markCanvas(miniSpriteOf(m.icon), MARK_TONE[m.tone]), S);
+          // 世界符号（! ? $）画大一号、不套小圆牌（INTEG-2：头顶只有物品图标 / ! / ? / $ 四类）
+          const sign = isSign(m.icon);
+          blit(
+            m.el,
+            sign ? signCanvas(m.icon as '!' | '?' | '$') : markCanvas(miniSpriteOf(m.icon), MARK_TONE[m.tone]),
+            S,
+          );
+          m.el.classList.toggle('sign', sign);
           m.drawn = key;
           m.el.classList.remove('full');
           void m.el.offsetWidth;
@@ -1531,7 +1568,11 @@ interface GalleryParts {
     pre?: string[],
   ): { el: HTMLElement; R: number; bind(pad: HTMLElement): void };
   buildStamp(icon: string, text: string): HTMLElement;
-  buildSettle(sh: { title: string; rows: KitRow[]; total?: number }, close: () => void, animate?: boolean): HTMLElement;
+  buildSettle(
+    sh: { title: string; rows: KitRow[]; total?: number; invoice?: boolean },
+    close: () => void,
+    animate?: boolean,
+  ): HTMLElement;
   buildLog(lines: KitLogLine[], close: () => void): HTMLElement;
 }
 
@@ -1873,6 +1914,27 @@ function showGallery(p: GalleryParts) {
       ),
     ),
     p.div('stage', st(p.buildSettle({ title: '第 1 天 · 收盘', rows: [], total: 0 }, noop, false))),
+    // 发票（INTEG-2）：钱后面一枚金币；"准时开场"第一次出现，那一行亮一下（画廊里一直亮着循环）
+    p.div(
+      'stage',
+      st(
+        p.buildSettle(
+          {
+            title: '第 4 天 · 发票',
+            invoice: true,
+            rows: [
+              { icon: 'drag', text: '顶岗 · 红土 ★★', value: 34 },
+              { icon: 'clock', text: '准时开场', value: 12, fresh: true },
+              { icon: 'ticket', text: '巡查 ×2', value: 80 },
+              { icon: 'shirt', text: '工资 · 前台', value: -30 },
+            ],
+            total: 96,
+          },
+          noop,
+          false,
+        ),
+      ),
+    ),
   );
   // 日志
   sec(
