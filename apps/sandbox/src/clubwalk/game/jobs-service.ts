@@ -40,16 +40,45 @@ import { active, canStart, endShift, type ShiftResult, sample, startShift } from
 import { canTrain, staffShift, TRAIN_FEE, train } from '../../clubsite/game/s2-mastery';
 import type { ChoreKind, PostId } from '../../clubsite/game/types';
 import { iconRows, registerActionIcon, registerIcons } from '../../clubsite/hud';
+import type { CloseupItem } from '../../clubsite/hud/kit2';
 import type { Sprite } from '../../clubsite/hud/sprite';
 import { portraitCanvas } from '../cast/portrait';
 import type { GameHost, RegionView } from './host';
 
 /** 演出里的字（以后进 i18n） */
 const TXT = {
-  train: '教一个人',
-  ok: '好',
   staffOn: '员工上岗',
+  /** 来访的老员工（一句话 ≤ 12 字）：问你要不要教个人顶这个岗 */
+  mentorAsk: {
+    desk: '我带个新人顶前台？',
+    food: '我带个新人顶餐车？',
+    pickle: '我带个新人顶球场？',
+    valet: '我带个新人？',
+  },
+  mentorYes: '明早他就来',
+  mentorNo: '那下回再说',
 };
+
+/** 物品图标只在总监离接待位这么近（米）时冒（远处只看得见队伍有多长） */
+const NEED_NEAR = 6;
+
+/** 签到的收货单上写的那位的事（只写事实，可以带点梗） */
+const GAGS = [
+  '带了三只球拍',
+  '球鞋左右穿反了',
+  '自带小板凳',
+  '袜子一红一蓝',
+  '帽子上别着羽毛',
+  '拎着两升冰咖啡',
+  '手胶缠成粉色',
+  '揣着一袋橘子',
+  '护腕戴了四个',
+  '带着奶奶来看球',
+  '球包上挂着铃铛',
+  '说昨天那球压线了',
+];
+/** 演员表里没有名字的人：收货单上写个称呼 */
+const NAMELESS = ['陈先生', '林太太', '老周', '安娜', '小马', '罗先生', '苏女士', '大卫', '方阿姨', '凯文'];
 
 const TXT_POST: Record<ServicePost, string> = { desk: '前台', food: '餐车', pickle: '匹克球场', valet: '代客' };
 
@@ -58,6 +87,33 @@ const WAIT_OK = 30;
 
 /** 场景在 RegionJobs 上多给的几样（鸭子类型：没有就不用） */
 interface JobsExt {
+  /** 前台：签到的夹板纸、人当场说一句、拖东西（clubdesk/play.ts 的 deskGameJobs） */
+  signer?(
+    fn:
+      | ((
+          obj: THREE.Object3D,
+          o: { wave: boolean; names: boolean },
+        ) => Promise<{ ok: boolean; known?: boolean }> | null)
+      | null,
+  ): void;
+  say?(fn: ((obj: THREE.Object3D, text: string, mood?: string) => void) | null): void;
+  front?(n: number): readonly {
+    obj: THREE.Object3D;
+    need: 'none' | 'towel' | 'water';
+    wave: boolean;
+    checked: boolean;
+    got: boolean;
+    serve: boolean;
+  }[];
+  give?(obj: THREE.Object3D, kind: 'towel' | 'water', from: 'counter' | 'hand'): 'ok' | 'wrong' | '';
+  stackAt?(): THREE.Vector3 | null;
+  trayAt?(): THREE.Vector3 | null;
+  inDesk?(): boolean;
+  station?(): readonly [number, number];
+  tapGuest?(obj?: THREE.Object3D): void;
+  /** 餐车：手里那一杯递给 who；人当场说一句 */
+  deliverTo?(who: THREE.Object3D): 'ok' | 'wrong' | '';
+  setSay?(fn: ((obj: THREE.Object3D, text: string, mood?: string) => void) | null): void;
   /** 等着的人里该挂沙漏的那个（前台 = 队尾）；没有 = null */
   markAt?(): THREE.Object3D | THREE.Vector3 | null;
   /** 结果卡上说话的那位客人 */
@@ -66,8 +122,6 @@ interface JobsExt {
   orders?(): readonly { obj: THREE.Object3D; kind: 'hot' | 'cold' }[];
   /** 第二天来找总监的人（昨天那位不在附近时，场景放一位站着等的） */
   visitor?(on: boolean): THREE.Object3D | null;
-  /** 前台：叫得出名字 */
-  recognize?(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
 }
 
 interface PostView {
@@ -191,6 +245,8 @@ export function presentJobsService(host: GameHost): void {
   const tierOf = (p: ServicePost) => g.query<(p: PostId) => number>('s2.postTier', () => 0)(p);
   const isOpen = (p: ServicePost) => OPEN_SERVICE_POSTS.includes(p);
   const rng = g.rng('jobs-service');
+  /** 场景里的人当场说一句 → host.say（白底小气泡，直接看得见） */
+  const sayFn = (obj: THREE.Object3D, text: string, mood?: string) => host.say(obj, text, mood);
 
   const mem = Object.fromEntries(
     SERVICE_POSTS.map((p) => [
@@ -215,7 +271,16 @@ export function presentJobsService(host: GameHost): void {
   /** 头顶标记、左上的条都走注意力预算（host.attention）：等着的人 = 招揽（0），一班里的条 = 正在做的事（10） */
   const mark = (key: string, at: THREE.Object3D | THREE.Vector3 | null, icon?: string, tone?: 'loss' | 'plain') =>
     host.attention.mark(key, at, icon, { tone, priority: key.startsWith('js:order') ? 5 : 0 });
-  const bar = (spec: { icon: string; progress: number } | null) => host.attention.bar('js:shift', spec, 10);
+  /** 顶部窄条：这一波一共几件、做完几件（分段条，做完一件亮一格） */
+  const strip = (p: ServicePost | null, left = Number.NaN) => {
+    if (!p) {
+      host.strip('js:shift', null);
+      return;
+    }
+    const n = WAVE[p];
+    const done = Number.isFinite(left) ? Math.max(0, Math.min(n, n - left)) : 0;
+    host.strip('js:shift', { kind: 'segs', n, done, icon: VIEWS[p].icon }, 10);
+  };
   const waitVec = new Map<ServicePost, THREE.Vector3>();
 
   const tipped = new Set<string>();
@@ -298,8 +363,35 @@ export function presentJobsService(host: GameHost): void {
         }
         at = a;
       }
-      mark(`js:${p}`, at, 'jb-hourglass', late ? 'loss' : 'plain');
-    } else mark(`js:${p}`, null);
+      // 远处只看得见队伍（物品图标走近了才冒，见 tickNeeds）；队伍在画面外时边上一个指针（前台 = 签到本）
+      if (p === 'desk') {
+        mark(`js:${p}`, null);
+        host.attention.pointer(`js:${p}`, at, 'jb-sign', 0);
+      } else mark(`js:${p}`, at, 'jb-hourglass', late ? 'loss' : 'plain');
+    } else {
+      mark(`js:${p}`, null);
+      host.attention.pointer(`js:${p}`, null);
+    }
+  };
+
+  /**
+   * 前台：队伍最前面三位头上冒他要的东西（毛巾 / 水杯 / 签到本），总监走到接待位 NEED_NEAR 米以内才冒 —— 这就是派活。
+   * 拿到了 / 签完了就撤。柜台前那位排第一（priority 20），后面两位 10
+   */
+  const NEED_ICON = { towel: 'towel', water: 'cup', none: 'jb-sign' } as const;
+  const tickNeeds = () => {
+    const jobs = isOpen('desk') && view('desk')?.visible ? jobsOf('desk') : null;
+    const st = jobs?.station?.();
+    const me = host.director.position;
+    const near = !!st && Math.hypot(me.x - st[0], me.z - st[1]) <= NEED_NEAR;
+    const front = near ? (jobs?.front?.(3) ?? []) : [];
+    for (let i = 0; i < 3; i++) {
+      const m = front[i];
+      const want = m?.wave && !m.got && !(m.need === 'none' && m.checked);
+      host.attention.mark(`js:need${i}`, want && m ? m.obj : null, m ? NEED_ICON[m.need] : undefined, {
+        priority: m?.serve ? 20 : 10,
+      });
+    }
   };
 
   /** 餐车：每张挂着的单一个泡（冒热气的杯子 / 带冰块的杯子），等久了泡变红 */
@@ -356,7 +448,7 @@ export function presentJobsService(host: GameHost): void {
         seen: {},
       };
       if (takeOver) setOnce(p, 'staff', 1);
-      bar({ icon: VIEWS[p].icon, progress: 0 });
+      strip(p, v.jobs.probe()._left);
       return;
     }
   };
@@ -380,7 +472,7 @@ export function presentJobsService(host: GameHost): void {
   g.on('s1/shift-void', (ev) => {
     const p = ev.data?.post as PostId;
     if (!isServicePost(p)) return;
-    bar(null);
+    strip(null);
     shift = null;
   });
 
@@ -398,8 +490,8 @@ export function presentJobsService(host: GameHost): void {
     const elapsed = g.s.clock.minute - run.at;
     const { dims, pr } = dimsNow(p);
     shift.dims = dims;
-    // 条上只有岗位和时间：做得怎么样看队伍和人的脸色，不报分（review-2 第 0 条）
-    bar({ icon: VIEWS[p].icon, progress: Math.min(1, elapsed / def.len) });
+    // 顶上一条分段条：这一波办完几个亮几格（自己出力的计数）；做得怎么样看队伍和人的脸色，不报分（review-2 第 0 条）
+    strip(p, pr._left);
     // 第一次吃亏（场景里的人当场有反应；日志记规律）
     if (p === 'desk') {
       if ((pr._quit ?? 0) > 0) tip('desk.quit');
@@ -418,34 +510,80 @@ export function presentJobsService(host: GameHost): void {
     if (isWaveDone(p, dims, pr, tierOf(p))) finish(p, dims, elapsed);
   };
 
-  const showCard = async (game: Game, p: ServicePost, res: ShiftResult) => {
-    const def = POSTS_SERVICE[p];
-    if (!def) return;
-    // 等一下再出卡：收班那一下手指多半还按在动作键上，别一出来就被点掉
-    await new Promise((r) => setTimeout(r, 900));
-    const trainable = canTrain(game, p);
-    // 主角是一位客人的一句话（讲发生了什么）；星放小：总的和每项的都是一格小图标 + 小星
-    const line = guestLine(p, res.stars, res.dims);
+  /** 收班：完成小块（岗位 + 进账 + 小星，只在终点给一次）+ 这一波里一位客人当场说一句；能教人了，老员工过一会儿走来问你 */
+  const finishShow = (game: Game, p: ServicePost, res: ShiftResult) => {
+    host.done(TXT_POST[p], res.coins, { stars: res.stars, icon: VIEWS[p].icon });
     const who = jobsOf(p)?.guest?.() ?? null;
-    const pick = await kit.card({
-      icon: VIEWS[p].icon,
-      title: line,
-      who: who && host.cast?.idOf(who) ? who : undefined,
-      // 星只留一行三颗小星（每项的星不列）
-      rows: [{ icon: VIEWS[p].icon, stars: res.stars }],
-      coins: res.coins,
-      buttons: trainable
-        ? [
-            { id: 'train', label: TXT.train, icon: 'roster', gives: [{ icon: 'coin', value: -TRAIN_FEE }] },
-            { id: 'ok', label: TXT.ok, primary: true },
-          ]
-        : undefined,
-    });
-    if (pick === 'train' && train(game, p)) {
-      kit.stamp('roster', TXT.staffOn);
-      sync(p);
-    }
+    if (who?.visible)
+      host.say(who, guestLine(p, res.stars, res.dims), res.stars >= 3 ? 'happy' : res.stars <= 1 ? 'sad' : undefined);
+    if (canTrain(game, p)) offerMentor(p);
   };
+
+  // ── 教一个人：同岗的老员工当面来问（走来访，"!"；不占动作键），按钮上只写培训费 ──
+  const MENTOR_AT: Record<ServicePost, [number, number, number]> = {
+    desk: [57.9, 0, 11.5],
+    food: [-29.0, 0, -27.5],
+    pickle: [38.0, 0, 7.5],
+    valet: [64, 0, -1],
+  };
+  const mentorObj = new Map<ServicePost, THREE.Object3D>();
+  const mentorOffered = new Set<string>();
+  const mentorOut = (p: ServicePost) => {
+    const o = mentorObj.get(p);
+    if (!o) return;
+    mentorObj.delete(p);
+    setTimeout(() => o.removeFromParent(), 2600);
+  };
+  function offerMentor(p: ServicePost) {
+    const key = `${p}:${g.s.clock.day}`;
+    if (mentorOffered.has(key)) return;
+    mentorOffered.add(key);
+    let obj = mentorObj.get(p);
+    if (!obj) {
+      try {
+        obj = host.makePerson(null, 'adult');
+      } catch (e) {
+        console.warn('[jobs-service] mentor', e);
+        return;
+      }
+      obj.name = `js:mentor:${p}`;
+      const [x, y, z] = MENTOR_AT[p];
+      obj.position.set(x, y, z);
+      obj.rotation.y = -Math.PI * 0.75;
+      obj.userData.pose?.('idle');
+      host.scene.add(obj);
+      mentorObj.set(p, obj);
+    }
+    const who = obj;
+    host.visits.push({
+      id: `s1svc:mentor:${p}:${g.s.clock.day}`,
+      who,
+      f: 's1',
+      icon: 'roster',
+      expires: 240,
+      open: () => {
+        host.say(who, TXT.mentorAsk[p], '?');
+        void kit
+          .card({
+            icon: 'roster',
+            who,
+            buttons: [
+              { id: 'train', label: '', icon: 'roster', gives: [{ icon: 'coin', value: -TRAIN_FEE }] },
+              { id: 'no', label: '', icon: 'cross' },
+            ],
+          })
+          .then((pick) => {
+            const ok = pick === 'train' && train(g, p);
+            host.say(who, ok ? TXT.mentorYes : TXT.mentorNo, ok ? 'happy' : undefined);
+            if (ok) {
+              kit.stamp('roster', TXT.staffOn);
+              sync(p);
+            }
+            mentorOut(p);
+          });
+      },
+    });
+  }
 
   g.on('s1/shift-end', (ev) => {
     const res = ev.data as unknown as ShiftResult;
@@ -456,11 +594,11 @@ export function presentJobsService(host: GameHost): void {
     const worst = Object.entries(res.dims).sort((a, b) => a[1] - b[1])[0];
     if (res.stars === 3) remember(p, jobsOf(p)?.guest?.() ?? null, 'good');
     else if (worst && worst[1] < 0.6) remember(p, jobsOf(p)?.guest?.() ?? null, worst[0]);
-    bar(null);
+    strip(null);
     if (shift?.post === p) mem[p].done = shift.rush;
     shift = null;
     sync(p);
-    void showCard(g, p, res);
+    finishShow(g, p, res);
   });
 
   // 熟练：每个单位冒 +1；到档盖章（kit 自己排队）、换参数
@@ -486,21 +624,31 @@ export function presentJobsService(host: GameHost): void {
     if (isServicePost(p)) sync(p);
   });
 
-  // ── 叫得出名字（前台第 2 档）：见过的会员再来，签到前认一认 ──
+  // ── 签到 = 夹板纸上签一下（host.closeup，像快递的收货单）：这一波签过的一行行往下，最后一行是柜台前这位 + 一条签名线 ──
+  // 叫得出名字（前台第 2 档）：见过的会员再来，纸上他那一行不写名字，下面两张相近的脸 + 名字，勾一个再签
   const names = { tries: 0, right: 0 };
   /** 见过的人：总监在柜台给他签过到，就在演员表里记一条认识（人物卡第二层也看得到）；只有见过的才认得 */
   const SEEN_ICON = 'jb-desk';
-  const recognize = (obj: THREE.Object3D): Promise<boolean> | null => {
-    const cast = host.cast;
-    const id = cast?.idOf(obj) ?? null;
-    if (!cast || !id) return null;
-    if (!cast.learned(id).some((e) => e.icon === SEEN_ICON)) {
-      cast.learn(id, SEEN_ICON, '在前台签过到');
-      return null;
+  /** 这一波收货单上已经签了的（谁 · 什么事） */
+  let sheet: { wave: number; rows: { name: string; gag: string }[] } = { wave: -1, rows: [] };
+  const gagOf = new WeakMap<THREE.Object3D, { name: string; gag: string }>();
+  const lineOf = (obj: THREE.Object3D) => {
+    let l = gagOf.get(obj);
+    if (!l) {
+      const id = host.cast?.idOf(obj) ?? null;
+      const name = id
+        ? host.cast?.nameOf(id) || NAMELESS[Math.floor(rng() * NAMELESS.length)]
+        : NAMELESS[Math.floor(rng() * NAMELESS.length)];
+      l = { name, gag: GAGS[Math.floor(rng() * GAGS.length)] };
+      gagOf.set(obj, l);
     }
-    const me = cast.person(id);
-    if (!me) return null;
-    // 诱饵：附近的人里长得最像的那个（同肤色、同发色、同发型、同衣服色各算一分）
+    return l;
+  };
+  /** 两张相近的脸（叫得出名字）：附近的人里长得最像的那个当诱饵；没有 = null（照常签） */
+  const decoyFor = (id: string): string | null => {
+    const cast = host.cast;
+    const me = cast?.person(id);
+    if (!cast || !me) return null;
     let best: { id: string; s: number } | null = null;
     for (const b of cast.bound()) {
       if (b.id === id || b.kind === 'director') continue;
@@ -517,31 +665,223 @@ export function presentJobsService(host: GameHost): void {
         rng() * 0.3;
       if (!best || s > best.s) best = { id: b.id, s };
     }
-    if (!best) return null;
-    const decoy = cast.person(best.id);
-    if (!decoy) return null;
-    const opts = [
-      { id, p: me },
-      { id: best.id, p: decoy },
-    ];
-    if (rng() < 0.5) opts.reverse();
-    for (const o of opts) faceIcon(o.id, o.p.look, o.p.age);
-    return kit
-      .card({
-        icon: 'jb-desk',
-        buttons: opts.map((o) => ({ id: o.id, label: cast.nameOf(o.id), icon: `jb-face-${o.id}` })),
-      })
-      .then((pick) => {
-        const ok = pick === id;
+    return best?.id ?? null;
+  };
+  const signer = (obj: THREE.Object3D, o: { wave: boolean; names: boolean }) => {
+    const cast = host.cast;
+    const id = cast?.idOf(obj) ?? null;
+    const wave = g.s.clock.day * 10 + mem.desk.rush;
+    if (sheet.wave !== wave) sheet = { wave, rows: [] };
+    const me = lineOf(obj);
+    const items: CloseupItem[] = [];
+    // 收货单：上面几行是这一波签过的（只留最近三行），签过的打勾
+    for (const r of sheet.rows.slice(-3))
+      items.push({ kind: 'row', icon: 'jb-sign', text: `${r.name} · ${r.gag}`, value: '✓' });
+    if (sheet.rows.length) items.push({ kind: 'rule' });
+    // 叫得出名字：他来过（演员表里有"在前台签过到"）→ 他那一行不写名字，下面两张脸勾一个
+    const seen = !!id && !!cast?.learned(id).some((e) => e.icon === SEEN_ICON);
+    const decoy = o.names && seen && id ? decoyFor(id) : null;
+    let opts: string[] = [];
+    if (decoy && id && cast) {
+      opts = rng() < 0.5 ? [id, decoy] : [decoy, id];
+      items.push({ kind: 'row', text: `??? · ${me.gag}` });
+      for (const oid of opts) {
+        const pp = cast.person(oid);
+        if (pp) faceIcon(oid, pp.look, pp.age);
+        items.push({ kind: 'check', id: oid, icon: `jb-face-${oid}`, text: cast.nameOf(oid) });
+      }
+    } else items.push({ kind: 'row', text: `${me.name} · ${me.gag}` });
+    items.push({ kind: 'sign', id: 'sig' });
+    return host
+      .closeup({ f: 's1', surface: 'paper', icon: 'jb-sign', items, auto: true })
+      .then((r): { ok: boolean; known?: boolean } => {
+        if (!r.ok || !r.signed.includes('sig')) return { ok: false };
+        sheet.rows.push(me);
+        if (!opts.length) {
+          if (id && cast && !seen) cast.learn(id, SEEN_ICON, '在前台签过到');
+          return { ok: true };
+        }
+        // 勾了一个、勾对了 = 认得；没勾 / 勾错 / 两个都勾 = 认错（他当场一句）
+        const ok = r.checked.length === 1 && r.checked[0] === id;
         names.tries++;
         if (ok) names.right++;
-        cast.nudge(id, ok ? 0.4 : -0.3, ok ? '总监叫出了我的名字' : '总监把我认成了别人');
-        // 学到的认识：这个人在乎你记不记得他（人物卡第二层攒下来）
-        if (!ok) cast.learn(id, 'heart', '记性：认错了他，他会不高兴');
+        if (cast && id) {
+          cast.nudge(id, ok ? 0.4 : -0.3, ok ? '总监叫出了我的名字' : '总监把我认成了别人');
+          if (!ok) cast.learn(id, 'heart', '记性：认错了他，他会不高兴');
+        }
         tip(ok ? 'desk.namesOk' : 'desk.names');
-        return ok;
+        return { ok: true, known: ok };
       });
   };
+
+  // ── 递东西 = 拖（review-3 第十条）：柜台上那叠毛巾 / 托盘上的水杯 / 手里那一样，按住拖到客人身上 ──
+  // 拖到他身上：要的对，他接过去说一句；不对，他"……"不要（东西回到原处）。递得着柜台前那位和后面一位（≤ 3.2 米）
+  const HAND_REACH = 3.2;
+  const deskJobs = () => (isOpen('desk') && view('desk')?.visible ? jobsOf('desk') : null);
+  const giveTo = (obj: THREE.Object3D, kind: 'towel' | 'water', from: 'counter' | 'hand'): boolean => {
+    const r = deskJobs()?.give?.(obj, kind, from) ?? '';
+    if (r === 'ok') return true;
+    // 不在队里的人：看一眼，不要
+    if (r === '') host.say(obj, '……', '?');
+    return false;
+  };
+  host.handTargets((thing) => {
+    if (thing !== 'towel' && thing !== 'water') return [];
+    return (deskJobs()?.front?.(2) ?? []).map((m, i) => ({ id: `desk:q${i}`, obj: m.obj }));
+  });
+  for (const [kind, icon] of [
+    ['towel', 'towel'],
+    ['water', 'cup'],
+  ] as const) {
+    host.handoff({
+      id: `js:desk-${kind}`,
+      thing: kind,
+      icon,
+      at: () => (kind === 'towel' ? deskJobs()?.stackAt?.() : deskJobs()?.trayAt?.()) ?? null,
+      px: 40,
+      reach: HAND_REACH,
+      // 站在柜台里、空着手（手里有东西时拖手里那一样）
+      can: (st) => !st.held && !st.busy && !!deskJobs()?.inDesk?.(),
+      give: (to) => giveTo(to.obj, kind, 'counter'),
+    });
+    host.handoff({
+      id: `js:desk-held-${kind}`,
+      thing: kind,
+      icon,
+      held: kind === 'towel' ? 'tw1-' : 'cup1-',
+      reach: HAND_REACH,
+      give: (to) => giveTo(to.obj, kind, 'hand'),
+    });
+  }
+  // 餐车：端着的那一杯拖到点了单的客人身上
+  const foodJobs = () => (isOpen('food') && view('food')?.visible ? jobsOf('food') : null);
+  host.handTargets((thing) =>
+    thing === 'cup' ? (foodJobs()?.orders?.() ?? []).map((o, i) => ({ id: `food:o${i}`, obj: o.obj })) : [],
+  );
+  host.handoff({
+    id: 'js:food-cup',
+    thing: 'cup',
+    icon: 'cup',
+    held: 'food-cup',
+    // 客人坐在长凳上、隔着桌子：走到他那张桌边（≤ 3.2 米）再拖；远处的人不出圈（座位上人多，全出圈就乱了）
+    reach: HAND_REACH,
+    give: (to) => {
+      const r = foodJobs()?.deliverTo?.(to.obj) ?? '';
+      if (r === 'ok') return true;
+      if (r === '') host.say(to.obj, '……', '?');
+      return false;
+    },
+  });
+
+  // ── 餐车：端着一杯点一位点了单的客人 = 走到他桌边递给他（对不对看他的反应） ──
+  const fv = new THREE.Vector3();
+  let foodWho: THREE.Object3D | null = null;
+  host.tap.register({
+    id: 'js:food-guest',
+    priority: 25,
+    hit(x, y, w, h) {
+      const jobs = foodJobs();
+      if (!jobs?.orders || !jobs.deliverTo || host.play.isBusy()) return null;
+      if (!(host.play.held()?.id ?? '').startsWith('food-cup')) return null;
+      for (const o of jobs.orders()) {
+        if (!o.obj.visible) continue;
+        o.obj.getWorldPosition(fv);
+        const a = host.play.project(fv, w, h);
+        fv.y += 1.5;
+        const b = host.play.project(fv, w, h);
+        const vx = b.x - a.x;
+        const vy = b.y - a.y;
+        const L = vx * vx + vy * vy || 1;
+        const k = THREE.MathUtils.clamp(((x - a.x) * vx + (y - a.y) * vy) / L, 0, 1);
+        if (Math.hypot(x - (a.x + vx * k), y - (a.y + vy * k)) < 28) {
+          const who = o.obj;
+          // reach.at() 在命中之后马上问：先记下点的是谁
+          foodWho = who;
+          return () => {
+            const r = jobs.deliverTo?.(who) ?? '';
+            if (r === '') host.say(who, '……', '?');
+          };
+        }
+      }
+      return null;
+    },
+    reach: {
+      at: () => (foodWho ?? host.director).getWorldPosition(fv),
+      // 隔着桌子；他在座位上挪一下也还够得着
+      radius: 2.8,
+    },
+  });
+
+  // 餐车高峰里点咖啡车 / 鲜果水窗口 = 走过去取一杯（窗口一带也是 S9 摊位钱柜的点击区，高峰里先给取饮料）
+  const wv = new THREE.Vector3();
+  let winKind: 'hot' | 'cold' = 'hot';
+  const winOf = (k: 'hot' | 'cold') => host.play.get(`clubfood:food-fetch-${k}`) ?? host.play.get(`food-fetch-${k}`);
+  host.tap.register({
+    id: 'js:food-window',
+    priority: 22,
+    hit(x, y, w, h) {
+      if (!foodJobs()?.orders?.().length || host.play.held() || host.play.isBusy()) return null;
+      for (const k of ['hot', 'cold'] as const) {
+        const it = winOf(k);
+        if (!it) continue;
+        const p = host.play.project(it.at(), w, h);
+        if (Math.hypot(p.x - x, p.y - y) < 36) {
+          winKind = k;
+          return () => {
+            const i = winOf(k);
+            if (i?.onUse && (i.canUse?.(host.play.state()) ?? true)) i.onUse(host.play);
+          };
+        }
+      }
+      return null;
+    },
+    reach: {
+      at: () => winOf(winKind)?.at() ?? wv.copy(host.director.position),
+      radius: 1.6,
+      stand: () => winOf(winKind)?.stand?.() ?? null,
+    },
+  });
+
+  // ── 点柜台前那位（或后面一位）= 走进柜台、对他动手（手里有东西 = 递给他；要签到 = 开收货单）──
+  const STAND = new THREE.Vector3();
+  const hv = new THREE.Vector3();
+  host.tap.register({
+    id: 'js:desk-guest',
+    priority: 25,
+    hit(x, y, w, h) {
+      const jobs = deskJobs();
+      if (!jobs?.front || !jobs.tapGuest || host.play.isBusy()) return null;
+      // 手里是一摞毛巾 / 一托盘水（要放回柜台）：点到的是柜台，不是他
+      const held = host.play.held()?.id ?? '';
+      if (held && !held.startsWith('tw1-') && !held.startsWith('cup1-')) return null;
+      for (const m of jobs.front(2)) {
+        if (!m.obj.visible) continue;
+        // 只有柜台前那位；后面那位只在手里有东西时（递给他）
+        if (!m.serve && !held) continue;
+        m.obj.getWorldPosition(hv);
+        const a = host.play.project(hv, w, h);
+        hv.y += 1.7;
+        const b = host.play.project(hv, w, h);
+        const vx = b.x - a.x;
+        const vy = b.y - a.y;
+        const L = vx * vx + vy * vy || 1;
+        const k = THREE.MathUtils.clamp(((x - a.x) * vx + (y - a.y) * vy) / L, 0, 1);
+        if (Math.hypot(x - (a.x + vx * k), y - (a.y + vy * k)) < 28) {
+          const obj = m.obj;
+          return () => jobs.tapGuest?.(obj);
+        }
+      }
+      return null;
+    },
+    reach: {
+      at: () => {
+        const st = deskJobs()?.station?.() ?? [0, 0];
+        return STAND.set(st[0], 0, st[1]);
+      },
+      radius: 0.8,
+      stand: () => deskJobs()?.station?.() ?? null,
+    },
+  });
 
   // 一班里总监在岗位上：场景里的人不抢动作键、点屏幕不选人
   host.cast?.mute(() => {
@@ -559,7 +899,11 @@ export function presentJobsService(host: GameHost): void {
     const p = POST_OF_REGION[id];
     if (!p || !isOpen(p)) return;
     applyTunes(p);
-    if (p === 'desk') jobsOf(p)?.recognize?.(recognize);
+    if (p === 'desk') {
+      jobsOf(p)?.signer?.(signer);
+      jobsOf(p)?.say?.(sayFn);
+    }
+    if (p === 'food') jobsOf(p)?.setSay?.(sayFn);
     mem[p].crowd = -1;
     mem[p].staff = -1;
     mem[p].impatient = -1;
@@ -574,30 +918,31 @@ export function presentJobsService(host: GameHost): void {
     tomorrow.set(p, { who: id, what, day: g.s.clock.day });
   }
   const NEXT_SAY: Record<ServicePost, Record<string, string>> = {
+    // 当场一句（host.say ≤ 12 字）
     desk: {
-      good: '昨天一进门就办好了，今天我把球友也叫来了',
-      served: '昨天排到最后，还是我自己签的名',
-      towel: '昨天没拿到毛巾，湿着打了一场',
-      water: '昨天水桶是空的，渴了一下午',
-      names: '你昨天把我认成别人了',
-      needs: '昨天我要的东西到底没拿到',
-      missed: '昨天高峰的时候前台一个人都没有',
+      good: '昨天真快，我叫了*球友*',
+      served: '昨天还是我*自己签*的',
+      towel: '昨天湿着打了一场',
+      water: '昨天渴了一下午',
+      names: '你昨天*认错*我了',
+      needs: '昨天要的到底没*拿到*',
+      missed: '昨天前台*没人*啊',
     },
     food: {
-      good: '昨天那杯来得正是时候',
-      served: '我昨天要的那杯一直没来',
-      temp: '昨天那杯端来都温了',
-      tidy: '昨天桌上全是别人的盘子',
-      missed: '昨天午饭想喝点什么都没人管',
+      good: '昨天那杯正是*时候*',
+      served: '昨天那杯一直没来',
+      temp: '昨天那杯端来都*温*了',
+      tidy: '昨天桌上全是*盘子*',
+      missed: '昨天餐车*没人*管',
     },
     pickle: {
-      good: '昨天那网绷得真好，打得痛快',
-      net: '昨天那网软塌塌的，球都不过',
-      balls: '昨天场上一地球，差点崴了脚',
-      shade: '昨天看台晒得坐不住',
-      missed: '昨天匹克球场一直没人收拾，我们白等了',
+      good: '昨天那网绷得*真好*',
+      net: '昨天那网*软塌塌*的',
+      balls: '昨天一地的*球*',
+      shade: '昨天看台*晒*死了',
+      missed: '昨天球场*没人*管',
     },
-    valet: { good: '谢谢', missed: '昨天门口堵了好久' },
+    valet: { good: '谢谢', missed: '昨天门口*堵*了好久' },
   };
   /** 天亮以后把昨天记下的来访放进队列（场景接上了才放：他得站在那儿） */
   const due = new Map<ServicePost, { who: string; what: string; day: number }>();
@@ -629,14 +974,9 @@ export function presentJobsService(host: GameHost): void {
             cast.nudge(id, good ? 0.4 : -0.4, line);
             cast.learn(id, VIEWS[p].icon, good ? `记得你${TXT_POST[p]}办得好` : `在意${TXT_POST[p]}：${line}`);
           }
-          void kit
-            .card({
-              icon: VIEWS[p].icon,
-              who: id ?? undefined,
-              title: line,
-              buttons: [{ id: 'ok', label: TXT.ok, primary: true }],
-            })
-            .then(() => jobs.visitor?.(false));
+          // 不出卡：他当场说一句（表情），说完走开
+          host.say(who, line, good ? 'happy' : 'sad', { sec: 3.2 });
+          setTimeout(() => jobs.visitor?.(false), 3200);
         },
       });
     }
@@ -660,6 +1000,7 @@ export function presentJobsService(host: GameHost): void {
       syncT = 0.25;
       for (const p of OPEN_SERVICE_POSTS) sync(p);
       tickOrders();
+      tickNeeds();
       tryStart();
       if (due.size) pushDue();
     }
@@ -769,6 +1110,22 @@ function registerServiceIcons() {
       '..BbbbbbbB..',
       '...BbbbbB...',
       '...nnnnnn...',
+    ),
+    // 签到本（夹板 + 一张纸 + 几行字）：柜台前那位只要签到
+    'jb-sign': S(
+      '....SSSS....',
+      '.TTTSssSTTT.',
+      '.TWWWWWWWWT.',
+      '.TWnnnnnWWT.',
+      '.TWWWWWWWWT.',
+      '.TWnnnnWWWT.',
+      '.TWWWWWWWWT.',
+      '.TWnnnnnnWT.',
+      '.TWWWWWWWWT.',
+      '.TWWWWWnnWT.',
+      '.TWWWWWWWWT.',
+      '.TTTTTTTTTT.',
+      '..tttttttt..',
     ),
     'jb-hourglass': S(
       'TTTTTTTTTT',

@@ -75,6 +75,15 @@ const WALK_INS: [number, number][] = [
   [48, 1],
   [72, 2],
 ];
+/** 游戏层接上以后人当场说的一句（host.say，≤ 12 字；*词* 标红） */
+const SAY = {
+  towel: '正要这个，*毛巾*',
+  water: '正渴着，*水*',
+  wrong: '……',
+  signed: '谢了',
+  known: '你还记得我！',
+  notMe: '我不是他……',
+};
 /** 台面毛巾最多几条 */
 const STACK_MAX = 5;
 /** 毛巾车一次拿几条（大毛巾车 5 条：游戏层 tune('desk.armful')） */
@@ -173,12 +182,46 @@ export interface DeskGame {
   /** 总监干完一件活（不算员工、签到机） */
   onChore(cb: (kind: string) => void): void;
   /**
-   * 叫得出名字（'desk.names' 1）：签到前问一下游戏层这个人认不认得（返回 null = 不用认，直接签）。
-   * 认对了他很高兴，认错了他不高兴（演出在这里只按 ok 换一句话）
+   * 签到 = 游戏层开一张夹板纸（host.closeup，像快递收货单：这一波签过的一行行往下，最后一行是他、一条签名线）。
+   * fn 返回 null = 不用纸，直接签（独立页面）。ok = 签上了；known = 叫得出名字（'desk.names' 1）时纸上认对了 / 认错了 / 没认
    */
-  setRecognize(fn: ((obj: THREE.Object3D) => Promise<boolean> | null) | null): void;
+  setSigner(fn: Signer | null): void;
+  /** 人当场说的一句交给游戏层（host.say）；null = 照旧 play.say */
+  setSay(fn: ((obj: THREE.Object3D, text: string, mood?: string) => void) | null): void;
+  /** 队伍最前面 n 个人（0 = 柜台前那位）：要什么、签了没、拿到了没（头上的物品图标、拖东西的目标用） */
+  front(n: number): DeskFront[];
+  /**
+   * 把东西递给队里的 obj：from = 'counter'（从柜台台面那叠 / 托盘上拖过去，台面少一样）或 'hand'（手里那一样，递对了离手）。
+   * 对了他拿着走（顺手签上），错了他"……"不要（东西还在原处）。'' = 他不在队里 / 台面没了
+   */
+  give(obj: THREE.Object3D, kind: 'towel' | 'water', from: 'counter' | 'hand'): 'ok' | 'wrong' | '';
+  /** 台面那叠毛巾的顶 / 托盘上的水杯（世界点；没了 = null）：拖东西的起点 */
+  stackAt(): THREE.Vector3 | null;
+  trayAt(): THREE.Vector3 | null;
+  /** 总监站在接待位上（够得着台面；拖台面上的东西要站在这儿） */
+  inDesk(): boolean;
+  /** 接待位（世界 x, z） */
+  station(): V2;
+  /** 点柜台前那位 / 台面上的夹板（总监已经在接待位上）：手里有东西 = 递给他；要签到的 = 开夹板纸 */
+  tapGuest(obj?: THREE.Object3D): void;
   /** 员工、签到机、毛巾架的挡路圆 */
   obstacles(): { x: number; z: number; r: number }[];
+}
+
+/** 签到的夹板纸（游戏层开）：obj = 柜台前那位；names = 叫得出名字那一档开着 */
+export type Signer = (
+  obj: THREE.Object3D,
+  o: { wave: boolean; names: boolean },
+) => Promise<{ ok: boolean; known?: boolean }> | null;
+
+export interface DeskFront {
+  obj: THREE.Object3D;
+  need: 'none' | 'towel' | 'water';
+  wave: boolean;
+  checked: boolean;
+  got: boolean;
+  /** 站在柜台前（签到位） */
+  serve: boolean;
 }
 
 export interface DeskLife {
@@ -323,8 +366,11 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       p.obj.userData.pose?.(name, ph);
     }
   };
-  const say = (p: Person, text: string, sec = 2.2) => {
-    play?.say(p.obj, text, sec);
+  /** 游戏层接上以后：人当场说的一句走游戏层（host.say：白底小气泡 + 表情，直接看得见）；没接就是 play.say（像素 HUD 的心情泡） */
+  let sayHook: ((obj: THREE.Object3D, text: string, mood?: string) => void) | null = null;
+  const say = (p: Person, text: string, sec = 2.2, mood?: string) => {
+    if (sayHook && ctl.on) sayHook(p.obj, text, mood);
+    else play?.say(p.obj, text, sec);
   };
   const spawnMember = (x: number, z: number): Member => {
     let m = pool.pop();
@@ -485,7 +531,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
             pose(m, 'ready');
             if (now > m.fidget) {
               m.fidget = now + 6 + rnd() * 4;
-              if (i === q.length - 1) say(m, q.length >= 7 ? '还要多久？' : '排好长…', 2.2);
+              if (i === q.length - 1) say(m, q.length >= 7 ? '还要多久？' : '排好长…', 2.2, 'wait');
             }
           } else {
             pose(m, 'idle');
@@ -516,7 +562,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       else if (now - s0.towelSince > 12) {
         s0.towelSince = -1;
         tally.unmet++;
-        say(s0, '…', 1.4);
+        say(s0, '……', 1.4, 'sad');
         spawn(afterServe(s0));
       }
     }
@@ -532,7 +578,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     if (s0?.state === 'serve' && !s0.checked && !atDesk() && s0.waitT > 6 && now > s0.fidget) {
       s0.fidget = now + 7;
       counter?.userData.ding?.();
-      say(s0, '有人吗？', 2);
+      say(s0, '有人吗？', 2, '?');
     }
   };
 
@@ -541,12 +587,11 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   const flying: { obj: THREE.Object3D; from: THREE.Vector3; m: Member; t: number }[] = [];
   const shoulder = new THREE.Vector3(0.2, 1.22, -0.02);
   /** 台面上一条毛巾飞过柜台搭到会员肩上 */
-  const handTowel = (m: Member) => {
+  const handTowel = (m: Member, at?: THREE.Vector3) => {
     const obj = buildTowel(ctx);
     obj.scale.setScalar(0.85);
     scene.add(obj);
-    const from = STACK.clone();
-    from.y += towels() * towelH;
+    const from = at?.clone() ?? STACK.clone().setY(STACK.y + towels() * towelH);
     flying.push({ obj, from, m, t: 0 });
     m.hasTowel = true;
   };
@@ -569,8 +614,8 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   };
   /** 签到（一下）：按铃、对勾；台面有毛巾就递一条。返回做了什么。by = 谁签的（只有总监签的报给游戏层） */
   /** known：叫得出名字时认对了（true）/ 认错了（false）/ 没认（undefined） */
-  const serveNow = (by: 'director' | 'staff' = 'director', known?: boolean): string => {
-    const m = queue().find((q) => q.state === 'serve');
+  const serveNow = (by: 'director' | 'staff' = 'director', known?: boolean, who?: Member): string => {
+    const m = who ?? queue().find((q) => q.state === 'serve');
     if (!m) return '';
     let what = '';
     if (!m.checked) {
@@ -578,7 +623,10 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       counter?.userData.ding?.();
       served++;
       what = '签到';
-      say(m, known === true ? '♥' : known === false ? '……' : '✓', 1.4);
+      if (known === true) say(m, SAY.known, 1.4, 'heart');
+      else if (known === false) say(m, SAY.notMe, 1.4, 'grr');
+      else if (!ctl.on) say(m, '✓', 1.4);
+      else if (!m.wave || m.need === 'none') say(m, SAY.signed, 1.4, 'happy');
       if (by === 'director') {
         if (m.wave) tally.signed++;
         chore('desk.checkin');
@@ -602,19 +650,26 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
    * 递东西（这一波）：kind = 手里拿的。没签到的顺手签上；对了他高兴（♥）、拿着走，错了他"……"不要（东西还在你手上）。
    * 返回 'ok' | 'wrong' | ''（没人）
    */
-  const giveThing = (kind: 'towel' | 'water', known?: boolean): 'ok' | 'wrong' | '' => {
-    const m = queue().find((q) => q.state === 'serve');
-    if (!m) return '';
-    if (!m.checked) serveNow('director', known);
-    if (m.need !== kind || m.got || !m.wave) {
+  const giveThing = (
+    kind: 'towel' | 'water',
+    known?: boolean,
+    who?: Member,
+    from?: THREE.Vector3,
+  ): 'ok' | 'wrong' | '' => {
+    const m = who ?? queue().find((q) => q.state === 'serve');
+    if (!m || m.state === 'after') return '';
+    // 递错了（或者他不要东西）：看一眼，不要；不顺手签（东西还在原处）。这一波以外的人（平时）：没毛巾的都收一条毛巾
+    const right = m.wave ? m.need === kind && !m.got : kind === 'towel' && !m.hasTowel;
+    if (!right) {
       tally.wrong++;
-      say(m, '……', 1.4);
+      say(m, SAY.wrong, 1.4, '?');
       return 'wrong';
     }
+    if (!m.checked) serveNow('director', known, m);
     m.got = true;
     if (m.wave) tally.met++;
     if (kind === 'towel') {
-      handTowel(m);
+      handTowel(m, from);
       setSweat(m, false);
       chore('desk.towel');
     } else {
@@ -622,7 +677,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       m.obj.userData.setProp?.('cup');
       chore('water.refill');
     }
-    say(m, '♥', 1.2);
+    say(m, kind === 'towel' ? SAY.towel : SAY.water, 1.2, 'happy');
     spawn(afterServe(m));
     return 'ok';
   };
@@ -630,7 +685,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   const selfSign = (m: Member) => {
     m.checked = true;
     if (m.wave) tally.quit++;
-    say(m, '算了…', 1.6);
+    say(m, '算了…', 1.6, 'tired');
     spawn(afterServe(m));
   };
   /** 等着要毛巾的（签过到、台面没毛巾） */
@@ -784,8 +839,8 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   let cups = 0;
   let choreCb: ((kind: string) => void) | null = null;
   const chore = (kind: string) => choreCb?.(kind);
-  /** 叫得出名字：签到前问游戏层认不认得 */
-  let recognize: ((obj: THREE.Object3D) => Promise<boolean> | null) | null = null;
+  /** 签到的夹板纸（游戏层）；开着时柜台前那位不会等烦了自己签走 */
+  let signer: Signer | null = null;
   let recognizing = false;
   /** 这一波最近离开柜台的那位（结果卡上说话的人） */
   let lastGuest: THREE.Object3D | null = null;
@@ -895,6 +950,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     cupMeshes.push(c);
   }
   tray.position.set(BELL.x, BELL.y - 0.06, BELL.z + 0.0);
+  const TRAY_AT = tray.position.clone().setY(tray.position.y + 0.1);
   ctx.mats.prepare(tray);
   scene.add(tray);
   tray.visible = false;
@@ -916,6 +972,18 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   scanner.visible = false;
   ctx.mats.prepare(scanner);
   scene.add(scanner);
+  // 签到本：铃北边台面上一块夹板（游戏层接上才摆；点它 = 签到）
+  const clip = new THREE.Group();
+  clip.name = 'desk:clipboard';
+  clip.add(mesh(new THREE.BoxGeometry(0.26, 0.02, 0.34), 'timber', 0, 0.01, 0));
+  clip.add(mesh(new THREE.BoxGeometry(0.22, 0.012, 0.28), 'clothWhite', 0, 0.026, 0.02));
+  clip.add(mesh(new THREE.BoxGeometry(0.1, 0.03, 0.04), 'ironwork', 0, 0.035, -0.15));
+  clip.position.set(BELL.x - 0.05, BELL.y - 0.08, BELL.z - 0.42);
+  clip.rotation.y = 0.25;
+  clip.visible = false;
+  ctx.mats.prepare(clip);
+  scene.add(clip);
+  const CLIP_AT = clip.position.clone().setY(clip.position.y + 0.05);
   // 自助签到机：排队那条引导道东边、大门里（立柱 + 斜屏）
   const KIOSK_AT: V2 = [59.15, 6.9];
   const KIOSK_STAND: V2 = [58.45, 6.95];
@@ -1059,7 +1127,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     yield* face(m, P / 2);
     yield* act(m, 'pickup', 1.2, 0.6, () => {
       m.checked = true;
-      say(m, '✓', 1.2);
+      say(m, '✓', 1.2, 'happy');
     });
     yield* afterServe(m);
   }
@@ -1149,6 +1217,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     },
     tune(key, v) {
       ctl.on = true;
+      clip.visible = true;
       if (key === 'desk.rush') ctl.rush = !!v;
       else if (key === 'desk.mess') startWave(Math.max(1, Math.round(v)));
       else if (key === 'desk.crowd') {
@@ -1181,8 +1250,55 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     onChore(cb) {
       choreCb = cb;
     },
-    setRecognize(fn) {
-      recognize = fn;
+    setSigner(fn) {
+      signer = fn;
+    },
+    setSay(fn) {
+      sayHook = fn;
+    },
+    front(n) {
+      return queue()
+        .sort((a, b) => a.s - b.s)
+        .slice(0, n)
+        .map((m) => ({
+          obj: m.obj,
+          need: m.need,
+          wave: m.wave,
+          checked: m.checked,
+          got: m.got,
+          serve: m.state === 'serve',
+        }));
+    },
+    give(obj, kind, from) {
+      const m = queue().find((q) => q.obj === obj);
+      if (!m || !play) return '';
+      if (from === 'counter' && (kind === 'towel' ? towels() : cups) <= 0) return '';
+      const hand = from === 'hand' ? play.director.position.clone().setY(play.director.position.y + 1.1) : undefined;
+      const r = giveThing(kind, undefined, m, hand);
+      if (r === 'ok') {
+        if (from === 'counter') {
+          if (kind === 'towel') setTowels(towels() - 1);
+          else setCups(cups - 1);
+        } else play.take()?.remove();
+      }
+      return r;
+    },
+    stackAt() {
+      if (towels() <= 0) return null;
+      return STACK.clone().setY(STACK.y + towels() * towelH);
+    },
+    trayAt() {
+      if (!ctl.on || cups <= 0) return null;
+      return tray.position.clone().setY(tray.position.y + 0.12);
+    },
+    inDesk: () => {
+      const [x, z] = dirXZ();
+      // 站在接待位上（不是刚进口子）：口子里按住往站位走时手指正好按在那叠毛巾上，不能把这一下当成拖毛巾
+      return x < COUNTER.east.x0 && Math.hypot(x - SPOTS.deskStand[0], z - SPOTS.deskStand[1]) < 1.0;
+    },
+    station: () => SPOTS.deskStand,
+    tapGuest(obj) {
+      if (play) tapGuest(play, obj);
     },
     obstacles: () => {
       const out: { x: number; z: number; r: number }[] = [];
@@ -1259,6 +1375,66 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
   const heldKind = (s: { held: { id: string } | null }): 'towel' | 'water' | null =>
     s.held?.id.startsWith('tw1-') ? 'towel' : s.held?.id.startsWith('cup1-') ? 'water' : null;
 
+  /** 签到：有游戏层的夹板纸就开纸（签上了再按铃），没有就直接签 */
+  function openSign(pp: Play): boolean {
+    const m = queue().find((q) => q.state === 'serve');
+    if (!m || recognizing || m.checked) return false;
+    const go = (known?: boolean) =>
+      pp.busy({
+        name: 'serve',
+        // 纸上已经签过了：只剩按铃那一下（扫码枪那一档更快）
+        dur: signer ? 0.4 * ctl.serveDur : ctl.serveDur,
+        pose: 'idle',
+        face: m.obj.position,
+        mid: () => {
+          const w = serveNow('director', known, m.state === 'serve' ? m : undefined);
+          if (w && !ctl.on) pp.toast(`${w} ✓ 今天第 ${served} 位`);
+        },
+      });
+    const ask = signer?.(m.obj, { wave: m.wave, names: ctl.names }) ?? null;
+    if (!ask) {
+      go();
+      return true;
+    }
+    recognizing = true;
+    void ask.then(
+      (r) => {
+        recognizing = false;
+        if (r.ok && m.state === 'serve' && !m.checked) go(r.known);
+      },
+      () => {
+        recognizing = false;
+      },
+    );
+    return true;
+  }
+  /** 手里那一样递给 m（动作键 / 点他）：对了离手 */
+  function giveHeld(pp: Play, m: Member) {
+    const hk = heldKind(pp.state());
+    if (!hk) return;
+    const it = pp.held();
+    pp.busy({
+      name: 'give',
+      dur: 0.45,
+      pose: 'pickup',
+      face: m.obj.position,
+      mid: () => {
+        if (giveThing(hk, undefined, m, pp.director.position.clone().setY(pp.director.position.y + 1.1)) === 'ok')
+          it?.remove();
+      },
+    });
+  }
+  /** 点柜台前那位（或 q1）/ 台面上的夹板：手里有东西 = 递给他；空手、他要签到 = 开夹板纸；他要东西 = 站好了等你拖过去 */
+  function tapGuest(pp: Play, obj?: THREE.Object3D) {
+    const m = obj ? queue().find((q) => q.obj === obj) : queue().find((q) => q.state === 'serve');
+    if (!m) return;
+    if (ctl.on && heldKind(pp.state())) {
+      giveHeld(pp, m);
+      return;
+    }
+    if (m.state === 'serve' && !m.checked && (!m.wave || m.need === 'none' || !ctl.on)) openSign(pp);
+  }
+
   // ── 玩法模式的互动点（同 id 替换 play.ts 的样板） ──
   const attachPlay = (p: Play) => {
     play = p;
@@ -1288,9 +1464,11 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     // 签到 / 递毛巾：站在柜台转角里
     p.add({
       id: 'desk-serve',
-      at: () => BELL,
-      // 高过来访（3）：一班里柜台的活不让给"听听 / 和 X 说话"
-      priority: 4,
+      // 台面上的夹板（签到本）：点它 = 走进柜台、开签到的纸
+      at: () => (ctl.on ? CLIP_AT : BELL),
+      // 游戏层的动作一律 3（INTEG-2）；来访不再占动作键
+      priority: 3,
+      tool: 'tw1-',
       // 铃在东段台面上（离接待位 ≈ 1 米）
       radius: 1.3,
       stand: () => SPOTS.deskStand,
@@ -1303,53 +1481,40 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
         if (ctl.on) return '等下一位';
         return !m.hasTowel && towels() > 0 ? '递毛巾' : '';
       },
-      canUse: (s) => s.x < COUNTER.east.x0 && (!s.held || (ctl.on && !!heldKind(s))),
+      // 柜台里面才能签（动作键只在柜台里出）；离柜台远的时候也算"能用"：点夹板 = 自己走进柜台再签
+      canUse: (s) =>
+        (s.x < COUNTER.east.x0 || (ctl.on && Math.hypot(s.x - CLIP_AT.x, s.z - CLIP_AT.z) > 2)) &&
+        (!s.held || (ctl.on && !!heldKind(s))),
+      // 动作键（备用，和点人 / 拖东西做的一样）：手里有东西 = 递过去；空手 = 签到（开夹板纸）
       onUse: (pp) => {
         const m = queue().find((q) => q.state === 'serve');
         if (!m || recognizing) return;
-        // 手里拿着毛巾 / 水：递过去（他要的对不对，看他的样子）
-        const hk = ctl.on ? heldKind(pp.state()) : null;
-        if (hk) {
-          const it = pp.held();
-          pp.busy({
-            name: 'give',
-            dur: 0.45,
-            pose: 'pickup',
-            face: m.obj.position,
-            mid: () => {
-              if (giveThing(hk) === 'ok') it?.remove();
-            },
-          });
+        if (ctl.on && heldKind(pp.state())) {
+          giveHeld(pp, m);
           return;
         }
-        if (m.checked && (ctl.on || m.hasTowel || towels() === 0)) return;
-        const go = (known?: boolean) =>
-          pp.busy({
-            name: 'serve',
-            dur: ctl.serveDur,
-            pose: 'idle',
-            face: m.obj.position,
-            mid: () => {
-              const w = serveNow('director', known);
-              if (w && !ctl.on) pp.toast(`${w} ✓ 今天第 ${served} 位`);
-            },
-          });
-        // 叫得出名字：老会员到柜台，先认人（游戏层给两张相近的脸）
-        const ask = !m.checked && ctl.names ? recognize?.(m.obj) : null;
-        if (!ask) {
-          go();
+        if (m.checked) {
+          // 日常（没接游戏层）：签过到、台面有毛巾 = 递毛巾
+          if (!ctl.on && !m.hasTowel && towels() > 0)
+            pp.busy({
+              name: 'serve',
+              dur: ctl.serveDur,
+              pose: 'idle',
+              face: m.obj.position,
+              mid: () => {
+                const w = serveNow();
+                if (w) pp.toast(`${w} ✓ 今天第 ${served} 位`);
+              },
+            });
           return;
         }
-        recognizing = true;
-        void ask.then(
-          (ok) => {
-            recognizing = false;
-            if (m.state === 'serve') go(ok);
-          },
-          () => {
-            recognizing = false;
-          },
-        );
+        openSign(pp);
+      },
+      // 点夹板 / 点柜台前那位（走到接待位以后）
+      onTap: (pp) => {
+        if (!ctl.on) return false;
+        tapGuest(pp);
+        return true;
       },
     });
     // 游戏层：柜台上拿一条毛巾 / 一杯水（拿 / 放键）；拿着一样再按 = 换成另一样；没有另一样 = 放回去
@@ -1376,7 +1541,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       at: () => STACK,
       radius: 1.4,
       stand: () => SPOTS.deskStand,
-      priority: 4,
+      priority: 3,
       pickLabel: (s) => (!ctl.on || s.held ? '' : towels() > 0 ? '拿毛巾' : cups > 0 ? '拿水' : ''),
       canPickUp: (s) => ctl.on && !s.held && s.x < COUNTER.east.x0 && (towels() > 0 || cups > 0),
       pickBusy: { pose: 'pickup', dur: 0.3 },
@@ -1402,7 +1567,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     p.add({
       id: 'towel-cart',
       at: () => local(cart, [0.45, 0.95, 0], [53.9, 0.95, 8.7]),
-      priority: 4,
+      priority: 3,
       radius: 1.1,
       stand: () => towelStand(),
       pickLabel: () => (ctl.on ? '拿毛巾' : `拿毛巾（车上 ${stock()}）`),
@@ -1431,11 +1596,14 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     // 柜台台面：放毛巾（有人等就直接递给他）
     p.add({
       id: 'desk-handover',
-      at: () => STACK,
+      // 一托盘水放回铃旁边的托盘那儿；一摞毛巾放回那叠毛巾上
+      at: () => (ctl.on && p.held()?.id.startsWith('cups-') ? TRAY_AT : STACK),
       // 毛巾叠在南段东头（离接待位 ≈ 1.1 米）
       radius: 1.4,
       stand: () => SPOTS.deskStand,
-      priority: 1,
+      // 端着一托盘水 / 抱着一摞毛巾回到柜台：放下是下一步
+      priority: 3,
+      tool: 'towel-',
       accepts: (item, s) => (item.id.startsWith('towel-') || item.id.startsWith('cups-')) && s.x < COUNTER.east.x0,
       putLabel: (item) =>
         item.id.startsWith('cups-') ? '放水杯' : ctl.on ? '放毛巾' : towelWaiter() ? '递毛巾' : '放毛巾',
@@ -1463,7 +1631,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     p.add({
       id: 'water-swap',
       at: () => JUG,
-      priority: 4,
+      priority: 3,
       // 站位离水桶 1.25 米；有会员站在接水位（SPOTS.water）时总监被推开到 ≈ 1.37 米，半径留出余量
       radius: 1.5,
       stand: () => [54.6, 10.9],
