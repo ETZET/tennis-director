@@ -19,6 +19,8 @@ import { invoiceRows, repLine } from './integ-logic';
 import { createTapRouter } from './integ-tap';
 import { createRumors, createVisits } from './integ-visits';
 import { createRing } from './integ2-ring';
+import { createHandoff } from './integ3';
+import { mountIntegDemo } from './integ3-demo';
 import { PRESENTERS } from './presenters';
 
 export interface MountGameOpts {
@@ -184,7 +186,12 @@ export function mountGame(o: MountGameOpts): GameMount {
     return true;
   }
 
+  // 第三批（INTEG-3）：拖东西到人身上（图标、默认能收的人、静场只放行发起者的）
+  const hand = createHandoff({ play: o.play, cast: o.cast, hushed: () => [...hushers][0] ?? null });
+
   const host: GameHost = {
+    handoff: hand.handoff,
+    handTargets: hand.handTargets,
     tap,
     hush,
     hushed: () => [...hushers][0] ?? null,
@@ -319,6 +326,8 @@ export function mountGame(o: MountGameOpts): GameMount {
       console.error('[game] presenter failed', e);
     }
   }
+  // INTEG-3 的前台示范（?gesture=1；红土的在 clubclay/play.ts，同一个开关）
+  if (params.get('gesture') === '1') mountIntegDemo(host, hand);
   // 组件画廊（?kitsheet=1）：第二批的几格插在最上面（玩法的图标这时都登记了）
   if (params.get('kitsheet') === '1') showKit2Gallery();
 
@@ -334,6 +343,15 @@ export function mountGame(o: MountGameOpts): GameMount {
     emit: (ev: Parameters<Game['emit']>[0]) => game.emit(ev),
     /** 公共设施的调试：注意力预算放行了谁、来访队列、点击路由的顺序、今天的传闻 */
     integ: () => ({ attention: attention.debug(), visits: visits.debug(), taps: tap.list(), rumors: rumors.today() }),
+    /** 第三批（INTEG-3）：拖东西的起点、最近递出去的；手里的东西有没有手势；正在拖什么 */
+    integ3: () => ({
+      ...hand.debug(),
+      gesture: !!o.play.gestureFor(),
+      dragging: o.play.handoff.ui()?.src.id ?? null,
+      over: o.play.handoff.ui()?.over?.id ?? null,
+      trail: o.play.ui().trail.length,
+      goal: !!o.play.ui().goal,
+    }),
     /** 第二批（INTEG-2）：新界面开没开、圆环、顶部窄条现在画的是谁、背包开没开 */
     integ2: () => ({
       slim,

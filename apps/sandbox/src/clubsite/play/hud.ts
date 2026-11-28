@@ -5,8 +5,16 @@
 // - 顶栏（场景给的数：play.stat）、气泡（play.say / bubble，按相机投影摆，人在画面外就贴着画面边）、提示（play.toast）、
 //   互动点头上的小箭头。
 // - 键盘（桌面）：WASD/方向键走，空格/E 按住干活，F/回车 拿放。
+// - 动作搬到世界里（INTEG-3，docs/lab/2026-11-26-stier/integ3.md）：手指按下以后谁说了算——
+//   1. 第二根手指 = 缩放（手势、拖东西都当被打断）；
+//   2. 轻点（< 300 ms、挪 < 12 px）= 点：点人 / 点东西（够得着就做，够不着走过去再做）/ 点地面走过去（play.tapScreen，点击路由在它外面包着）；
+//   3. 过了轻点的门槛（按满 140 ms 或挪过 12 px）那一刻：
+//      a. 按下的地方是一个能拖的起点（play.handoff.source 的 at）→ 拖东西，松手在人身上 = 递过去；
+//      b. 手里的工具登记了手势（play.toolGesture）→ 问它 down：不是 false 就归它（按 / 滑 / 画）；
+//      c. 别的 = 按住走（原来的）。
+//   边走边画的那串点（play.trail）、点了正走过去的那个东西（脚下一圈）、拖着的东西的小图标 + 能递的人身上一圈，画在 .play-world（不被像素界面藏）。
 import * as THREE from 'three';
-import type { Anchor, Play } from './control';
+import type { Anchor, HandSource, Play, ToolGesture } from './control';
 import { PLAY_CSS } from './style';
 
 export interface Hud {
@@ -40,6 +48,7 @@ export function createHud(
     <div class="play-mark" hidden></div>
     <div class="play-bubbles"></div>
     <div class="play-toast gone"></div>
+    <div class="play-world"><svg class="play-trail" width="100%" height="100%"><polyline /></svg><div class="play-goal" hidden></div><div class="play-hand-rings"></div><div class="play-ghost" hidden></div></div>
     <div class="play-buttons">
       <button class="play-btn play-pick" type="button" hidden></button>
       <button class="play-btn play-use" type="button" hidden></button>
@@ -53,7 +62,12 @@ export function createHud(
     toast: q('.play-toast'),
     pick: q<HTMLButtonElement>('.play-pick'),
     use: q<HTMLButtonElement>('.play-use'),
+    trail: q('.play-trail'),
+    goal: q('.play-goal'),
+    rings: q('.play-hand-rings'),
+    ghost: q('.play-ghost'),
   };
+  const trailLine = el.trail.querySelector('polyline') as SVGPolylineElement;
   const W = () => canvas.clientWidth;
   const Hh = () => canvas.clientHeight;
 
@@ -62,9 +76,17 @@ export function createHud(
   // 按下以后挪过 TAP_PX 或按满 HOLD_MS 才算"按住"（不然轻点也会先蹭一步）；第二根手指落下 = 缩放，不走了。
   type P = { x0: number; y0: number; x: number; y: number; t0: number };
   const ptrs = new Map<number, P>();
-  /** 正在按住走的那根手指；steering = 已经过了轻点的门槛、在走了 */
+  /** 正在按住的那根手指 */
   let steerId: number | null = null;
-  let steering = false;
+  /**
+   * 这根手指归谁：pending = 还没过轻点的门槛；steer = 按住走；gesture = 工具手势；drag = 拖东西到人身上
+   */
+  let mode: 'pending' | 'steer' | 'gesture' | 'drag' = 'pending';
+  /** 按下的地方是能拖的起点 */
+  let grab: HandSource | null = null;
+  let gest: ToolGesture | null = null;
+  let gestHeld = '';
+  const gestPath: THREE.Vector3[] = [];
   let pinch0 = 0;
   let hintGone = false;
   const hideHint = () => {
@@ -74,15 +96,77 @@ export function createHud(
   };
   const steerTo = (p: P) => play.setPointer({ x: p.x, y: p.y, w: W(), h: Hh() });
   const startSteer = (p: P) => {
-    steering = true;
+    mode = 'steer';
     steerTo(p);
     hideHint();
   };
-  const endSteer = () => {
+  const gestMove = (p: P) => {
+    const g = gest;
+    if (!g) return;
+    // 手里的东西换了（放下了、被收走了）：手势收掉，这根手指改成按住走
+    if ((play.held()?.id ?? '') !== gestHeld) {
+      endGesture(true);
+      startSteer(p);
+      return;
+    }
+    const fp = play.fingerAt(p.x, p.y, W(), Hh());
+    const last = gestPath[gestPath.length - 1];
+    if (fp.world && (!last || last.distanceTo(fp.world) >= 0.15)) gestPath.push(fp.world.clone());
+    g.move?.(fp, gestPath);
+  };
+  const endGesture = (cancel: boolean, p?: P) => {
+    const g = gest;
+    gest = null;
+    if (!g) return;
+    if (cancel || !p) g.cancel?.();
+    else g.up?.(play.fingerAt(p.x, p.y, W(), Hh()), gestPath);
+    gestPath.length = 0;
+  };
+  /** 过了轻点的门槛：拖东西 / 工具手势 / 按住走 */
+  const engage = (p: P) => {
+    hideHint();
+    if (grab) {
+      mode = 'drag';
+      play.handoff.begin(grab, p.x, p.y, W(), Hh());
+      grab = null;
+      return;
+    }
+    const g = play.gestureFor();
+    if (g) {
+      gestPath.length = 0;
+      const f0 = play.fingerAt(p.x0, p.y0, W(), Hh());
+      if (f0.world) gestPath.push(f0.world.clone());
+      let r: boolean | undefined;
+      try {
+        r = g.down(f0);
+      } catch (e) {
+        console.error('[play] tool gesture failed', e);
+        r = false;
+      }
+      if (r !== false) {
+        mode = 'gesture';
+        gest = g;
+        gestHeld = play.held()?.id ?? '';
+        if (p.x !== p.x0 || p.y !== p.y0) gestMove(p);
+        return;
+      }
+      gestPath.length = 0;
+    }
+    startSteer(p);
+  };
+  /** 这根手指放掉（抬手 / 被第二根手指打断）：cancel = 被打断 */
+  const release = (cancel: boolean, p?: P) => {
+    if (mode === 'gesture') endGesture(cancel, p);
+    else if (mode === 'drag') {
+      if (cancel || !p) play.handoff.cancel();
+      else play.handoff.end(p.x, p.y);
+    }
+    grab = null;
     steerId = null;
-    steering = false;
+    mode = 'pending';
     play.setPointer(null);
   };
+  const endSteer = () => release(true);
   const pinchDist = () => {
     const pts = [...ptrs.values()];
     return pts.length >= 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
@@ -95,13 +179,14 @@ export function createHud(
     const p: P = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now() };
     ptrs.set(e.pointerId, p);
     if (ptrs.size >= 2) {
-      // 第二根手指：缩放
+      // 第二根手指：缩放（手势、拖东西都当被打断）
       endSteer();
       pinch0 = pinchDist();
       return;
     }
     steerId = e.pointerId;
-    steering = false;
+    mode = 'pending';
+    grab = play.handoff.hitSource(p.x, p.y, W(), Hh());
   });
   canvas.addEventListener('pointermove', (e) => {
     const p = ptrs.get(e.pointerId);
@@ -109,8 +194,10 @@ export function createHud(
     p.x = e.clientX;
     p.y = e.clientY;
     if (e.pointerId === steerId) {
-      if (steering) steerTo(p);
-      else if (Math.hypot(p.x - p.x0, p.y - p.y0) > TAP_PX) startSteer(p);
+      if (mode === 'steer') steerTo(p);
+      else if (mode === 'gesture') gestMove(p);
+      else if (mode === 'drag') play.handoff.move(p.x, p.y);
+      else if (Math.hypot(p.x - p.x0, p.y - p.y0) > TAP_PX) engage(p);
       return;
     }
     const d = pinchDist();
@@ -124,9 +211,11 @@ export function createHud(
     ptrs.delete(e.pointerId);
     if (!p) return;
     const tap = performance.now() - p.t0 < TAP_MS && Math.hypot(p.x - p.x0, p.y - p.y0) < TAP_PX;
-    if (e.pointerId === steerId) endSteer();
+    // 手势、拖东西接过去的那一下不算轻点
+    const owned = e.pointerId === steerId && (mode === 'gesture' || mode === 'drag');
+    if (e.pointerId === steerId) release(e.type !== 'pointerup', p);
     if (ptrs.size < 2) pinch0 = 0;
-    if (tap && e.type === 'pointerup' && ptrs.size === 0 && pinchDist() === 0) {
+    if (tap && !owned && e.type === 'pointerup' && ptrs.size === 0 && pinchDist() === 0) {
       play.tapScreen(p.x, p.y, W(), Hh());
       hideHint();
     }
@@ -200,6 +289,14 @@ export function createHud(
     endSteer();
   });
 
+  // 拖东西的小图标、人身上的圈
+  let ghostOf: HandSource | null = null;
+  const ringEls: HTMLDivElement[] = [];
+  const dot = () => {
+    const d = document.createElement('div');
+    d.className = 'play-ghost-dot';
+    return d;
+  };
   // ── 每帧 ──
   const bubbleEls: HTMLDivElement[] = [];
   let lastUse = '';
@@ -209,10 +306,10 @@ export function createHud(
   return {
     root,
     frame() {
-      // 按着不动满 HOLD_MS：开始往手指走
-      if (steerId !== null && !steering) {
+      // 按着不动满 HOLD_MS：过了轻点的门槛（拖东西 / 工具手势 / 往手指走）
+      if (steerId !== null && mode === 'pending') {
         const p = ptrs.get(steerId);
-        if (p && performance.now() - p.t0 >= HOLD_MS) startSteer(p);
+        if (p && performance.now() - p.t0 >= HOLD_MS) engage(p);
       }
       const ui = play.ui();
       const w = W();
@@ -278,8 +375,56 @@ export function createHud(
         el.toast.textContent = ui.toast.text;
       }
       el.toast.classList.toggle('gone', !ui.toast);
+      drawWorld(ui.trail, ui.goal, w, h);
     },
   };
+
+  // ── 画在地上 / 手指下面的（不被像素界面藏） ──
+  function drawWorld(trail: readonly THREE.Vector3[], goal: THREE.Vector3 | null, w: number, h: number) {
+    // 边走边画：还没走到的那串点
+    if (trail.length) {
+      const pts = [play.director.position, ...trail].map((v) => {
+        const p = play.project(v, w, h);
+        return `${p.x.toFixed(0)},${p.y.toFixed(0)}`;
+      });
+      trailLine.setAttribute('points', pts.join(' '));
+      el.trail.classList.add('on');
+    } else el.trail.classList.remove('on');
+    // 点了一个东西、正走过去：它脚下一圈
+    el.goal.hidden = !goal;
+    if (goal) {
+      const p = play.project(goal, w, h);
+      el.goal.style.transform = `translate(${p.x.toFixed(0)}px, ${p.y.toFixed(0)}px)`;
+    }
+    // 拖着东西：手指下面它的小图标；能递的人身上一圈（手指下面那个亮）
+    const hu = play.handoff.ui();
+    el.ghost.hidden = !hu;
+    if (hu) {
+      if (ghostOf !== hu.src) {
+        ghostOf = hu.src;
+        el.ghost.replaceChildren(hu.src.ghost?.() ?? dot());
+      }
+      el.ghost.style.transform = `translate(${hu.x.toFixed(0)}px, ${(hu.y - 30).toFixed(0)}px)`;
+      el.ghost.classList.toggle('over', !!hu.over);
+    } else ghostOf = null;
+    const list = hu?.targets ?? [];
+    while (ringEls.length < list.length) {
+      const r = document.createElement('div');
+      r.className = 'play-hand-ring';
+      el.rings.appendChild(r);
+      ringEls.push(r);
+    }
+    ringEls.forEach((r, i) => {
+      const t = list[i];
+      r.hidden = !t;
+      if (!t) return;
+      t.obj.getWorldPosition(tmp);
+      tmp.y += 0.85;
+      const p = play.project(tmp, w, h);
+      r.style.transform = `translate(${p.x.toFixed(0)}px, ${p.y.toFixed(0)}px)`;
+      r.classList.toggle('over', t === hu?.over);
+    });
+  }
 }
 
 const tmp = new THREE.Vector3();

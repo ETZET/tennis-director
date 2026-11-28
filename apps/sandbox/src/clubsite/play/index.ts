@@ -98,6 +98,16 @@
 //   测试：play.setStick(x, y)（屏幕方向 −1..1，同键盘）、play.setPointer({ x, y, w, h } | null)（手指按住）、play.setKey('KeyW', true)、play.setUse(true/false)、play.pick()、
 //         play.tapWorld(x, z)、play.tapScreen(cssX, cssY, w, h)、play.pathLeft()、play.ui()
 //   不用 Math.random；所有动作都在 update(dt) 的模拟时间里（确定性，?pause=1 下不动）。
+//
+// ════════════════════════════════════════════════════════════════════════════════════════
+// 七、动作搬到世界里（INTEG-3，docs/lab/2026-11-26-stier/integ3.md）
+// ════════════════════════════════════════════════════════════════════════════════════════
+//   点东西 = 对它动手：互动点 / 地上的东西默认就是（够得着直接做，够不着走过去再做）；tapToUse: false 关掉，onTap(play) 换成自己的（圆环、特写）。
+//   play.approach({ at, radius, stand? }, fn)          走到够得着再 fn()（点击路由的 reach 用它）
+//   play.toolGesture('clay-drag', trailGesture(play))  手里拿着这件工具时手指在地上 = 画路（总监沿着走）
+//   play.toolGesture('hose', holdGesture(play, { aim })) 按住一块地 = 往那儿干（总监站着，够不着才挪）
+//   play.handoff.source({ id, thing, at | held, give(to) }) + play.handoff.targets(fn)   拖东西到人身上 = 递过去
+//   play.useHeld(down) / play.face(x, z) / play.trail(pts) / play.fingerAt(x, y, w, h)    手势里用的小件
 import * as THREE from 'three';
 import { createPlay, type Play, type PlayOpts } from './control';
 import { createHud, type Hud } from './hud';
@@ -109,6 +119,11 @@ export type {
   CameraOpts,
   DriveSpec,
   DriveState,
+  FingerPoint,
+  Handoff,
+  HandSource,
+  HandTarget,
+  HandUi,
   Interactable,
   Item,
   ItemSpec,
@@ -117,8 +132,10 @@ export type {
   PlayOpts,
   PlayState,
   PlayUi,
+  ToolGesture,
 } from './control';
 export { createPlay } from './control';
+export { type HoldOpts, holdGesture, type TrailOpts, trailGesture } from './gesture';
 export type { Hud } from './hud';
 export { createHud } from './hud';
 export type { Circle, NavSpec, Poly, Ramp, Rect, Seg, Shape, V2 } from './nav';
