@@ -27,8 +27,8 @@ import { mountVehicles, type Vehicles } from './vehicles';
 
 /** 大门外：从分图走路来 / 走回去站的地方（车道上、停车场东头，朝东 = 看着小镇） */
 export const GATE_OUT: [number, number] = [GATE.x + 4.6, 0.8];
-/** 开车来：车停在车道上（大门外往东 30 米，车头朝东） */
-export const GATE_CAR: [number, number] = [96, 1.6];
+/** 开车来：车停在车道上（刚出大门、停车场东头，车头朝东：身后是大门和停车场，前面是去镇上的路） */
+export const GATE_CAR: [number, number] = [78, 1.8];
 /** 坐公交来：主街横街口对面的公交站棚（detail/plaza.ts 的 pz-shelter 281, 7.3）前的人行道上 */
 export const TOWN_BUS: [number, number] = [283.6, 9.6];
 /** 公交站棚的"上车"圈（走进去 → 坐公交回俱乐部） */
