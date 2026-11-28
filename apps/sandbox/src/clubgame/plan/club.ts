@@ -270,11 +270,6 @@ export function drawClub(g: G, now: boolean) {
   const spotMap = now ? NOW_SPOTS : SPOTS;
   const spots = Object.values(spotMap) as Spot[];
   const routes = clubRoutes(now);
-  if (now) {
-    // 现在：车道和停车场都在，只是还不通小镇（没有这个出口）
-    const pts = routeOf({ a: 'arrive', b: 'town', how: '车道', status: 'same' }, spotMap);
-    if (pts) routes.push({ link: { a: 'arrive', b: 'town', how: '车道', status: 'same' }, pts, car: true });
-  }
   // 沙漠
   g.fillStyle = C.sand;
   g.fillRect(0, 0, MAP.w, MAP.h);
@@ -334,16 +329,17 @@ export function drawClub(g: G, now: boolean) {
   label(g, '打位', FAIRWAY.x1 - 44, FAIRWAY.y - 12, 3);
   label(g, '高尔夫', 520, FAIRWAY.y + 2, 1);
   // 图外：小镇
-  if (now && OFFMAP.town) label(g, '车道（还不通小镇）', OFFMAP.town.x - 96, OFFMAP.town.y + 34, 3, C.inkSoft);
-  if (!now) {
+  // 第五轮：现在也通小镇了（到达南边的路口、公交站）
+  {
     const t = OFFMAP.town;
     if (t) {
       label(g, '→ 小镇', t.x - 92, t.y - 28, 2);
-      tag(g, '开车 / 坐公交', t.x - 96, t.y - 60, C.orange);
+      tag(g, '开车 / 坐公交', t.x - 96, t.y - 60, now ? undefined : C.orange);
       arrowHead(g, MAP.w - 30, t.y);
     }
   }
-  if (!now && spotMap.house) floors(g, spotMap.house);
+  const houseSpot = now ? spotMap.lobby : spotMap.house;
+  if (houseSpot) floors(g, houseSpot);
   // 定位针（只几个）：到达 = 你在这
   const pinAt = (id: NodeId, hot = false) => {
     const s = spotMap[id];

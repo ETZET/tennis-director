@@ -66,6 +66,13 @@ const TEASE: Record<string, Tease[]> = {
     { a: 'tease-court', x: 6.2, z: 3.6, abs: true },
     { a: 'ball-machine', x: 3.4, z: 2 },
   ],
+  // 餐车院子（第五轮）：一辆吉事果小推车（芥末黄小篷 + 两个木轮）
+  food: [{ a: 'food:churros', x: 3.6, z: 2.4, r: -0.4 }],
+  // 会所 1F（第五轮，从餐车院子的拱廊过去）：会所墙脚那种陶罐、一丛三角梅
+  lobby: [
+    { a: 'pot', x: 3.2, z: 1.6 },
+    { a: 'bougainvillea', x: -3.4, z: 2.2 },
+  ],
   // 歇脚（泳池）：两张泳池躺椅 + 遮阳伞
   oasis: [
     { a: 'lounger', x: 3.2, z: 1.6 },
@@ -82,6 +89,8 @@ const TUNE: Record<string, Tune> = {
   'oasis>lobby': { kind: 'none' },
   'lobby>plaza': { kind: 'none' },
   'lobby>oasis': { kind: 'none' },
+  // 到达去小镇（第五轮）：公交站、马路路口本身就是"出去的路"，不加门
+  'arrive>town': { kind: 'none' },
 };
 
 /** 出口 → 门、预告的摆件（本图坐标） */

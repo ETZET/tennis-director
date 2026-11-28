@@ -8,6 +8,7 @@
 //   北头一台放大的发球机 + 四个大小不一的球筐扎成一簇，南头一个人接、脚前一片散球，教练站在道边）；
 //   西边是沙地上成簇的石头、灌木、假紫荆（左边的框往里收）。再往东是主路和干河床。
 //   路：南口进来（← 中心球场），主路沿沙地东沿、干河床西岸往上弯，经过练习墙坑的东台阶，上北石台的台阶到凉棚。
+//     第五轮：主路中段往东一座木桥跨过干河床（→ 到达，绕过中心球场东边直通前台）。
 //   边框：西边乱石台（石头、假紫荆）、东边干河床 + 仙人掌丛、北崖顶的树和石头、南边一排灌木。
 //   层：墙坑 −0.8 / 发球机道 −0.4 / 干河床 −1.3 / 地面 0 / 西石台 1.3 / 北石台 1.5 / 北崖 4.6。
 // ════════════════════════════════════════════════════════════════════════════════════════
@@ -275,6 +276,18 @@ export const practice: MapDef = {
       [23.4, 27.8],
       [20.4, 27.4],
     ]),
+    // 第五轮：去到达 —— 主路中段往东过桥
+    trail(
+      'arrive',
+      [
+        [24.8, 40.2],
+        [28.4, 40],
+        [31, 40],
+        [38.4, 40],
+        [48, 40],
+      ],
+      1.6,
+    ),
     stones('to-lane', [
       [24.8, 37.8],
       [22.2, 37.2],
@@ -287,6 +300,7 @@ export const practice: MapDef = {
     ...laneLines,
   ],
   stairs: [
+    { id: 'bridge', x0: 30.8, x1: 38.6, z0: 38.8, z1: 41.2, axis: 'x', h0: 0.15, h1: 0.15, kind: 'bridge' },
     { id: 'shelf-steps', x0: 23.3, x1: 26.3, z0: 7.6, z1: 13, axis: 'z', h0: 1.5, h1: 0, kind: 'stairs' },
     {
       id: 'pit-steps',
@@ -578,7 +592,8 @@ export const practice: MapDef = {
     ]),
   ],
   noWalk: [
-    rect(37, -16, 60, 78),
+    rect(37, -16, 60, 38.8),
+    rect(37, 41.2, 60, 78),
     rect(-30, 54, -0.4, 78),
     [
       [-0.4, 56],
@@ -593,9 +608,13 @@ export const practice: MapDef = {
       [25, 78],
     ],
   ],
-  exits: [{ to: 'court', entry: 'fromPractice', at: [21.4, 59.4], r: 2 }],
+  exits: [
+    { to: 'court', entry: 'fromPractice', at: [21.4, 59.4], r: 2 },
+    // 第五轮：东边过桥 → 到达（前台东边的踏脚石）
+    { to: 'arrive', entry: 'fromPractice', at: [41.6, 40], r: 2 },
+  ],
   // 第四轮：入口挪到出口门（exit-gates.ts，门往图里挪了 9 米）的北边 —— 原来站在门外、正好在右下三个按钮底下
-  entries: { fromCourt: { at: [22.6, 47.6], yaw: PI } },
+  entries: { fromCourt: { at: [22.6, 47.6], yaw: PI }, fromArrive: { at: [27.6, 40], yaw: -PI / 2 } },
   start: { at: [22.6, 47.6], yaw: PI },
   clouds: [[-8, 26, 5, 3]],
   shot: { port: [13, 26], land: [14, 28] },
@@ -605,9 +624,12 @@ export const practice: MapDef = {
     { name: '南口 → 发球机（北台阶下去）', from: [23.4, 55.4], to: [16.2, 35.4] },
     { name: '南口 → 凉棚', from: [23.4, 55.4], to: [16, 7.2] },
     { name: '凉棚 → 南口（→ 中心球场）', from: [16, 7.2], to: [21.4, 59.4], expect: 'court' },
+    { name: '东桥头 → 练习墙（东格）', from: [27.6, 40], to: [15.7, 21] },
+    { name: '凉棚 → 东桥（→ 到达）', from: [16, 7.2], to: [41.6, 40], expect: 'arrive' },
   ],
   spots: [
     { id: 'door-south', kind: 'door', at: [21.8, 57.6], yaw: PI, note: '南口（← 中心球场）' },
+    { id: 'door-east', kind: 'door', at: [34.6, 40], yaw: -PI / 2, note: '东边的木桥（← 到达）' },
     { id: 'wall-west', kind: 'play', at: [6.6, 20.8], yaw: PI, note: '西格：对墙打的站位' },
     { id: 'wall-east', kind: 'play', at: [15, 19.8], yaw: PI, note: '东格：对墙打的站位' },
     { id: 'hopper-west', kind: 'work', at: [9.6, 21.6], yaw: PI / 2, note: '西格脚边的球筐（补球）' },

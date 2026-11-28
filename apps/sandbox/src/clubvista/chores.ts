@@ -4,6 +4,10 @@
 //   spot 'baseline-sweep'   拖场：比赛场两场之间（上一场打完、下一场没开始）扫一遍底线后的沙。按住扫 4 秒
 //   spot 'water*'           换水：饮水桶隔 2 个钟头空一次。按住倒 2 秒
 //   spot 'pool-towels'      补毛巾：隔 2.5 个钟头一次。点一下
+//   spot 'taco-help'        高峰帮忙出餐（餐车院子）：午饭 11:30–13:30、晚饭 17:30–19:00 各一次，塔可车篷上竖起排队牌 → 从后门上车，按住出餐 5 秒
+//   spot 'bins' + 'trash-drop'   倒垃圾：回收站隔 2.5 个钟头满一次 → 按住换袋子 2 秒，袋子到手 → 拎到墙脚的垃圾袋堆"扔垃圾"
+//   spot 'tray-*' + 'tray-return' 收托盘：桌上隔一阵剩一只脏托盘 → 点一下收起来（手里一摞）→ 回收台"放回托盘"，一只 $1
+//   spot 'restock-*' + 'supply'   补货：餐车隔近 3 个钟头快卖空（窗台上的货少了）→ 补货堆"装货"推上手推车 → 推到那辆车背后"补货"
 //   摆件 'ball-machine'      练习场：学员打出去的球一簇簇落在场上（隔 35 分钟一簇，最多 3 簇）→ 点一簇捡起来；手里有球 → 发球机那儿"补球"
 // 有活的时候，那个地方头上一个心情泡（网松了 / 场地有沙 / 水桶空了……：clubsite/hud 的图标按字挑），一眼看得出哪儿要干活。
 // 干完：上方一行字 + 金币、原地冒"+$n"；钱记进演员表（clubsite/cast 的 earn）。sandbox 演出，不假装有完整的经济。
@@ -281,7 +285,27 @@ export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unk
           minutes: 4,
           pose: 'pickup',
         });
-      else if (sp.id === 'pool-towels')
+      else if (sp.id === 'taco-help') {
+        // 高峰：午饭 11:30–13:30、晚饭 17:30–19:00 各一次；车篷上竖起排队牌（setRush）
+        const taco = nearestPlaced(b, sp.at, (x) => !!x.userData.setRush, 4);
+        spotChore(b, sp, {
+          id: cid,
+          due: (day, m) =>
+            m >= 11 * 60 + 30 && m < 13 * 60 + 30
+              ? `${day}:lunch`
+              : m >= 17 * 60 + 30 && m < 19 * 60
+                ? `${day}:dinner`
+                : null,
+          ask: 'tacoAsk',
+          label: 'tacoLabel',
+          show: taco ? (on) => taco.userData.setRush?.(on) : undefined,
+          done: 'tacoDone',
+          money: 6,
+          minutes: 15,
+          pose: 'feed',
+          hold: 5,
+        });
+      } else if (sp.id === 'pool-towels')
         spotChore(b, sp, {
           id: cid,
           due: every(150, 9 * 60 + lag),
@@ -293,6 +317,10 @@ export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unk
           pose: 'pickup',
         });
     }
+
+    // ── 餐车院子：倒垃圾、收托盘、补货 ──
+    if (spots.some((sp) => sp.id === 'bins' || sp.id === 'tray-return' || sp.id === 'supply'))
+      foodChores(b, spots, lag);
 
     // ── 练习场：捡球、补发球机、补球筐 ──
     const machine = b.def.props.find((p) => p.a === 'ball-machine');
@@ -493,6 +521,286 @@ export function mountChores(o: ChoreCtx): { step(dt: number): void; debug(): unk
       if (sw >= 0 && sw <= 1) h.userData.pose?.('forehand', sw);
       else if (sw > 1 && sw < 1.2) h.userData.pose?.('ready', 0.3);
     });
+  }
+
+  /** 离 at 最近、满足 ok 的摆件（max 米以内） */
+  function nearestPlaced(
+    b: BuiltMap,
+    at: readonly [number, number],
+    ok: (x: THREE.Object3D) => boolean,
+    max: number,
+  ): THREE.Object3D | null {
+    let best: THREE.Object3D | null = null;
+    let bd = max;
+    for (const pl of b.placed) {
+      if (!ok(pl.obj)) continue;
+      const d = Math.hypot(pl.prop.x - at[0], pl.prop.z - at[1]);
+      if (d < bd) {
+        bd = d;
+        best = pl.obj;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * 餐车院子的活（照旧小景 clubfood 的总监的活，按站位 id 认）：
+   *   倒垃圾：'bins'（回收站前）满了 → 按住换袋子 → 袋子到手 → 'trash-drop'（墙脚的垃圾袋堆）扔掉
+   *   收托盘：'tray-*'（桌边）桌上剩一只脏托盘 → 点一下收（手里一摞）→ 'tray-return'（回收台）放回去，一只 $1
+   *   补货：'restock-*'（车背后）这辆车快卖空 → 'supply'（补货堆）装上手推车 → 推到车背后补货
+   * 时间只看游戏时钟；同一轮的键干过就不再出（换图回来照样对）。
+   */
+  function foodChores(b: BuiltMap, spots: readonly Spot[], lag: number) {
+    const id = b.def.id;
+    const cur = () => o.cur() === b;
+    const find = (k: string) => spots.find((sp) => sp.id === k);
+    const vec = (sp: Spot, dy = 0.9) =>
+      new THREE.Vector3(sp.at[0] + b.ox, b.groundAt(sp.at[0], sp.at[1]) + dy, sp.at[1]);
+    const stand = (sp: Spot) => (): [number, number] => [sp.at[0] + b.ox, sp.at[1]];
+    const due = (cid: string, fn: Due['key']) => {
+      const t = o.clock();
+      const k = fn(t.day, t.minute);
+      return k && !doneKeys.has(`${cid}|${k}`) ? k : null;
+    };
+    const finish = (cid: string, fn: Due['key']) => {
+      const k = due(cid, fn);
+      if (k) doneKeys.add(`${cid}|${k}`);
+      count[cid] = (count[cid] ?? 0) + 1;
+    };
+    let serial = 0;
+    const holding = (pre: string) => {
+      const h = play.held();
+      return !!h && h.id.startsWith(pre);
+    };
+    const handEmpty = () => !play.held();
+
+    // ── 倒垃圾 ──
+    const bins = find('bins');
+    const drop = find('trash-drop');
+    if (bins && drop) {
+      const cid = `${id}:bins`;
+      const when = every(150, 8 * 60 + 10 + lag);
+      const binObj = nearestPlaced(b, bins.at, (x) => !!x.userData.setFill, 3);
+      const binAt = vec(bins);
+      const dropAt = vec(drop, 0.6);
+      let progress = 0;
+      play.add({
+        id: `bins:${id}`,
+        at: () => binAt,
+        radius: 1.8,
+        stand: stand(bins),
+        label: () => (cur() && due(cid, when) && handEmpty() ? lt('binLabel') : ''),
+        canUse: () => cur() && !!due(cid, when) && handEmpty(),
+        pose: 'pickup',
+        holdSpeed: 0,
+        onHold: (dt: number) => {
+          progress += dt;
+          if (progress < 2) return true;
+          progress = 0;
+          finish(cid, when);
+          const obj = o.kit.makeAsset('food:trash-bag', 0).obj;
+          b.root.add(obj);
+          const item = play.addItem({ id: `food-bag-${serial++}`, name: lt('bagName'), obj, droppable: false });
+          play.give(item);
+          return false;
+        },
+        onRelease: () => {
+          progress = 0;
+        },
+      });
+      play.add({
+        id: `trash:${id}`,
+        at: () => dropAt,
+        radius: 2,
+        stand: stand(drop),
+        noMark: true,
+        canUse: () => cur(),
+        accepts: (item) => cur() && item.id.startsWith('food-bag-'),
+        putLabel: lt('bagPut'),
+        onPutDown: (item) => {
+          if (play.held() === item) play.take();
+          item.remove();
+          o.reward('binDone', 3, dropAt, 8);
+        },
+      });
+      let shown = '';
+      let lastFill = -1;
+      steppers.push(() => {
+        const on = cur() && !!due(cid, when);
+        // 满了：三只桶的盖子顶起来、露出袋子；倒完回到三四成
+        if (cur() && +on !== lastFill) {
+          binObj?.userData.setFill?.(on ? [1, 0.96, 1] : [0.35, 0.2, 0.45]);
+          lastFill = +on;
+        }
+        const want = on && handEmpty() ? 'bin' : '';
+        if (want === shown) return;
+        play.bubble(`chore:bins:${id}`, null);
+        if (want) play.bubble(`chore:bins:${id}`, binAt.clone().setY(binAt.y + 0.5), lt('binAsk'), 0);
+        shown = want;
+      });
+    }
+
+    // ── 收托盘 ──
+    const ret = find('tray-return');
+    const traySpots = spots.filter((sp) => sp.id.startsWith('tray-') && sp.id !== 'tray-return');
+    if (ret && traySpots.length) {
+      const retAt = vec(ret);
+      let carried = 0;
+      const tables = traySpots.map((sp, i) => {
+        const cid = `${id}:${sp.id}`;
+        const when = every(75, 8 * 60 + 40 + i * 19 + lag);
+        const table = nearestPlaced(b, sp.at, (x) => typeof x.userData.top === 'number', 2.4);
+        // 脏托盘：桌面上（桌心往东 0.9 米），没活的时候藏起来
+        const tray = o.kit.makeAsset('food:tray', 4).obj;
+        tray.visible = false;
+        if (table) {
+          const p = table.position;
+          tray.position.set(p.x + 0.9, p.y + (table.userData.top as number), p.z + 0.1);
+          tray.rotation.y = i % 2 ? 0.3 : -0.3;
+        } else tray.position.set(sp.at[0], b.groundAt(sp.at[0], sp.at[1]) + 0.76, sp.at[1] - 1);
+        b.root.add(tray);
+        const at = new THREE.Vector3(tray.position.x + b.ox, tray.position.y + 0.2, tray.position.z);
+        play.add({
+          id: `tray:${id}:${sp.id}`,
+          at: () => at,
+          radius: 1.7,
+          stand: stand(sp),
+          label: () => (cur() && tray.visible && (handEmpty() || holding('food-trays')) ? lt('trayLabel') : ''),
+          canUse: () => cur() && tray.visible && (handEmpty() || holding('food-trays')),
+          autoUse: true,
+          onUse: (pl: Play) =>
+            pl.busy({
+              name: 'tray',
+              dur: 0.8,
+              pose: 'pickup',
+              face: [at.x, at.z],
+              mid: () => {
+                finish(cid, when);
+                tray.visible = false;
+                carried++;
+                if (!play.held()) {
+                  const obj = o.kit.makeAsset('food:tray', 4).obj;
+                  b.root.add(obj);
+                  play.give(play.addItem({ id: 'food-trays', name: lt('trayName'), obj, droppable: false }));
+                }
+              },
+            }),
+        });
+        return { cid, when, tray, at };
+      });
+      play.add({
+        id: `tray-return:${id}`,
+        at: () => retAt,
+        radius: 2,
+        stand: stand(ret),
+        noMark: true,
+        canUse: () => cur(),
+        accepts: (item) => cur() && item.id === 'food-trays',
+        putLabel: lt('trayPut'),
+        onPutDown: (item) => {
+          if (play.held() === item) play.take();
+          item.remove();
+          const n = Math.max(1, carried);
+          carried = 0;
+          o.reward('trayDone', n, retAt, 2 * n);
+        },
+      });
+      const shown = new Set<string>();
+      steppers.push(() => {
+        for (const t of tables) {
+          const on = cur() && !!due(t.cid, t.when);
+          if (cur()) t.tray.visible = on;
+          if (on && !shown.has(t.cid)) {
+            play.bubble(`chore:${t.cid}`, t.at.clone().setY(t.at.y + 0.4), lt('trayAsk'), 0);
+            shown.add(t.cid);
+          } else if (!on && shown.has(t.cid)) {
+            play.bubble(`chore:${t.cid}`, null);
+            shown.delete(t.cid);
+          }
+        }
+      });
+    }
+
+    // ── 补货 ──
+    const supply = find('supply');
+    const restocks = spots.filter((sp) => sp.id.startsWith('restock-'));
+    if (supply && restocks.length) {
+      const supAt = vec(supply);
+      const cart = nearestPlaced(b, supply.at, (x) => !!x.userData.setLoad, 3);
+      const trucks = restocks.map((sp, i) => {
+        const cid = `${id}:${sp.id}`;
+        const when = every(170, 9 * 60 + i * 47 + lag);
+        const truck = nearestPlaced(b, sp.at, (x) => !!x.userData.setStock, 3.2);
+        const at = vec(sp);
+        play.add({
+          id: `restock:${id}:${sp.id}`,
+          at: () => at,
+          radius: 1.8,
+          stand: stand(sp),
+          noMark: true,
+          canUse: () => cur(),
+          accepts: (item) => cur() && item.id === 'food-cart' && !!due(cid, when),
+          putLabel: lt('stockPut'),
+          onPutDown: (item) => {
+            if (play.held() === item) play.take();
+            item.remove();
+            finish(cid, when);
+            if (cart) cart.visible = true;
+            o.reward('stockDone', 3, at, 6);
+          },
+        });
+        return { cid, when, truck, at };
+      });
+      const anyDue = () => trucks.some((t) => due(t.cid, t.when));
+      play.add({
+        id: `supply:${id}`,
+        at: () => supAt,
+        radius: 1.8,
+        stand: stand(supply),
+        label: () => (cur() && handEmpty() && anyDue() ? lt('stockTake') : ''),
+        canUse: () => cur() && handEmpty() && anyDue(),
+        autoUse: true,
+        onUse: (pl: Play) =>
+          pl.busy({
+            name: 'supply',
+            dur: 1,
+            pose: 'pickup',
+            face: [supAt.x, supAt.z],
+            mid: () => {
+              const obj = o.kit.makeAsset('food:hand-truck', 0).obj;
+              obj.userData.setLoad?.(2);
+              b.root.add(obj);
+              if (cart) cart.visible = false;
+              play.give(
+                play.addItem({
+                  id: 'food-cart',
+                  name: lt('stockName'),
+                  obj,
+                  carryPose: 'push',
+                  carrySpeed: 2.2,
+                  droppable: false,
+                }),
+              );
+            },
+          }),
+      });
+      const shown = new Set<string>();
+      steppers.push(() => {
+        for (const t of trucks) {
+          const on = cur() && !!due(t.cid, t.when);
+          if (cur()) t.truck?.userData.setStock?.(on ? 0.15 : 1);
+          if (on && !shown.has(t.cid)) {
+            play.bubble(`chore:${t.cid}`, t.at.clone().setY(t.at.y + 1.6), lt('stockAsk'), 0);
+            shown.add(t.cid);
+          } else if (!on && shown.has(t.cid)) {
+            play.bubble(`chore:${t.cid}`, null);
+            shown.delete(t.cid);
+          }
+        }
+        // 换到别的图：手推车回原位
+        if (!cur() && cart && !cart.visible && !holding('food-cart')) cart.visible = true;
+      });
+    }
   }
 
   return {

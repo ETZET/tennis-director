@@ -159,7 +159,16 @@ const pergola: Prop[] = [
   // 三排长桌（每排两张）
   ...ROWS.flatMap((z) => TXS.map((x): Prop => ({ a: 'food:long-table', x, z }))),
   // 坐着吃饭的人：北凳面朝镜头、南凳背对
-  { a: 'player', x: TXS[0] - 1, z: ROWS[0] - BENCH, pose: 'sip', prop: 'cup', seat: [SEAT + 0.02, 0], v: 0, block: false },
+  {
+    a: 'player',
+    x: TXS[0] - 1,
+    z: ROWS[0] - BENCH,
+    pose: 'sip',
+    prop: 'cup',
+    seat: [SEAT + 0.02, 0],
+    v: 0,
+    block: false,
+  },
   { a: 'player', x: TXS[0] + 0.6, z: ROWS[0] + BENCH, r: PI, pose: 'sit', seat: [SEAT + 0.02, 0], v: 2, block: false },
   { a: 'player', x: TXS[1] + 0.4, z: ROWS[1] - BENCH, pose: 'sit', seat: [SEAT + 0.02, 0], v: 3, block: false },
   { a: 'kid', x: TXS[1] - 0.7, z: ROWS[1] - BENCH, pose: 'sit', seat: [SEAT + 0.02, 0], v: 0, block: false },
@@ -343,7 +352,14 @@ const posts = [-4.92, -1.7, 1.7, 4.92].flatMap((dx) =>
 const seats: Spot[] = [
   ...ROWS.flatMap((z, i) =>
     TXS.flatMap((x, j): Spot[] => [
-      { id: `table-${i}${j}n`, kind: 'rest', at: [x + 1.3, z - BENCH], yaw: 0, seat: SEAT, note: '长桌北凳（面朝镜头）' },
+      {
+        id: `table-${i}${j}n`,
+        kind: 'rest',
+        at: [x + 1.3, z - BENCH],
+        yaw: 0,
+        seat: SEAT,
+        note: '长桌北凳（面朝镜头）',
+      },
       { id: `table-${i}${j}s`, kind: 'rest', at: [x - 1.3, z + BENCH], yaw: PI, seat: SEAT, note: '长桌南凳' },
     ]),
   ),
@@ -384,7 +400,15 @@ export const food: MapDef = {
       smooth: 0,
     },
     // 孩子的草皮角
-    { id: 'lawn', pts: rect(LAWN.x0, LAWN.z0, LAWN.x1, LAWN.z1), h: 0.018, top: 'lawn', el: 'turf', wall: 'none', smooth: 0 },
+    {
+      id: 'lawn',
+      pts: rect(LAWN.x0, LAWN.z0, LAWN.x1, LAWN.z1),
+      h: 0.018,
+      top: 'lawn',
+      el: 'turf',
+      wall: 'none',
+      smooth: 0,
+    },
     // 塔可车车厢里的过道（0.84，后门的铁台阶上来；车壳在 noWalk 里）
     {
       id: 'taco-floor',
@@ -564,7 +588,13 @@ export const food: MapDef = {
       yaw: PI + PALETA.r,
       note: '冰棍三轮的冷柜前',
     },
-    { id: 'boba', kind: 'queue', at: at(BOBA.x, BOBA.z, BOBA.r, -0.08, 1.47), yaw: PI + BOBA.r, note: '奶茶三轮的台面前' },
+    {
+      id: 'boba',
+      kind: 'queue',
+      at: at(BOBA.x, BOBA.z, BOBA.r, -0.08, 1.47),
+      yaw: PI + BOBA.r,
+      note: '奶茶三轮的台面前',
+    },
     {
       id: 'churro',
       kind: 'queue',
@@ -573,13 +603,25 @@ export const food: MapDef = {
       note: '吉事果车的玻璃柜前',
     },
     ...seats,
-    { id: 'lawn-throw', kind: 'play', at: [LAWN_C[0] - 4.2, LAWN_C[1] + 0.5], yaw: PI / 2, note: '草皮角：扔沙包的孩子' },
+    {
+      id: 'lawn-throw',
+      kind: 'play',
+      at: [LAWN_C[0] - 4.2, LAWN_C[1] + 0.5],
+      yaw: PI / 2,
+      note: '草皮角：扔沙包的孩子',
+    },
     { id: 'lawn-watch', kind: 'watch', at: [LAWN_C[0], LAWN.z1 + 0.6], yaw: PI, note: '草皮角南沿站着看' },
     { id: 'spine-watch', kind: 'watch', at: [22.4, SPINE_Z + 1.6], yaw: -PI / 2, note: '通道边看球员出场' },
     // 总监的活（chores.ts 认 id 的前缀）
     { id: 'bins', kind: 'work', at: [9.6, SPINE_Z - 1.3], yaw: PI, note: '回收站前（倒垃圾：换袋子）' },
     { id: 'trash-drop', kind: 'work', at: [2.0, 19.6], yaw: PI, note: '会所东南角墙脚的垃圾袋堆（扔垃圾）' },
-    { id: 'tray-return', kind: 'work', at: at(7.4, 14.0, PI / 2 - 0.2, 0, 0.9), yaw: -PI / 2 - 0.2, note: '回收台（放回托盘）' },
+    {
+      id: 'tray-return',
+      kind: 'work',
+      at: at(7.4, 14.0, PI / 2 - 0.2, 0, 0.9),
+      yaw: -PI / 2 - 0.2,
+      note: '回收台（放回托盘）',
+    },
     ...ROWS.map(
       (z, i): Spot => ({
         id: `tray-${i}`,
@@ -591,9 +633,21 @@ export const food: MapDef = {
     ),
     { id: 'tray-picnic', kind: 'work', at: [PICNIC_XS[2], PICNIC_Z + 1.2], yaw: PI, note: '野餐桌（收托盘）' },
     { id: 'supply', kind: 'work', at: [4.6, 10.4], yaw: PI, note: '补货堆（装箱）' },
-    { id: 'restock-coffee', kind: 'work', at: [TRUCK.coffee.x - 0.8, NORTH_Z + 1.4], yaw: PI, note: '咖啡车背后（补货）' },
+    {
+      id: 'restock-coffee',
+      kind: 'work',
+      at: [TRUCK.coffee.x - 0.8, NORTH_Z + 1.4],
+      yaw: PI,
+      note: '咖啡车背后（补货）',
+    },
     { id: 'restock-taco', kind: 'work', at: [TT.x + 1.6, NORTH_Z + 1.4], yaw: PI, note: '塔可车背后（补货）' },
-    { id: 'restock-pizza', kind: 'work', at: [TRUCK.pizza.x + 0.4, NORTH_Z + 1.4], yaw: PI, note: '披萨车背后（补货）' },
+    {
+      id: 'restock-pizza',
+      kind: 'work',
+      at: [TRUCK.pizza.x + 0.4, NORTH_Z + 1.4],
+      yaw: PI,
+      note: '披萨车背后（补货）',
+    },
     {
       id: 'taco-help',
       kind: 'work',
