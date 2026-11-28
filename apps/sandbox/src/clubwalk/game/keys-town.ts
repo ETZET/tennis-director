@@ -1,5 +1,5 @@
 // S3 钥匙在镇上（只在山谷 valley.html 里挂；host.hasTown）：
-//   市政厅 1 号窗口（窗口上挂一块证书牌，一进门箭头就指着它）"办证"：挑一张证 → 代价卡（按钮上只写总监现在付的：钱、几小时、总监不在；
+//   市政厅 1 号窗口（窗口上挂一块证书牌；不画箭头，review-3 S3）"办证"：挑一张证 → 代价卡（按钮上只写总监现在付的：钱、几小时、总监不在；
 //     不列哪些高峰会空着、不估少挣多少 —— review-2 第 0 条）
 //     → "等着办"（圆形转场、钟往前拨；17 点前办不完的不收）或"明天取"（今天交钱，明天再跑一趟来取）。
 //   报社总编、学校的校队教练：第一回见面托你一件小事（黄昏拍张喷泉 / 买桶新球），办好了交给他，隔天再去一趟 = 认识了。
@@ -30,7 +30,6 @@ import {
 import { OPEN_MIN, type PostId } from '../../clubsite/game/types';
 import type { GameHost } from './host';
 import { iconBoard, wallKid } from './keys-props';
-import type { Ring } from './keys-ring';
 
 const TXT = {
   hall: '办证',
@@ -78,7 +77,7 @@ const PAPER_V1_EDITOR: [number, number] = [3015.8, 6.4];
 /** 俱乐部这一块（含车道、停车场、高尔夫）：出了这里 = 不在俱乐部 */
 const inClub = (x: number, z: number) => x > -85 && x < 125 && z > -65 && z < 95;
 
-export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ring: Ring }): void {
+export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void }): void {
   if (!host.hasTown) return;
   const g = host.game;
   const { play, kit, hud, day } = host;
@@ -95,18 +94,10 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
       at: () => hallAt,
       stand: () => [hallAt.x, hallAt.z + 0.9],
       radius: 2.2,
-      priority: 7,
+      priority: 3,
       label: () => (readyToPick(g).length ? TXT.pick : TXT.hall),
       autoUse: false,
       onUse: () => void hallFlow(),
-    });
-    // 一进市政厅：箭头指着 1 号窗口
-    let inHall = false;
-    host.onStep(() => {
-      const d = Math.hypot(host.director.position.x - hallAt.x, host.director.position.z - hallAt.z);
-      const now = d < 14;
-      if (now && !inHall && d > 2.5) o.ring.point(hallAt.x, hallAt.z, 's3-cert', 2.4, 30);
-      inHall = now;
     });
   }
 
@@ -202,7 +193,7 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
       id: `s3:meet:${key}`,
       at: () => at,
       radius,
-      priority: 7,
+      priority: 3,
       label: () =>
         has(g, key)
           ? ''
@@ -247,7 +238,7 @@ export function mountTown(host: GameHost, o: { deferStamp(on: boolean): void; ri
       id: 's3:balls',
       at: () => shopAt,
       radius: 3,
-      priority: 7,
+      priority: 3,
       label: () => (wanted(g, 'balls') ? TXT.buy : ''),
       autoUse: false,
       onUse: () => {

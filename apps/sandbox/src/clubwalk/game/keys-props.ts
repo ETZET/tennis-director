@@ -86,6 +86,11 @@ export interface Facility {
   setTease(on: boolean): void;
   /** 张望的那个人（心情泡挂在他头上）；没有 = null */
   teaser: THREE.Object3D | null;
+  /**
+   * 门口的人（锁着时站在警戒带外，review-3 S3：不画锁、不写条件，你走近他说一句挡你的话）。
+   * 美术待换：现在是一个通用的球员骨骼人（keys.md「给美术代理」）
+   */
+  keeper: THREE.Object3D;
   update(dt: number, t: number): void;
   /** 打开的那一下：从扁到满弹一下 */
   pop(): void;
@@ -191,20 +196,6 @@ export function iconBoard(ctx: Ctx, icons: string[], px = 0.045): THREE.Group {
   return grp;
 }
 
-/** 锁牌桩：一根木桩 + 牌子（锁 + 这把钥匙的种类） */
-function lockSign(ctx: Ctx, kindIcon: string, x: number, z: number): THREE.Group {
-  const grp = new THREE.Group();
-  grp.name = 's3:sign';
-  const p = new Parts();
-  p.box('timber', 0.18, 1.3, 0.18, 0, 0.65, 0);
-  p.build(ctx, grp);
-  const b = iconBoard(ctx, ['s3-lock', kindIcon]);
-  b.position.set(0, 1.62, 0.1);
-  grp.add(b);
-  grp.position.set(x, 0, z);
-  return grp;
-}
-
 // ── 人 ────────────────────────────────────────────────────────────────────────
 
 type Rig = THREE.Object3D & {
@@ -251,7 +242,7 @@ function wrap(
   x: number,
   z: number,
   rect: Facility['rect'],
-  kindIcon: string,
+  keeperV: number,
   b: Built,
   at: [number, number],
   stand: [number, number],
@@ -261,7 +252,12 @@ function wrap(
   root.name = `s3:${name}`;
   root.position.set(x, 0, z);
   const lockG = new THREE.Group();
-  lockG.add(tape(ctx, rect), lockSign(ctx, kindIcon, rect.x1 - 0.6, rect.z1 + 0.5));
+  // 门口的人：站在原来插锁牌桩的地方（警戒带外、朝镜头），锁着时在
+  const keeper = person(ctx, 'player', keeperV);
+  keeper.name = 's3:keeper';
+  place(keeper, rect.x1 - 0.6, rect.z1 + 0.6, 0.35);
+  pose(keeper, 'idle');
+  lockG.add(tape(ctx, rect), keeper);
   const teaseG = new THREE.Group();
   if (b.tease) teaseG.add(b.tease);
   root.add(b.closed, b.open, b.live, lockG, teaseG);
@@ -293,6 +289,7 @@ function wrap(
     stand: [x + stand[0], z + stand[1]],
     blocks: blocks.map(([bx, bz, r]) => ({ x: x + bx, z: z + bz, r })),
     teaser: b.tease ?? null,
+    keeper,
     setOpen(v) {
       if (v === open) return;
       open = v;
@@ -319,6 +316,7 @@ function wrap(
           b.open.scale.set(1, 1, 1);
         }
       }
+      if (!open) (keeper as Rig).userData.update?.(dt);
       if (!(open && live) && !(!open && tease)) return;
       for (const u of updaters) u(dt);
       b.update?.(dt, t);
@@ -384,7 +382,7 @@ export function shed(ctx: Ctx, x: number, z: number): Facility {
     x,
     z,
     { x0: -2.4, x1: 4.6, z0: -1.8, z1: 2.9 },
-    's3-did',
+    3,
     b,
     [0, 2.0],
     [0.6, 3.4],
@@ -468,7 +466,7 @@ export function tent(ctx: Ctx, x: number, z: number): Facility & { setParty(on: 
     x,
     z,
     { x0: -2.6, x1: 2.6, z0: -2.4, z1: 2.6 },
-    's3-did',
+    11,
     b,
     [0, 1.4],
     [0, 3.6],
@@ -569,7 +567,7 @@ export function bar(ctx: Ctx, x: number, z: number): Facility & { lamps: THREE.O
     x,
     z,
     { x0: -2.4, x1: 2.4, z0: -1.7, z1: 2.4 },
-    's3-cert',
+    5,
     b,
     [0, 1.7],
     [0.9, 3.2],
@@ -617,18 +615,7 @@ export function refDesk(ctx: Ctx, x: number, z: number): Facility {
     live.add(ump, pl);
   }
   const b: Built = { closed, open, live };
-  return wrap(
-    ctx,
-    'ref',
-    x,
-    z,
-    { x0: -1.9, x1: 1.9, z0: -1.2, z1: 1.9 },
-    's3-cert',
-    b,
-    [0, 1.2],
-    [-2.4, 1.7],
-    [[0, 0, 1.4]],
-  );
+  return wrap(ctx, 'ref', x, z, { x0: -1.9, x1: 1.9, z0: -1.2, z1: 1.9 }, 8, b, [0, 1.2], [-2.4, 1.7], [[0, 0, 1.4]]);
 }
 
 const posterTex = new Map<string, THREE.Texture>();
@@ -742,7 +729,7 @@ export function billboard(ctx: Ctx, x: number, z: number): Facility & { setAd(on
     x,
     z,
     { x0: -2.8, x1: 2.8, z0: -0.9, z1: 1.0 },
-    's3-who',
+    2,
     b,
     [0, 1.2],
     [0, 2.2],
@@ -812,7 +799,7 @@ export function junior(ctx: Ctx, x: number, z: number): Facility {
     x,
     z,
     { x0: -W / 2 - 1.2, x1: W / 2 + 0.6, z0: -D / 2 - 0.6, z1: D / 2 + 0.6 },
-    's3-who',
+    9,
     b,
     [0, D / 2 + 1.0],
     [-1.4, D / 2 + 1.8],
@@ -871,7 +858,7 @@ export function oldBoard(ctx: Ctx, x: number, z: number): Facility {
     x,
     z,
     { x0: -2.0, x1: 2.0, z0: -0.8, z1: 1.3 },
-    's3-who',
+    6,
     b,
     [0, 1.2],
     [-1.2, 2.4],
@@ -942,7 +929,7 @@ export function wall(ctx: Ctx, x: number, z: number): Facility {
     x,
     z,
     { x0: -3.4, x1: 3.4, z0: -0.6, z1: 3.8 },
-    's3-been',
+    4,
     b,
     [0, 2.2],
     [-1.6, 4.6],
