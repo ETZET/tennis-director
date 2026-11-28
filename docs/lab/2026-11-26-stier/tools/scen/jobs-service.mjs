@@ -293,6 +293,11 @@ export default async (api) => {
     let mid = false;
     let k = 0;
     while (Date.now() - t0 < maxSec * 1000) {
+      // 别的玩法弹出来的人物卡（S7 的来访、点到人）：先收起来
+      if (await cardOpen()) {
+        log('closed a card in shift');
+        await game((G) => G.host.cast?.close());
+      }
       await game(fn);
       if (k++ % 25 === 0)
         log(
@@ -314,7 +319,9 @@ export default async (api) => {
     log('bot shift sec', (Date.now() - t0) / 1000);
     await game((G) => G.host.play.setUse(false));
     await game((G) => {
-      if (G.host.play.held()?.spec.droppable !== false) G.host.play.drop();
+      const h = G.host.play.held();
+      if (h && h.spec.droppable !== false) G.host.play.drop();
+      else if (h) G.host.play.take()?.remove();
     });
   }
 
@@ -358,6 +365,7 @@ export default async (api) => {
     log('day2 clock', (await st()).clock, 'integ visits', (await integ())?.visits);
     await shot('day2-staff');
     log('day2 staff probe', await probe('clubdesk'));
+    await closeAll();
     // 接手（员工那一班 7:40 记账之前）：按住走进柜台（南边 → 口子 → 站位）
     const t0 = Date.now();
     for (const [x, z, r] of [
@@ -376,10 +384,17 @@ export default async (api) => {
     await closeAll();
     // 来访（一班里不放行；收了班以后放）：昨天那位客人站在柜台南边等，点他
     let opened = false;
-    for (let k = 0; k < 25 && !opened; k++) {
+    for (let k = 0; k < 45 && !opened; k++) {
       const v = (await integ())?.visits;
       if (v?.active) {
         const mine = String(v.active).startsWith('s1svc:');
+        // 排在前面的别的来访（今天的传闻）：先点他；点不到就撤掉（调试钩子），让昨天那位进来
+        if (!mine && !(await tapVisitor())) {
+          log('cancel other visit', v.active);
+          await game((G, id) => G.host.visits.cancel(id), v.active);
+          await step(1);
+          continue;
+        }
         log('visit active', v.active);
         if (mine) await shot('day2-visit-mark');
         const ok = await tapVisitor();

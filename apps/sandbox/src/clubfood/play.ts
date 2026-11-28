@@ -553,6 +553,11 @@ export function foodGameJobs(play: Play, life: FoodLife, bus: FoodBus, ctx: Asse
 
   const step = (dt: number) => {
     if (cup && cup.item.where !== 'held') cup = null;
+    // 这一波的单都了了，手上还端着一杯：交回窗口（不然拿不了别的东西）
+    if (cup && tally.wave > 0 && tally.pending + open.length === 0) {
+      cup.item.remove();
+      cup = null;
+    }
     // 等太久 / 人走了：算了
     for (const o of [...open]) {
       if (!o.who.visible || now() - o.t0 > ORDER_WAIT) {

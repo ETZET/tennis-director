@@ -452,10 +452,10 @@ export function presentJobsService(host: GameHost): void {
     if (!isServicePost(res.post)) return;
     const p = res.post;
     // 第二天的后果：做得很好 / 很差，那位客人第二天来找总监说一句
-    if (res.stars === 3 || res.stars === 1) {
-      const worst = Object.entries(res.dims).sort((a, b) => a[1] - b[1])[0]?.[0] ?? 'served';
-      remember(p, jobsOf(p)?.guest?.() ?? null, res.stars === 3 ? 'good' : worst);
-    }
+    // （★★★ 来道谢；不到 ★★★ 而有一项明显没做好 —— 低于 0.6 —— 来抱怨那一项）
+    const worst = Object.entries(res.dims).sort((a, b) => a[1] - b[1])[0];
+    if (res.stars === 3) remember(p, jobsOf(p)?.guest?.() ?? null, 'good');
+    else if (worst && worst[1] < 0.6) remember(p, jobsOf(p)?.guest?.() ?? null, worst[0]);
     bar(null);
     if (shift?.post === p) mem[p].done = shift.rush;
     shift = null;
@@ -580,6 +580,7 @@ export function presentJobsService(host: GameHost): void {
       towel: '昨天没拿到毛巾，湿着打了一场',
       water: '昨天水桶是空的，渴了一下午',
       names: '你昨天把我认成别人了',
+      needs: '昨天我要的东西到底没拿到',
       missed: '昨天高峰的时候前台一个人都没有',
     },
     food: {

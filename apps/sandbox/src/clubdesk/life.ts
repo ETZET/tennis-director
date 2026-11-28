@@ -1289,6 +1289,8 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     p.add({
       id: 'desk-serve',
       at: () => BELL,
+      // 高过来访（3）：一班里柜台的活不让给"听听 / 和 X 说话"
+      priority: 4,
       // 铃在东段台面上（离接待位 ≈ 1 米）
       radius: 1.3,
       stand: () => SPOTS.deskStand,
@@ -1374,7 +1376,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
       at: () => STACK,
       radius: 1.4,
       stand: () => SPOTS.deskStand,
-      priority: 2,
+      priority: 4,
       pickLabel: (s) => (!ctl.on || s.held ? '' : towels() > 0 ? '拿毛巾' : cups > 0 ? '拿水' : ''),
       canPickUp: (s) => ctl.on && !s.held && s.x < COUNTER.east.x0 && (towels() > 0 || cups > 0),
       pickBusy: { pose: 'pickup', dur: 0.3 },
@@ -1400,6 +1402,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     p.add({
       id: 'towel-cart',
       at: () => local(cart, [0.45, 0.95, 0], [53.9, 0.95, 8.7]),
+      priority: 4,
       radius: 1.1,
       stand: () => towelStand(),
       pickLabel: () => (ctl.on ? '拿毛巾' : `拿毛巾（车上 ${stock()}）`),
@@ -1460,6 +1463,7 @@ export function createDeskLife(o: DeskLifeOpts): DeskLife {
     p.add({
       id: 'water-swap',
       at: () => JUG,
+      priority: 4,
       // 站位离水桶 1.25 米；有会员站在接水位（SPOTS.water）时总监被推开到 ≈ 1.37 米，半径留出余量
       radius: 1.5,
       stand: () => [54.6, 10.9],
