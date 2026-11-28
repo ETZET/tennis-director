@@ -102,6 +102,43 @@ export function createClinicFx(kit: ClinicKit) {
       };
       return prep(g) as THREE.Object3D & { userData: { setLines(n: number): void } };
     },
+    /**
+     * 穿线间东墙上的线架（开方用的实物）：一块木搁板，上面一卷奶白的软线、一卷深灰的硬线，一个装避震器的小木盒（露出几颗橙色的头），
+     * 一卷握把皮。本地朝 +z（正面朝外），挂墙时自己转。白模级别，给美术代理
+     */
+    stringShelf(): THREE.Object3D {
+      const g = new THREE.Group();
+      g.name = 's6:string-shelf';
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 0.2), kit.mat('counter'));
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.32, 0.02), kit.mat('counter'));
+      back.position.set(0, 0.14, -0.09);
+      g.add(board, back);
+      const spool = (x: number, key: 'clothWhite' | 'ironwork') => {
+        const s = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.09, 12), kit.mat(key));
+        s.rotation.z = Math.PI / 2;
+        s.position.set(x, 0.08, 0.01);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.015, 12), kit.mat('counter'));
+        hub.rotation.z = Math.PI / 2;
+        hub.position.set(x - 0.05, 0.08, 0.01);
+        const hub2 = hub.clone();
+        hub2.position.x = x + 0.05;
+        g.add(s, hub, hub2);
+      };
+      spool(-0.22, 'clothWhite');
+      spool(-0.05, 'ironwork');
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.1), kit.mat('counter'));
+      box.position.set(0.11, 0.05, 0.02);
+      g.add(box);
+      for (let i = 0; i < 3; i++) {
+        const nub = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.02, 0.025), kit.mat('fabricStripe'));
+        nub.position.set(0.08 + i * 0.03, 0.09, 0.02 + (i % 2) * 0.02);
+        g.add(nub);
+      }
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.07, 10), kit.mat('ironwork'));
+      grip.position.set(0.24, 0.055, 0.02);
+      g.add(grip);
+      return prep(g);
+    },
     puff(): THREE.Object3D & { userData: { age: number } } {
       const g = new THREE.Group();
       for (let i = 0; i < 3; i++) {

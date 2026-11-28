@@ -428,6 +428,22 @@ export function registerClinicIcons(): void {
       'BBfFFFFFf...',
       'BBfffffff...',
     ),
+    /** 说（对他说一句：去看理疗 / 去上课 / 去找戴尔）：对话框里一个红感叹号，和"问"（三个点）分开 */
+    's6-tell': S(
+      '..WWWWWWWWWWWWW...',
+      '.WWWWWWWRRWWWWWW..',
+      'WWWWWWWWRRWWWWWWw.',
+      'WWWWWWWWRRWWWWWWw.',
+      'WWWWWWWWRRWWWWWWw.',
+      'WWWWWWWWWWWWWWWWw.',
+      'WWWWWWWWRRWWWWWWw.',
+      'WWWWWWWWWWWWWWWww.',
+      '.wwWWWWWWWWWWwww..',
+      '...wwwWWwwwwww....',
+      '.....wWw..........',
+      '....wWw...........',
+      '...ww.............',
+    ),
     /** 开方：一张夹板上的方子 */
     's6-rx': S(
       '....SSSS....',
@@ -475,8 +491,10 @@ export function registerClinicIcons(): void {
   for (const r of ['lower', 'raise', 'soft', 'poly', 'damp', 'grip', 'lesson', 'physio'])
     registerIcons({ [`s6-${r}-x`]: crossed(iconSpriteOf(`s6-${r}`)) });
   registerActionIcon('看他挥拍', 's6-eye');
+  registerActionIcon('看挥拍', 's6-eye');
   registerActionIcon('开方', 's6-rx');
   registerActionIcon('看拍子', 'racket');
+  registerActionIcon('看黑板', 's6-lesson');
 }
 
 /** 方子 → 图标 */
