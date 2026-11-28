@@ -146,8 +146,13 @@ export default async (api) => {
     await T.holdPath(x, z, { tol: 1.5, maxMs: 30000 });
     ask = await T.until(async () => {
       const v = await game((G) => G.integ().visits);
+      // 排在前面的别的来访（巡查的开工交代……）：脚本替玩家打发掉（钩子撤掉），好让下一个放行
+      if (v.active && !v.active.startsWith('s3:')) {
+        log('先打发掉别的来访', v.active);
+        await game((G, id) => G.host.visits.cancel(id), v.active);
+      }
       return v.active?.startsWith('s3:ask:') ? v : null;
-    }, 25, 0.5);
+    }, 60, 0.5);
     if (ask) break;
   }
   log('来访', ask);

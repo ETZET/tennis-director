@@ -570,9 +570,13 @@ export function presentKeys(host: GameHost): void {
         for (const b of host.cast.bound()) {
           const p = host.cast.person(b.id);
           if (!p || p.tier === 'crowd' || !['member', 'parent', 'pro', 'guest'].includes(p.role)) continue;
+          if (!b.obj.visible) continue;
           const bp = b.obj.getWorldPosition(tapV);
           const d = Math.hypot(bp.x - dp.x, bp.z - dp.z);
-          if (d < 30 && (!pick || d < pick.d)) pick = { id: b.id, d };
+          // 走得到他跟前的（会所里、柜台后面的不挑：他头上的 "!" 你得够得着）
+          if (d >= 30 || (pick && d >= pick.d)) continue;
+          if (!play.nav.findPath(dp.x, dp.z, bp.x, bp.z)) continue;
+          pick = { id: b.id, d };
         }
         if (!pick) break;
         const who = pick.id;
