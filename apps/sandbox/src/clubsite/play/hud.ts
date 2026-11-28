@@ -211,9 +211,12 @@ export function createHud(
     ptrs.delete(e.pointerId);
     if (!p) return;
     const tap = performance.now() - p.t0 < TAP_MS && Math.hypot(p.x - p.x0, p.y - p.y0) < TAP_PX;
-    // 手势、拖东西接过去的那一下不算轻点
-    const owned = e.pointerId === steerId && (mode === 'gesture' || mode === 'drag');
-    if (e.pointerId === steerId) release(e.type !== 'pointerup', p);
+    // 手势接过去、可手指没挪、很快就抬了（按满 HOLD_MS 才接，人的轻点常常 100–250 ms）：还是轻点 —— 手势当被打断收掉，
+    // 照常点（拿着扫线刷点卷盘下的喷头 = 换手，不是"在那儿画了一个点"）。JOBS-A 第 4 轮
+    const quickTool = tap && e.pointerId === steerId && mode === 'gesture';
+    // 拖东西接过去的那一下不算轻点
+    const owned = e.pointerId === steerId && (mode === 'drag' || (mode === 'gesture' && !quickTool));
+    if (e.pointerId === steerId) release(e.type !== 'pointerup' || quickTool, p);
     if (ptrs.size < 2) pinch0 = 0;
     if (tap && !owned && e.type === 'pointerup' && ptrs.size === 0 && pinchDist() === 0) {
       play.tapScreen(p.x, p.y, W(), Hh());
