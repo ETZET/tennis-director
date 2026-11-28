@@ -6,6 +6,7 @@ import { lang } from '../clubsite/hud';
 const NAMES: Record<string, { zh: string; en: string }> = {
   arrive: { zh: '到达 · 前台', en: 'Arrival · Front Desk' },
   court: { zh: '中心球场', en: 'Center Court' },
+  food: { zh: '餐车院子', en: 'Food Truck Yard' },
   oasis: { zh: '歇脚', en: 'The Oasis' },
   practice: { zh: '练习场', en: 'Practice Courts' },
   plaza: { zh: '喷泉广场', en: 'Fountain Plaza' },
@@ -20,6 +21,7 @@ export const mapName = (id: string): string => NAMES[id]?.[lang()] ?? id;
 const SHORT: Record<string, { zh: string; en: string }> = {
   arrive: { zh: '到达', en: 'Arrival' },
   court: { zh: '中心球场', en: 'Center' },
+  food: { zh: '餐车院子', en: 'Food Yard' },
   oasis: { zh: '歇脚', en: 'Oasis' },
   practice: { zh: '练习场', en: 'Practice' },
   plaza: { zh: '喷泉广场', en: 'Plaza' },
@@ -35,6 +37,7 @@ export const mapShort = (id: string): string => SHORT[id]?.[lang()] ?? mapName(i
 export const CAST_SCENE: Record<string, SceneId> = {
   arrive: 'clubdesk',
   court: 'clubstadium',
+  food: 'clubfood',
   oasis: 'clubpool',
   practice: 'clubcourts',
   plaza: 'clubplaza',
