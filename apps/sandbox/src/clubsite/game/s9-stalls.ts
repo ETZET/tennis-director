@@ -425,9 +425,14 @@ export function step(g: Game, id: StallId): Res {
 }
 
 /** 收钱柜（要走到跟前）；返回收了多少 */
-export function collect(g: Game, id: StallId): Res & { coins: number; neglect: boolean } {
+/**
+ * 收钱：share = 这一下拿走钱柜里的几成（抽屉里一袋一袋拿：还剩 n 袋时拿一袋 = 1/n；最后一袋 = 1 拿光）。
+ * 满了一天以上才来收（neglect）只在这次开柜的第一袋算
+ */
+export function collect(g: Game, id: StallId, share = 1): Res & { coins: number; neglect: boolean } {
   const s = st(g).stalls[id];
-  const coins = Math.floor(s.box);
+  const all = Math.floor(s.box);
+  const coins = share >= 1 ? all : Math.min(all, Math.max(1, Math.floor(s.box * Math.max(0, share))));
   if (s.tier < 1 || coins < 1) return { ok: false, favor: 0, coins: 0, neglect: false };
   const d = STALL_DEFS[id];
   const day = g.s.clock.day;
@@ -438,7 +443,7 @@ export function collect(g: Game, id: StallId): Res & { coins: number; neglect: b
   s.collectedSince = true;
   if (neglect && STALL_DEFS[id].grumbles) s.owed = 'neglect';
   s.got += coins;
-  s.collects += 1;
+  if (share >= 1) s.collects += 1;
   s.total += coins;
   g.earn('s9', `collect.${id}`, `${d.name}分成`, coins);
   const favor = neglect ? -0.5 : 0;

@@ -141,6 +141,24 @@ describe('S9 合伙摊位', () => {
     expect(view(g, 'drinks').box).toBe(0);
   });
 
+  it('review-3：抽屉里一袋一袋拿（还剩 n 袋拿一袋 = 1/n），最后一袋拿光；满了没收只在第一袋算', () => {
+    const g = fresh();
+    goto(g, 1, 8);
+    investDrinks(g);
+    S(g).stalls.drinks.box = 301;
+    S(g).stalls.drinks.fullDay = 0;
+    goto(g, 2, 8);
+    const a = collect(g, 'drinks', 1 / 3);
+    const b = collect(g, 'drinks', 1 / 2);
+    const c = collect(g, 'drinks', 1);
+    expect(a.neglect).toBe(true);
+    expect(b.neglect).toBe(false);
+    expect(a.coins + b.coins + c.coins).toBeGreaterThanOrEqual(300);
+    expect(Math.max(a.coins, b.coins, c.coins) - Math.min(a.coins, b.coins, c.coins)).toBeLessThanOrEqual(2);
+    expect(view(g, 'drinks').box).toBe(0);
+    expect(collect(g, 'drinks', 0.5).ok).toBe(false);
+  });
+
   it('被叫走（S7）的时候关门、不进钱', () => {
     const g = fresh();
     goto(g, 1, 8);
