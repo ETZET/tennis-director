@@ -51,6 +51,8 @@ export interface CloseupSpec {
   auto?: boolean;
   /** 每动一下（勾、签上、拿走一个、拧）：当下的状态 + 动的那一项的 id */
   onChange?(st: CloseupState, id: string): void;
+  /** 哪个玩法开的（'s5'……）：静场（host.hush）时只有发起者的特写能开 */
+  f?: string;
 }
 
 export interface CloseupState {
@@ -515,6 +517,14 @@ function roundBtn(kind: 'x' | 'ok', onTap: () => void): HTMLButtonElement {
   return b;
 }
 
+/** 开着的特写（静场时一把收掉） */
+const openOnes = new Set<(ok: boolean) => void>();
+/** 收掉所有开着的特写（当作 ✕） */
+export function closeAllCloseups(): void {
+  for (const f of [...openOnes]) f(false);
+}
+export const closeupOpen = () => openOnes.size > 0;
+
 /** 特写放上屏幕：遮罩挡住场景（点不穿），右下 ✕（+ ✓）；关掉时交回结果 */
 export function openCloseup(spec: CloseupSpec): Promise<CloseupResult> {
   injectCss();
@@ -526,10 +536,12 @@ export function openCloseup(spec: CloseupSpec): Promise<CloseupResult> {
     const finish = (ok: boolean) => {
       if (fin) return;
       fin = true;
+      openOnes.delete(finish);
       shade.remove();
       res({ ok, ...(built?.state() ?? { checked: [], signed: [], taken: [], knobs: {} }) });
     };
     built = buildCloseup(spec, finish);
+    openOnes.add(finish);
     const btns = div('k2c-btns');
     if (spec.confirm) btns.appendChild(roundBtn('ok', () => finish(true)));
     btns.appendChild(roundBtn('x', () => finish(false)));

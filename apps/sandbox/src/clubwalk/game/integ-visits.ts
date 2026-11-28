@@ -29,6 +29,10 @@ const RUMOR_R = 8;
 
 export interface VisitsMount extends Visits {
   step(dt: number): void;
+  /** 正在放行的那个人（演员表 id；不是演员表的人 / 没有 = null） */
+  activeWho(): string | null;
+  /** 开正在放行的那个（圆环里的 "!"） */
+  openActive(): void;
   debug(): { active: string | null; who: string | null; queued: string[]; lastEnd: number };
 }
 
@@ -40,6 +44,10 @@ export function createVisits(o: {
   tap: TapRouter;
   /** 新界面：头顶一律世界符号（来访 "!"；传闻自己给 "?"） */
   signs?: boolean;
+  /** 来访不占动作键（只点他本人 / 他的圆环开）。INTEG-2 起默认 true */
+  noActionKey?: boolean;
+  /** 这一个现在不放行（静场时别的玩法的来访） */
+  held?: (v: VisitSpec) => boolean;
 }): VisitsMount {
   const { game: g, play, cast, attention } = o;
   const specs = new Map<string, VisitSpec>();
@@ -96,6 +104,9 @@ export function createVisits(o: {
     const v = specs.get(id);
     if (!v) return;
     removeAct?.();
+    removeAct = null;
+    // 规矩（INTEG-2）：来访不占动作键——只在点他本人（头顶）或他的圆环里那一格 "!" 时开；动作键留给附近手头的活
+    if (o.noActionKey) return;
     const label = typeof v.who === 'string' && cast ? cast.nameOf(v.who) : TXT.listen;
     registerActionIcon(label, v.icon);
     const at = new THREE.Vector3();
@@ -122,7 +133,7 @@ export function createVisits(o: {
       const id = gate.active;
       const v = id ? specs.get(id) : undefined;
       const obj = v ? objOf(v) : null;
-      if (!obj || play.isBusy()) return null;
+      if (!obj || !v || play.isBusy() || o.held?.(v)) return null;
       const s = play.project(headOf(obj), w, h);
       return Math.hypot(s.x - x, s.y - (y + 0)) <= HIT_PX ? () => openActive() : null;
     },
@@ -140,13 +151,18 @@ export function createVisits(o: {
       drop(id);
     },
     active: () => gate.active,
+    activeWho: () => {
+      const v = gate.active ? specs.get(gate.active) : undefined;
+      return v && typeof v.who === 'string' ? v.who : null;
+    },
+    openActive: () => openActive(),
     queued: () => slots.map((s) => s.id),
     step() {
       const r = stepVisits(slots, gate, now(), {
         inShift: !!activeShift(g),
         ready: (id) => {
           const v = specs.get(id);
-          return !!v && !!objOf(v);
+          return !!v && !!objOf(v) && !o.held?.(v);
         },
       });
       gate = r.gate;

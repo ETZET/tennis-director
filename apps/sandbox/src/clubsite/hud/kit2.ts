@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { Anchor, Play } from '../play';
 import { PAL } from '../render/palette';
-import { type CloseupResult, type CloseupSpec, openCloseup } from './closeup';
+import { type CloseupResult, type CloseupSpec, closeAllCloseups, closeupOpen, openCloseup } from './closeup';
 import { CREAM, hex, INK, INK_SHADOW } from './colors';
 import { textCanvas } from './font';
 import { iconSpriteOf, miniSpriteOf } from './icons';
@@ -52,6 +52,11 @@ export interface Kit2 {
   ringClose(): void;
   ringOpen(): boolean;
   closeup(spec: CloseupSpec): Promise<CloseupResult>;
+  /** 收掉开着的特写（当作 ✕）；有没有开着的 */
+  closeupClose(): void;
+  closeupOpen(): boolean;
+  /** 窄条只画 allow(key) 为真的（静场时只给发起者的）；null = 都画 */
+  stripAllow(allow: ((key: string) => boolean) | null): void;
   frame(): void;
 }
 
@@ -104,6 +109,8 @@ export const KIT2_CSS = `
 .k2-ring .opt>*{grid-area:1/1}
 .k2-ring .opt.in{animation:k2-pop .22s steps(3,end) both}
 .k2-ring .opt.down>*{transform:translateY(${sp(1)})}
+/* 静场（host.hush）：别的玩法自己画的进度环、条、转盘、S9 的泡藏起来（头顶标记走预算：只放行发起者的） */
+body.game-hush .kit-ring:not(.kit-mark),body.game-hush .kit-bar,body.game-hush .kit-wheel,body.game-hush .s9-bub,body.game-hush .s9-mood{display:none!important}
 .k2-ring .nm{position:absolute;left:0;top:0;transform:translate(-50%,-100%);white-space:nowrap;padding:0 ${sp(3)};font:700 12px/18px ${FONT};color:${ink};${EDGE(cream)}}
 `;
 
@@ -260,6 +267,7 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
 
   // ── 顶部窄条 ──
   const strips = new Map<string, { spec: StripSpec; pr: number; order: number }>();
+  let stripOk: ((key: string) => boolean) | null = null;
   let stripOrder = 0;
   let stripEl: HTMLElement | null = null;
   let stripSig = '';
@@ -268,7 +276,8 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
   const drawStrip = () => {
     let best: { key: string; spec: StripSpec; pr: number; order: number } | null = null;
     for (const [key, v] of strips)
-      if (!best || v.pr > best.pr || (v.pr === best.pr && v.order < best.order)) best = { key, ...v };
+      if (stripOk && !stripOk(key)) continue;
+      else if (!best || v.pr > best.pr || (v.pr === best.pr && v.order < best.order)) best = { key, ...v };
     if (!best) {
       stripEl?.remove();
       stripEl = null;
@@ -488,6 +497,12 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
     ringClose: closeRing,
     ringOpen: () => !!ringV,
     closeup: (spec) => openCloseup(spec),
+    closeupClose: closeAllCloseups,
+    closeupOpen,
+    stripAllow(allow) {
+      stripOk = allow;
+      drawStrip();
+    },
     frame() {
       const now = performance.now();
       const W = canvas.clientWidth;
@@ -497,8 +512,13 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
           says[i].el.remove();
           says.splice(i, 1);
         }
-      // 先说的先放；后说的和前面的叠上了就往上挪（几个人挤在一起时一句一行）
+      // 先说的先放；后说的和前面的叠上了就往上挪（几个人挤在一起时一句一行）。圆环开着：它那一圈也算占了（话不盖住圆盘）
       const placed: { x: number; y: number; w: number; h: number }[] = [];
+      if (ringV) {
+        const r = ringV.el.getBoundingClientRect();
+        const R = ringV.R + 30;
+        placed.push({ x: r.left - R, y: r.top - R, w: R * 2, h: R * 2 });
+      }
       for (const s of says) {
         if (now > s.until) s.el.classList.add('out');
         const p = screenOf(s.at, s.dy);

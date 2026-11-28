@@ -1217,7 +1217,8 @@ export function presentRally(host: GameHost): void {
     for (const L of lights) applyLight(L);
     // 静场：听证会那晚总监在大厅里（或者正在开会），屏幕上只许大厅自己的东西；刚静下来时开着的人物卡也收掉
     const dp = host.director.position;
-    if (ui.hush(running || (hallOn && !!hall?.inside(dp.x, dp.z)))) cast?.close();
+    // 公共静场（host.hush，INTEG-2）：只放行 s8 的标记，别的玩法的转盘 / 特写 / 圆环 / 人物卡收掉
+    if (host.hush(running || (hallOn && !!hall?.inside(dp.x, dp.z)), 's8')) cast?.close();
     if (hallOn) stepFriends(dt, false);
     const st = s();
     const marks: { key: string; at: THREE.Vector3; icon: string }[] = [];

@@ -274,6 +274,7 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
     near: number;
     until: number;
   } | null = null;
+  const ARROW_KEY = 's3:arrow';
   const ARROW = {
     rows: [
       '....YY....',
@@ -320,6 +321,8 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
       el.append(c, d);
       root.appendChild(el);
       arrow = { el, c, d: t, v: new THREE.Vector3(x, 1.4, z), near, until: performance.now() + sec * 1000 };
+      // 走注意力预算（INTEG-2）：箭头自己画（画面里跳在头上、画面外贴边），预算只决定放不放行（静场、挤的时候让位）
+      host.attention.mark(ARROW_KEY, arrow.v, icon ?? 'key', { own: 'both', priority: 5 });
     },
     frame() {
       if (!arrow) return;
@@ -328,8 +331,10 @@ export function mountRing(host: GameHost, o: RingOpts): Ring {
       if (performance.now() > arrow.until || dist < arrow.near) {
         arrow.el.remove();
         arrow = null;
+        host.attention.mark(ARROW_KEY, null);
         return;
       }
+      arrow.el.hidden = !host.attention.shown(ARROW_KEY);
       arrow.d.textContent = `${Math.round(dist)}m`;
       const W = window.innerWidth;
       const H = window.innerHeight;

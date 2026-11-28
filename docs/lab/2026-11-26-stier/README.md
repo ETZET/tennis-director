@@ -82,6 +82,19 @@ clubsite/hud/icons.ts 图标；各玩法自己的图标用 registerIcons 在自�
 - **今天的传闻** `host.rumors.offer({ f, line, who? })`：在 `core/dawn` 里报一条（挂上时也报一次），走近员工时挑 1–3 条说出来。
 - **不报数**：`kit.float(…, 'favor')` 只画心 / 碎心；`KitButton.gives` 只画 coin、clock、director；收盘卡不写声望的数。调试钩子 `window.__game`（`s()`、`hour(h)`、`emit(ev)`、`game`、`host`、`kit`、`reset()`）。
 
+### 公共设施第二批（INTEG-2，详见 [integ2.md](integ2.md)；review-3 第四节）
+
+- **点人的圆环** `host.ring(who, items?)`、`host.ringItem(id, (who) => item | null)`：点人默认出圆环（≤ 4，对话永远第一格，对话 → 再点才开人物卡）。
+  玩法自己调 `host.cast.open` = 出圆环；一班进行中、静场时不开人物卡。
+- **手的特写** `host.closeup({ surface, items: row / check / sign / drag / knob, zone?, confirm?, auto?, f? })` → `{ ok, checked, signed, taken, knobs }`。
+- **顶部窄条** `host.strip(key, { kind: 'step' | 'who' | 'segs', … } | null, priority)`（`attention.bar` 转过来；新玩法用 strip）。
+- **完成小块** `host.done(name, amount, { progress?, stars?, icon? })`；**当场一句** `host.say(who, text, mood?)`（≤ 12 字，同屏 2 句）。
+- **发票收盘** + `game.firstSeen(f, key)`（`GameState.seen`、`lastClose.fresh`）：奖励项给稳定的 key。声望句挪到第二天的传闻。
+- **世界符号**：头顶只用 物品图标 / `'!'` / `'?'` / `'$'`（`integ-logic.ts` 的 `SIGNS`）；`'$'` 可以画在物件上。
+- **静场** `host.hush(on, reason)`：只放行发起者的标记、来访、特写；别的转盘、特写、圆环、人物卡收起。
+- **规矩**：来访不占动作键（点他本人或他圆环里的 "!"）；动作键给和手里工具相关（`play.add({ tool })`）、离总监最近的那件；游戏层的动作统一 priority 3。
+- HUD 瘦身：右下只有背包（书：钥匙串、日志、人物簿、地图、进度本）；钱、日钟只在变的时候冒；`?gamehud=old` 老样子。
+
 ## 三、界面（特别重要）
 
 守 [redo-ui.md](../2026-11-07-3d-pixel/redo-ui.md)「界面规则」九条，再加这几条：

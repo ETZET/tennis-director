@@ -91,6 +91,15 @@ export interface GameHost {
   say(who: string | THREE.Object3D, text: string, mood?: string, o?: { sec?: number }): void;
   /** 第二批小组件本身（画廊、调试用；玩法用上面的 ring / closeup / strip / done / say） */
   readonly kit2: Kit2;
+  /**
+   * 静场（S8 听证会、以后 S4 赛事日）：on = 这个玩法（reason = 'f' 前缀，如 's8'）要一个安静的屏幕。静场时：
+   * 注意力预算只放行发起者的标记 / 条（key 以 'reason:' 或 'visit:reason:' 开头）；来访只放行发起者的；别的玩法的转盘、特写、
+   * 圆环收起且不再开（kit.wheel → null、closeup → ok:false）；人物卡关掉；进度环、S9 的泡藏起来；顶部窄条只画发起者的。
+   * 几个玩法可以同时要（按 reason 记）；都 off 才恢复。返回这一下是不是刚静下来
+   */
+  hush(on: boolean, reason: string): boolean;
+  /** 现在谁在静场（没有 = null） */
+  hushed(): string | null;
 }
 
 // ── 点人的圆环 ──
@@ -134,8 +143,11 @@ export interface AttnMarkOpts {
   dy?: number;
   /** 高的先放行（默认 0；同级离总监近的先）。参考：来访 50、正在做的事的小时刻 20、托付 / 要你回应 10、招揽 / 张望 0 */
   priority?: number;
-  /** 头顶那个自己画（自己的 DOM 泡），预算只记账；在画面外时预算照样画边缘指针。用 attention.shown(key) 看放没放行 */
-  own?: boolean;
+  /**
+   * 头顶那个自己画（自己的 DOM 泡），预算只记账；在画面外时预算照样画边缘指针。用 attention.shown(key) 看放没放行。
+   * 'both' = 头顶和画面边都自己画（S3 的大箭头：画面里跳在头上、画面外贴边转向），预算只决定放不放行（INTEG-2）
+   */
+  own?: boolean | 'both';
 }
 export interface AttnBar {
   icon: string;

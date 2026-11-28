@@ -96,6 +96,13 @@ export function mountGame(o: MountGameOpts): GameMount {
 
   // 公共设施（INTEG）：点击路由只包一次 play.tapScreen（演员表的点人已经包在里面，排最后）；注意力预算；来访队列；今天的传闻
   const tap = createTapRouter(o.play);
+  // 静场（host.hush）：谁要的（reason = 玩法前缀）；静场时只放行发起者的 key（'s8:…'、'visit:s8:…'、'attn:s8:…'）
+  const hushers = new Set<string>();
+  const hushAllow = (key: string) => {
+    for (const r of hushers)
+      if (key.startsWith(`${r}:`) || key.startsWith(`visit:${r}:`) || key.startsWith(`attn:${r}:`)) return true;
+    return false;
+  };
   const attention = createAttention({
     play: o.play,
     kit,
@@ -103,8 +110,18 @@ export function mountGame(o: MountGameOpts): GameMount {
     director: o.director,
     kit2: slim ? kit2 : null,
     isPerson: (obj) => !!o.cast?.idOf(obj),
+    allow: () => (hushers.size ? hushAllow : null),
   });
-  const visits = createVisits({ game, play: o.play, cast: o.cast, attention, tap, signs: slim });
+  const visits = createVisits({
+    game,
+    play: o.play,
+    cast: o.cast,
+    attention,
+    tap,
+    signs: slim,
+    noActionKey: true,
+    held: (v) => hushers.size > 0 && !hushers.has(v.f),
+  });
   const rumors = createRumors({ game, cast: o.cast, hud: o.hud, play: o.play, visits, kit2: slim ? kit2 : null });
   const say: GameHost['say'] = (who, text, mood, so) => {
     const obj = typeof who === 'string' ? (o.cast?.objOf(who) ?? null) : who;
@@ -114,11 +131,11 @@ export function mountGame(o: MountGameOpts): GameMount {
   // 一班进行中（s1 active）一律不开——不管哪个玩法、哪种界面（公共层守，INTEG-2；前台第 3 轮安妮卡的卡自己弹出来的那种）
   let cardBlocked = 0;
   const rawOpen = o.cast ? o.cast.open.bind(o.cast) : (_id: string) => {};
-  const ring = createRing({ kit2, cast: o.cast, say, onTap: slim, openCard: rawOpen });
+  const ring = createRing({ kit2, cast: o.cast, say, onTap: slim, openCard: rawOpen, hushed: () => hushers.size > 0 });
   if (o.cast) {
     const c = o.cast;
     c.open = (id) => {
-      if (activeShift(game)) {
+      if (activeShift(game) || hushers.size) {
         cardBlocked++;
         return;
       }
@@ -127,15 +144,62 @@ export function mountGame(o: MountGameOpts): GameMount {
     };
   }
 
+  // 来访的人：他的圆环里第一格之后放一格 "!"（点了 = 开这次来访）。来访不占动作键，只点他本人或这一格
+  ring.ringItem('visit', (w) =>
+    w.id && w.id === visits.activeWho()
+      ? {
+          id: 'visit',
+          icon: '!',
+          label: TXT.visit,
+          priority: 30,
+          pick: () => {
+            visits.openActive();
+          },
+        }
+      : null,
+  );
+  // 静场时：别的玩法的转盘不开（kit.wheel → null）
+  const rawWheel = kit.wheel.bind(kit);
+  kit.wheel = (at, opts, w) => (hushers.size ? Promise.resolve(null) : rawWheel(at, opts, w));
+  function hush(on: boolean, reason: string): boolean {
+    const was = hushers.size > 0;
+    if (on) hushers.add(reason);
+    else hushers.delete(reason);
+    const now = hushers.size > 0;
+    document.body.classList.toggle('game-hush', now);
+    kit2.stripAllow(now ? hushAllow : null);
+    if (!now || was) return false;
+    // 刚静下来：开着的转盘（kit.wheel 的纱：在左上角按下、松开 = 点了外面 = 不选）、钥匙串、圆环、特写、人物卡都收掉
+    for (const v of document.querySelectorAll<HTMLElement>('.kit-veil')) {
+      const ev = { pointerId: 77, clientX: 1, clientY: 1, bubbles: true };
+      v.dispatchEvent(new PointerEvent('pointerdown', ev));
+      v.dispatchEvent(new PointerEvent('pointerup', ev));
+    }
+    for (const v of document.querySelectorAll<HTMLElement>('.s3-veil'))
+      v.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    kit2.ringClose();
+    kit2.closeupClose();
+    o.cast?.close();
+    o.hud.bag.close();
+    return true;
+  }
+
   const host: GameHost = {
     tap,
+    hush,
+    hushed: () => [...hushers][0] ?? null,
     attention,
     visits,
     rumors,
     kit2,
-    ring: ring.ring,
+    ring: (who, items) => {
+      if (!hushers.size) ring.ring(who, items);
+    },
     ringItem: ring.ringItem,
-    closeup: (spec) => kit2.closeup(spec),
+    closeup: (spec) =>
+      hushers.size && !(spec.f && hushers.has(spec.f))
+        ? Promise.resolve({ ok: false, checked: [], signed: [], taken: [], knobs: {} })
+        : kit2.closeup(spec),
     strip: (key, spec, pr) => kit2.strip(key, spec, pr),
     done: (name, amount, d) => kit2.done(name, amount, d),
     say,
@@ -277,6 +341,7 @@ export function mountGame(o: MountGameOpts): GameMount {
       strip: kit2.stripShown(),
       bag: o.hud.bag.isOpen(),
       cardBlocked,
+      hush: [...hushers],
       firstSeen: game.s.seen ?? {},
     }),
     reset: () => {
@@ -323,6 +388,7 @@ export function mountGame(o: MountGameOpts): GameMount {
 
 const TXT = {
   progress: '进度本',
+  visit: '来找你',
 };
 
 const ICON_OF: Record<string, string> = {

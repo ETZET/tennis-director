@@ -233,9 +233,9 @@ export default async ({ page, shot, game, log, sleep }) => {
   await sleep(400);
 
   // ── 5b. 公共层守的规矩：玩法自己调 cast.open = 出圆环（不开大卡）；一班进行中 = 什么都不开 ──
-  nums.guard = await game((G) => {
+  const gw = await nearest();
+  nums.guard = await game((G, id) => {
     const H = G.host;
-    const id = H.cast.bound()[0]?.id;
     if (!id) return null;
     const card = () => !!document.querySelector('.pxs-card') && !document.querySelector('.pxs-card')?.closest('[hidden]');
     H.kit2.ringClose();
@@ -248,7 +248,7 @@ export default async ({ page, shot, game, log, sleep }) => {
     const b = { card: card(), ring: H.kit2.ringOpen(), blocked: G.integ2().cardBlocked };
     s1.run = null;
     return { outsideShift: a, inShift: b };
-  });
+  }, gw?.id);
   log('玩法自己开人物卡：平时出圆环、一班里不开', nums.guard);
   await game((G) => G.host.kit2.ringClose());
 
@@ -413,13 +413,26 @@ export default async ({ page, shot, game, log, sleep }) => {
   await game(
     (G, ids) => {
       const H = G.host;
-      if (ids[0]) H.attention.mark('demo:call', H.cast.objOf(ids[0]), '!', { priority: 30 });
-      if (ids[1]) H.attention.mark('demo:item', H.cast.objOf(ids[1]), 'towel', { priority: 20 });
+      // 画面里的两个人：一个头上 "!"（来访），一个头上物品图标（他要毛巾）
+      const d0 = H.director.position;
+      const vis = H.cast
+        .bound()
+        .map((b) => {
+          const q = b.obj.getWorldPosition(new d0.constructor());
+          const sp = H.play.project(q, innerWidth, innerHeight);
+          return { id: b.id, ok: sp.x > 40 && sp.x < innerWidth - 40 && sp.y > 160 && sp.y < innerHeight - 160, d: q.distanceTo(d0) };
+        })
+        .filter((x) => x.ok && x.d > 1.5)
+        .sort((a, b) => a.d - b.d);
+      if (vis[0]) H.attention.mark('demo:call', H.cast.objOf(vis[0].id), '!', { priority: 30 });
+      if (vis[1]) H.attention.mark('demo:item', H.cast.objOf(vis[1].id), 'towel', { priority: 20 });
       // "$" 画在附近一个不是人的物件上（场景里离总监最近的有名字的网格）
       const d = H.director.position;
       let best = null;
       H.scene.traverse((o) => {
-        if (!o.isMesh || !o.parent || o.userData.pose) return;
+        if (!o.isMesh || !o.parent) return;
+        // 不要人身上的（总监、演员表的人）：往上找有没有 pose
+        for (let p = o; p; p = p.parent) if (p.userData?.pose || p === H.director) return;
         const q = o.getWorldPosition(new d.constructor());
         const dd = Math.hypot(q.x - d.x, q.z - d.z);
         if (dd > 2.5 && dd < 7 && (!best || dd < best.d)) best = { o, d: dd };
@@ -434,6 +447,38 @@ export default async ({ page, shot, game, log, sleep }) => {
   await shot('signs');
   await game((G) => {
     for (const k of ['demo:call', 'demo:item', 'demo:cash']) G.host.attention.mark(k, null);
+  });
+
+  // ── 12b. 静场（host.hush）：s8 要安静 → 只放行 s8 的标记；别人的圆环、特写、转盘不开 ──
+  const two = await nearest();
+  nums.hush = await game(async (G, id) => {
+    const H = G.host;
+    const ids = H.cast.bound().map((b) => b.id);
+    const other = ids.find((x) => x !== id) ?? id;
+    H.attention.mark('s7:demo', H.cast.objOf(other), 'cup', { priority: 40 });
+    H.attention.mark('s8:demo', H.cast.objOf(id), '!', { priority: 0 });
+    await new Promise((r) => setTimeout(r, 300));
+    const before = G.integ().attention.head;
+    const fresh = H.hush(true, 's8');
+    await new Promise((r) => setTimeout(r, 300));
+    const during = G.integ().attention.head;
+    H.ring(id);
+    const ring = H.kit2.ringOpen();
+    const cu = await H.closeup({ items: [{ kind: 'row', text: 'x' }] });
+    const own = H.closeup({ f: 's8', items: [{ kind: 'row', text: '议程' }] });
+    await new Promise((r) => setTimeout(r, 100));
+    const ownOpen = H.kit2.closeupOpen();
+    H.kit2.closeupClose();
+    await own;
+    const wheel = await H.kit.wheel(H.cast.objOf(id), [{ id: 'a', icon: 'cup', label: 'a' }]);
+    return { before, fresh, during, ringOpened: ring, otherCloseup: cu.ok, ownCloseupOpened: ownOpen, wheel, body: document.body.classList.contains('game-hush') };
+  }, two?.id);
+  log('静场', nums.hush);
+  await shot('hush');
+  await game((G) => {
+    G.host.hush(false, 's8');
+    G.host.attention.mark('s7:demo', null);
+    G.host.attention.mark('s8:demo', null);
   });
 
   // ── 13. 收盘发票：第 1 天收一次（小费），第 2 天又有小费、再加第一次出现的"准时开场" → 只有那一行亮 ──

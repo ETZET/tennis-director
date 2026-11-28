@@ -18,7 +18,7 @@ interface Req {
   icon: string;
   tone: Tone;
   priority: number;
-  own: boolean;
+  own: boolean | 'both';
   order: number;
 }
 
@@ -38,6 +38,8 @@ export function createAttention(o: {
   kit2?: Kit2 | null;
   /** 这个 Object3D 是不是演员表里的人（'$' 画在物件上时用：人头顶 2.1 米，物件包围盒顶上） */
   isPerson?: (obj: THREE.Object3D) => boolean;
+  /** 静场（host.hush）：给了 = 只放行 allow(key) 为真的（发起者的标记、条）；null = 不静 */
+  allow?: () => ((key: string) => boolean) | null;
 }): AttentionMount {
   const { play, kit, canvas, director } = o;
   /** 物件的包围盒顶（相对原点，米）：第一次算了记住 */
@@ -95,7 +97,7 @@ export function createAttention(o: {
     icon: string,
     tone: Tone,
     pr: number,
-    own: boolean,
+    own: boolean | 'both',
     dy0?: number,
   ) => {
     if (!at) {
@@ -118,7 +120,7 @@ export function createAttention(o: {
 
   const api: AttentionMount = {
     mark(key, at, icon = 'note', mo: AttnMarkOpts = {}) {
-      set(key, 'mark', at, icon, mo.tone ?? 'plain', mo.priority ?? 0, !!mo.own, mo.dy);
+      set(key, 'mark', at, icon, mo.tone ?? 'plain', mo.priority ?? 0, mo.own === 'both' ? 'both' : !!mo.own, mo.dy);
     },
     pointer(key, at, icon = 'note', priority = 0) {
       set(key, 'pointer', at, icon, 'plain', priority, false);
@@ -138,7 +140,9 @@ export function createAttention(o: {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       const list: AttnReq[] = [];
+      const ok = o.allow?.() ?? null;
       for (const [key, r] of reqs) {
+        if (ok && !ok(key)) continue;
         const p = world(r.at, r.dy);
         const dist = p ? Math.hypot(p.x - director.position.x, p.z - director.position.z) : Infinity;
         list.push({
@@ -154,7 +158,7 @@ export function createAttention(o: {
       const now = new Set<string>();
       for (const [key, where] of shown) {
         const r = reqs.get(key);
-        if (!r || (r.own && where === 'head')) continue;
+        if (!r || (r.own && where === 'head') || r.own === 'both') continue;
         now.add(key);
         kit.mark(`attn:${key}`, r.draw, r.icon, r.tone);
       }
@@ -162,7 +166,7 @@ export function createAttention(o: {
       drawn.clear();
       for (const k of now) drawn.add(k);
       // 条
-      const b = pickBar([...bars.values()]);
+      const b = pickBar([...bars.values()].filter((x) => !ok || ok(x.key)));
       // 新界面：老的左上条画成顶部窄条（同一个 key，和玩法直接用 host.strip 的一起按 priority 挑）
       if (o.kit2) {
         if (b && b.key !== barShown && barShown) o.kit2.strip(`attn:${barShown}`, null);

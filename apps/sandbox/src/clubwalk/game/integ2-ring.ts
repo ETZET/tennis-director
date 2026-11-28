@@ -28,6 +28,8 @@ export function createRing(o: {
   say(who: string | THREE.Object3D, text: string, mood?: string): void;
   /** 点人默认出圆环（新界面）；false = 只给玩法自己调 host.ring */
   onTap: boolean;
+  /** 静场中（host.hush）：点人不出圆环 */
+  hushed?(): boolean;
   /** 真的开人物卡（圆环里选了"人物卡"）：mount 把 cast.open 包了一层（玩法自己开 = 出圆环、一班里不开），这里用没包的 */
   openCard(id: string): void;
 }): RingMount {
@@ -99,6 +101,8 @@ export function createRing(o: {
 
   if (o.onTap && cast)
     cast.onTapPerson((id) => {
+      // 静场时：点人什么都不出（也不冒上方那行字）
+      if (o.hushed?.()) return true;
       api.ring(id);
       return kit2.ringOpen();
     });
