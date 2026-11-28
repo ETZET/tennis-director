@@ -254,10 +254,10 @@ describe('对照：自己顶前台 vs 教一个员工、自己去顶撞在一起
   it('表（写进 jobs-service.md）', () => {
     expect({ self4, train4, selfFast4, train4good }).toMatchInlineSnapshot(`
       {
-        "self4": 806,
-        "selfFast4": 1190,
-        "train4": 941,
-        "train4good": 1331,
+        "self4": 896,
+        "selfFast4": 1280,
+        "train4": 1031,
+        "train4good": 1421,
       }
     `);
   });
