@@ -111,8 +111,15 @@ describe('S9 合伙摊位', () => {
     const cash = g.s.cash;
     let full = 0;
     g.on('s9/full', () => full++);
+    // 别的玩法这几天自己也会动钱（S6 设施坏着收盘扣钱……）：只看摊位的账
+    let others = 0;
+    const earn = g.earn.bind(g);
+    g.earn = (f, key, text, amount) => {
+      if (f !== 's9') others += amount;
+      earn(f, key, text, amount);
+    };
     goto(g, 4, 14);
-    expect(g.s.cash).toBe(cash); // 没收就不进账
+    expect(g.s.cash).toBe(cash + others); // 没收就不进账
     const v = view(g, 'drinks');
     expect(v.full).toBe(true);
     expect(v.box).toBe(capOf('drinks', 1));
@@ -130,7 +137,7 @@ describe('S9 合伙摊位', () => {
     expect(r.coins).toBe(capOf('drinks', 1));
     expect(got).toBe(r.coins);
     expect(r).toMatchObject({ favor: -0.5, neglect: true }); // 满了一天多才来收
-    expect(g.s.cash).toBe(cash + r.coins);
+    expect(g.s.cash).toBe(cash + others + r.coins);
     expect(view(g, 'drinks').box).toBe(0);
   });
 

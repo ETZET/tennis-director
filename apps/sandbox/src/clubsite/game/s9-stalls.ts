@@ -346,16 +346,15 @@ export function treat(g: Game, id: StallId): Res {
   const s = st(g).stalls[id];
   s.treatDays.push(g.s.clock.day);
   g.earn('s9', `treat.${id}`, `在${STALL_DEFS[id].name}买了一份`, -n.price);
-  const k = s.treatDays.length;
   g.log({
     f: 's9',
     key: 'treat',
-    text: `总监在${personName(id)}的${STALL_DEFS[id].name}买了一份（第 ${k}/${n.days} 天）`,
+    text: `总监在${personName(id)}的${STALL_DEFS[id].name}买了一份`,
     who: STALL_DEFS[id].who,
     cash: -n.price,
     favor: 0.3,
   });
-  return { ok: true, favor: 0.3, memo: `总监又来买了一份（第 ${k} 天）` };
+  return { ok: true, favor: 0.3, memo: s.treatDays.length > 1 ? '总监又来买了一份' : '总监来买了一份' };
 }
 
 /** 买一箱柠檬（温德尔的条件）：从补货堆买，当天 spoil 点以前送到 */
@@ -416,7 +415,7 @@ export function step(g: Game, id: StallId): Res {
     text:
       t === 1
         ? `总监给${who}的${d.name}入了股（${COST[t]}），以后每天分成进摊位的钱柜`
-        : `${who}的${d.name}升了一档（${COST[t]}），分成到每天 ${dailyOf(id, t)}`,
+        : `${who}的${d.name}升了一档（${COST[t]}）`,
     who: d.who,
     cash: -COST[t],
     favor,

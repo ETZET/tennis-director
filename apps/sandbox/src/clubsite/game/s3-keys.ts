@@ -13,7 +13,7 @@
 //          dawnWithDale(g, favor)                       戴尔：好感够了，清晨陪他在中心球场台阶上坐一会儿
 //   去过哪 been(g, key)                                  黄昏在公园看那个孩子打球
 //   做过什么 checkDid(g)                                 收到 core/chore 自己查（S2 熟练）
-//   不在俱乐部 awayCost(g, from, to)、settleAway(g, from, to)   错过的高峰班（估计、真扣声望）
+//   不在俱乐部 awayCost(g, from, to)、settleAway(g, from, to)   错过的高峰班（只记哪几个没人顶；不扣、不给玩家估钱）
 //   开出来的东西 placeAd(g)、holdMemberDay(g)
 // 锁着的东西在画面上：盖着篷布、拉着警戒带（演出 clubwalk/game/keys*.ts）。
 import type { FeatureDef, Game } from './core';
@@ -40,9 +40,9 @@ export interface KeyDef {
   icon: string;
   /** 锁着什么（短） */
   lock: string;
-  /** 怎么拿（≤ 14 字） */
+  /** 怎么拿（≤ 14 字）；认识谁 / 去过哪只给一句线索，不写门槛和时间窗 */
   how: string;
-  /** 开了以后换来什么（≤ 14 字） */
+  /** 开了以后打开了什么（≤ 14 字，人话，不写数：回报让玩家自己发现，review-2 第 0 条） */
   gain: string;
   /** 要去镇上（俱乐部单独的页面里拿不到） */
   town: boolean;
@@ -78,7 +78,7 @@ export const KEYS: readonly KeyDef[] = [
   // ── 做过什么 ──
   {
     id: 'grounds',
-    gain: '推发球机去场上 +90/天',
+    gain: '器材间里有台发球机',
     kind: 'did',
     name: '场地主管',
     icon: 's3-shed',
@@ -89,7 +89,7 @@ export const KEYS: readonly KeyDef[] = [
   },
   {
     id: 'memberday',
-    gain: '每周一次 · 看天看广告',
+    gain: '草坪上能办会员日',
     kind: 'did',
     name: '会员日',
     icon: 's3-tent',
@@ -101,54 +101,54 @@ export const KEYS: readonly KeyDef[] = [
   // ── 认识谁 ──
   {
     id: 'dale',
-    gain: '老会员回来 +1 声望/天',
+    gain: '老记分牌重新亮灯',
     kind: 'who',
     name: '戴尔信你',
     icon: 's3-board',
     lock: '1994 年的老记分牌',
-    how: '好感 8 · 清晨陪他坐坐',
+    how: '戴尔得信得过你',
     town: false,
     favor: { who: 'dale', at: 8 },
     window: [6 * 60, 8 * 60],
   },
   {
     id: 'editor',
-    gain: '能登广告',
+    gain: '广场边的牌子能登广告',
     kind: 'who',
     name: '认识总编',
     icon: 's3-news',
     lock: '广场边的广告牌',
-    how: '给总编拍黄昏的喷泉',
+    how: '去报社见见总编',
     town: true,
     task: { item: 'photo', who: '总编', ask: '拍张黄昏的喷泉给我，要有夕阳' },
   },
   {
     id: 'coach',
-    gain: '工作日青训 +120',
+    gain: '孩子们来青训角练球',
     kind: 'who',
     name: '认识校队教练',
     icon: 's3-junior',
     lock: '青训角',
-    how: '给教练带一桶新球',
+    how: '去学校见见教练',
     town: true,
     task: { item: 'balls', who: '教练', ask: '带桶新球来，孩子们没球了' },
   },
   // ── 去过哪 ──
   {
     id: 'kid',
-    gain: '那孩子天天来 +1 声望',
+    gain: '那孩子来俱乐部打墙',
     kind: 'been',
     name: '看过对墙的孩子',
     icon: 's3-wall',
     lock: '对墙',
-    how: '黄昏去公园看他打',
+    how: '公园里有个孩子',
     town: true,
     window: [17 * 60, 20 * 60],
   },
   // ── 证书 ──
   {
     id: 'liquor',
-    gain: '每晚 +200',
+    gain: '日落吧晚上能开',
     kind: 'cert',
     name: '酒牌',
     icon: 's3-bar',
@@ -288,13 +288,13 @@ export function awayCost(g: Game, from: number, to: number): AwayLine[] {
 
 /**
  * 回到俱乐部：错过的高峰。不额外罚（准则 5：没人就是零、不倒扣）—— 那几个高峰今天就是 0，
- * 收盘卡上留一行 0 注明"总监在镇上"，日志里写少挣了多少；发 s3/away（演出画"你不在的时候"卡）。
+ * 收盘卡上留一行 0 注明"总监在镇上"，日志里写哪个高峰没人顶（不估钱：review-2 S3 节，钱由 S1 的结果说话）；发 s3/away（演出画"你不在的时候"卡）。
  */
 export function settleAway(g: Game, from: number, to: number): { lines: AwayLine[] } {
   const lines = awayCost(g, from, to);
   for (const l of lines) {
     g.earn('s3', `away.${l.post}`, `${POST_NAME[l.post]}高峰 · 总监在镇上`, 0);
-    g.log({ f: 's3', key: `away.${l.post}`, text: `总监在镇上，${POST_NAME[l.post]}高峰没人顶，少挣约 ${l.loss}` });
+    g.log({ f: 's3', key: `away.${l.post}`, text: `总监在镇上，${POST_NAME[l.post]}高峰没人顶` });
   }
   g.emit({ f: 's3', type: 'away', data: { from, to, lines } });
   return { lines };
@@ -644,7 +644,12 @@ export const S3: FeatureDef<S3State> = {
     if (s.adUntil >= day) g.earn('s3', 'ad', '广告带来的散客', adIncome(s.adCount ?? 1));
     if (s.memberDay === day) {
       g.earn('s3', 'memberday', '会员日 · 带朋友来', memberDayIncome(g));
-      if ((s.mdHosted ?? 0) >= MEMBER_DAY_HOST) g.repDelta(2);
+      const hosted = (s.mdHosted ?? 0) >= MEMBER_DAY_HOST;
+      if (hosted) g.repDelta(2);
+      // 日志点破"因为……"（不写数）：玩家下回自己会看天、会守着帐篷
+      if ((s.mdK ?? 1) < 1)
+        g.log({ f: 's3', key: 'memberday.weather', text: '天不好，会员日来的人不多，帐篷底下空了一半' });
+      if (!hosted) g.log({ f: 's3', key: 'memberday.unhosted', text: '总监没在帐篷主持，会员们转了一圈就走了' });
     }
     if (s.got.dale) g.repDelta(1);
     if (s.got.kid) g.repDelta(1);
