@@ -164,6 +164,8 @@ export default async ({ page, shot, tap, step, game, log, sleep }) => {
   await setHour(1, 19.95);
   // 来访队列：会员头上一个标记；手指走到他跟前、按动作键（键上是他的名字）开卡
   for (let i = 0; i < 40 && !(await R((r) => r.s().phase === 'offer')); i++) await sleep(300);
+  // 来访队列两次来访至少隔 20 游戏分钟：等轮到她（别的玩法的来访刚走的话要等一会儿）
+  for (let i = 0; i < 240 && (await game((G) => G.integ?.().visits.active)) !== 's8:offer'; i++) await sleep(500);
   await step(2);
   await shot('offer-visit');
   log('integ', await game((G) => (G.integ ? G.integ() : null)).catch(() => null));
