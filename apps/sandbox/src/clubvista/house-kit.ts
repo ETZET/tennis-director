@@ -109,7 +109,8 @@ export function flight(
   land = 1.1,
 ): { plates: Plate[]; stair: Stair; top: V2 } {
   const h = dir === 'up' ? rise : -rise;
-  const r = 0.16;
+  // 栏墙 0.3 米厚：导航格子 0.25 米，薄了会从格子缝里漏过去（寻路以为能穿，走过去被卡住）
+  const r = 0.3;
   const plates: Plate[] =
     dir === 'up'
       ? [

@@ -28,18 +28,20 @@ const DOWN = flight('stair-down', 17.5, 19, 17.6, 20.8, 'down');
 const LIFT: [number, number] = [21.3, 25.6];
 const CARGO: [number, number] = [22.1, 9.3];
 /** 中心球场（往下 4.5 米，露台外面） */
-const COURT_H = -4.5;
+const COURT_H = -3.5;
 
 const office: Prop[] = [
   // 北墙：两扇拱窗夹着监控墙；西北角保险柜；办公桌朝南（总监的位子在桌北边），桌上一摞钱袋；一个文件柜
-  { a: 'arch-window', x: 6.6, z: Z0 + 0.16, y: 0.4, block: false },
-  { a: 'house:up-cctv-wall', x: 8.3, z: Z0 + 0.1, y: 0.9, block: false },
+  { a: 'arch-window', x: 6.0, z: Z0 + 0.16, y: 0.4, block: false },
+  { a: 'house:up-cctv-wall', x: 8.0, z: Z0 + 0.1, y: 0.75, s: 1.3, block: false },
   { a: 'arch-window', x: 10.0, z: Z0 + 0.16, y: 0.4, block: false },
-  { a: 'house:up-safe', x: X0 + 0.45, z: 5.6, r: PI / 2 },
-  { a: 'house:desk', x: 8.3, z: 6.9 },
-  { a: 'house:up-money-bags', x: 8.85, z: 7.05, y: 0.76, block: false },
-  // 南半边：董事会长桌（东西向）
-  { a: 'house:up-board-table', x: 8.0, z: 9.6, s: 0.72 },
+  { a: 'house:up-safe', x: X0 + 0.45, z: 7.4, r: PI / 2 },
+  // 地毯上一张大办公桌朝门（总监的位子在桌北边），桌上一摞钱袋；门边一盆树
+  { a: 'lobby:rug', x: 8.0, z: 7.9, y: 0.02, s: 0.75, block: false },
+  { a: 'house:desk', x: 8.0, z: 7.4, s: 1.2 },
+  { a: 'house:up-money-bags', x: 8.66, z: 7.58, y: 0.91, block: false },
+  { a: 'pot', x: 10.4, z: 9.6, s: 0.8 },
+  { a: 'agave', x: 10.4, z: 9.6, y: 0.7, s: 0.45, block: false },
 ];
 
 const banquet: Prop[] = [
@@ -136,7 +138,7 @@ export const house2f: MapDef = {
   W: 28,
   D: 44,
   view: { x0: 1, x1: 27, z0: 1, z1: 46 },
-  portraitZoom: 1.05,
+  portraitZoom: 1.1,
   interior: true,
   plates: [
     // 楼下：中心球场那一角的地（不能走，往下 4.5 米）
@@ -157,8 +159,8 @@ export const house2f: MapDef = {
       h: 0,
       // 楼的外立面一直落到楼下的地面（露台底下那一截白灰泥墙 = "这是二楼"）
       base: COURT_H,
-      top: 'floorWood',
-      el: 'plank',
+      top: 'floorOak',
+      el: 'oak',
       wall: 'stucco',
       smooth: 0,
     },
@@ -216,13 +218,12 @@ export const house2f: MapDef = {
   },
   start: { at: [18.2, 22.6], yaw: 0 },
   clouds: [],
-  shot: { port: [13, 16], land: [14, 20] },
+  shot: { port: [14, 22], land: [14, 20] },
   spots: [
     { id: 'door-stairs', kind: 'door', at: [18.2, 22.6], yaw: 0, note: '楼梯口（↔ 1F）' },
     { id: 'door-lift', kind: 'door', at: [LIFT[0], LIFT[1] + 1.6], yaw: 0, note: '电梯（↔ 1F）' },
-    { id: 'desk', kind: 'work', at: [8.3, 6.2], yaw: 0, note: '总监的办公桌（桌后）' },
-    { id: 'safe', kind: 'work', at: [6.2, 5.6], yaw: -PI / 2, note: '保险柜前（钱袋进柜）' },
-    { id: 'board', kind: 'rest', at: [8.0, 10.6], yaw: PI, note: '董事会长桌' },
+    { id: 'desk', kind: 'work', at: [8.0, 6.4], yaw: 0, note: '总监的办公桌（桌后）' },
+    { id: 'safe', kind: 'work', at: [6.2, 7.4], yaw: -PI / 2, note: '保险柜前（钱袋进柜）' },
     { id: 'banquet-chairs', kind: 'work', at: [16.2, 10.6], yaw: PI / 2, note: '叠着的椅子（布置宴会厅）' },
     { id: 'kitchen-pans', kind: 'work', at: [19.5, 8.5], yaw: PI, note: '备餐台的脏锅' },
     { id: 'cook', kind: 'work', at: [20.0, 5.6], yaw: PI, note: '灶台前（厨师）' },
@@ -242,7 +243,7 @@ export const house2f: MapDef = {
     { id: 'lounger', kind: 'rest', at: [20.4, 33.6], yaw: PI, seat: 0.45, note: '露台躺椅' },
   ],
   walks: [
-    { name: '楼梯口 → 总监办公桌', from: [18.2, 22.6], to: [8.3, 6.2] },
+    { name: '楼梯口 → 总监办公桌', from: [18.2, 22.6], to: [8.0, 6.4] },
     { name: '楼梯口 → 露台女儿墙', from: [18.2, 22.6], to: [14, 36.2] },
     { name: '楼梯口 → 吧台前', from: [18.2, 22.6], to: [18.8, 16.4] },
     { name: '楼梯口 → 宴会厅', from: [18.2, 22.6], to: [14.5, 6.6] },

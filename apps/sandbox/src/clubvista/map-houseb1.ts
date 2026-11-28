@@ -133,28 +133,24 @@ export const houseb1: MapDef = {
   W: 28,
   D: 46,
   view: { x0: 1, x1: 27, z0: 1, z1: 47 },
-  portraitZoom: 1.05,
+  portraitZoom: 1.1,
   interior: true,
   plates: [
     {
       id: 'floor',
       pts: rect(X0 - T, Z0 - T, X1 + T, Z1 + T),
       h: 0,
-      top: 'floorTile',
-      el: 'tile',
+      top: 'gymMat',
+      el: 'none',
       wall: 'none',
       smooth: 0,
     },
     // 各区的地面
     floor('f-back', rect(X0, Z0, X1, ZK), 'floorConcrete'),
-    floor('f-weights', rect(X0, ZK, XS, ZW), 'rubber'),
-    floor('f-machines', rect(XS, ZK, X1, ZW), 'floorCool'),
-    floor('f-turf', rect(X0, ZW, XT, Z1), 'turf'),
+    // 重量、器械、前台、理疗、拳击、有氧都是同一块蓝胶垫（安静的冷色大面）；例外只有：草道（绿）、团课房（橡木）、更衣室（陶砖）
+    floor('f-turf', rect(X0, ZW, XT, Z1), 'practiceIn'),
     floor('f-studio', rect(XT, ZW, XS, 26), 'floorOak'),
-    floor('f-recover', rect(XT, 26, XS, 33.6), 'floorWood'),
-    floor('f-boxing', rect(XT, 33.6, XS, Z1), 'rubber'),
-    floor('f-lockers', rect(XS, ZL, X1, ZC), 'floorCool'),
-    floor('f-cardio', rect(XS, ZC, X1, Z1), 'rubber'),
+    floor('f-lockers', rect(XS, ZL, X1, ZC), 'floorTile'),
     // 地上两块天光（天窗照下来）
     floor('sun-1', rect(15.0, 39.2, 18.6, 41.2), 'floorTile', 0.02),
     floor('sun-2', rect(19.6, 38.6, 22.4, 40.2), 'floorTile', 0.02),
@@ -202,7 +198,7 @@ export const houseb1: MapDef = {
   },
   start: { at: [22.0, 26.4], yaw: 0 },
   clouds: [],
-  shot: { port: [15, 24], land: [14, 23] },
+  shot: { port: [14, 24], land: [14, 23] },
   spots: [
     { id: 'door-stairs', kind: 'door', at: [22.0, 26.4], yaw: 0, note: '楼梯口（↔ 1F）' },
     { id: 'door-lift', kind: 'door', at: [LIFT[0], LIFT[1] + 1.6], yaw: 0, note: '电梯（↔ 1F）' },

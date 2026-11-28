@@ -250,6 +250,13 @@ const VISTA = {
   box: s([0xd8d6e4, 0xa8a4c0, 0x6a6690], 0.6, 0.5),
   /** 白模：占位体块的主角色（每张图一个最鲜艳的暖色：入口的车、前台的帆、泳池的伞……） */
   boxHot: s([0xff8a5c, 0xd85a5a, 0x7a3a6a], 0.6, 0.5),
+  /**
+   * 第五轮（会所三层）：大堂的灰青水磨石（1F 的公共区一整片暖石板分不开区：大堂换冷一档，商店街留暖砖）——
+   * 青石（第 2 轮：S 0.2 的灰青量出来是灰，整屏饱和掉到 0.29；借 court 组调色，flagstone 组会把它拉成灰），暗档冷灰紫（同影子）。
+   */
+  lobbyStone: s([0x64a8b0, 0x5090a4, 0x38628a], 0.05, 0),
+  /** 健身房的蓝胶垫（B1 的重量 / 器械 / 有氧 / 前台统一一块安静的冷色大面）：L ≈ 125、S ≈ 0.5 */
+  gymMat: s([0x5c80c4, 0x4c68a8, 0x3a4c86], 0.05, 0),
 } as const satisfies Record<string, Swatch>;
 
 // 第三轮：内场剩下的地方也改成分图 —— 红土、匹克球、广场、停车场、高尔夫的表也并进来（它们的资产只读复用时颜色一个不差）。
@@ -312,6 +319,8 @@ export const GRADE_AS: Partial<Record<keyof Pal, keyof Pal>> = {
   streetClayOut: 'clay',
   arriveSail: 'canvas',
   arriveSailStripe: 'canvas',
+  gymMat: 'court',
+  lobbyStone: 'court',
 };
 
 /** 亮档要除掉多少太阳色（1 = 一点不染）：水面亮处是天光 */
