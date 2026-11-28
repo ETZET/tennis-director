@@ -126,6 +126,11 @@ export interface WalkHooks {
   placeLabel?(name: string): string;
   /** false = 像素界面不出开局的操作提示（玩家在别的世界已经看过了） */
   hudHint?: boolean;
+  /**
+   * 哪些区域（regions.ts 的 id）建细节；不给 = 全部。不建的区域一直是底图的低细节那块（clubgame 的小镇：
+   * 只建大门外的停车场 clubpark，围墙里留底图当远景，大门关着）
+   */
+  regions?(id: string): boolean;
 }
 export interface WalkApi {
   scene: THREE.Scene;
@@ -442,7 +447,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
     drawn: boolean;
     scoped: Scoped | null;
   }
-  const lives: Live[] = REGIONS.map((def) => {
+  const lives: Live[] = REGIONS.filter((d) => hooks.regions?.(d.id) ?? true).map((def) => {
     const root = new THREE.Group();
     root.name = `region:${def.id}`;
     root.visible = false;

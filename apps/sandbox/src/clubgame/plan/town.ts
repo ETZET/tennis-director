@@ -45,6 +45,8 @@ const OY = (TOWN.h - (B.z1 - B.z0) * K) / 2;
 const tx = (x: number) => OX + (x - B.x0) * K;
 const ty = (z: number) => OY + (z - B.z0) * K;
 const T = (p: readonly [number, number]): P => [tx(p[0]), ty(p[1])];
+/** 山谷的世界坐标（米）→ 这张图的逻辑像素（clubgame 的小镇小地图在上面标"你在这"） */
+export const townXY = (x: number, z: number): P => [tx(x), ty(z)];
 
 const POI_GLYPH: Record<Poi['kind'], { fill: string; glyph: string }> = {
   errand: { fill: '#3172c4', glyph: '办' },

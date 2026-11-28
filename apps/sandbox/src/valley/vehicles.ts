@@ -146,6 +146,10 @@ export interface Vehicles {
   barriers(locked: ReadonlySet<string>): void;
   /** 车的位置（小地图） */
   where(): { kind: 'cart' | 'car'; x: number; z: number }[];
+  /** 不用走过去点"上车"：车摆到 (x, z)、朝 yaw，总监直接坐进去（clubgame：开车进小镇） */
+  board(kind: 'cart' | 'car', x: number, z: number, yaw: number): void;
+  /** 下车（toast = false：不出提示；没在车上什么都不做） */
+  alight(toast?: boolean): void;
 }
 
 export function mountVehicles(o: {
@@ -205,6 +209,20 @@ export function mountVehicles(o: {
       }
     return [x, z];
   };
+  function board(kind: 'cart' | 'car', toast: boolean) {
+    const c = cars[kind];
+    mode = c.kind;
+    vnav.mode = c.kind;
+    play.drive(driveSpec(c.kind));
+    c.obj.userData.followsDirector = true;
+    o.refreshBlocked();
+    // 上车：总监挪到车的位置、朝车头，藏起来。车停的地方开车站不住（汽车停在路边、路外）就挪到最近的能开的地方
+    const at = nearestStand(c.obj.position.x, c.obj.position.z);
+    c.obj.position.set(at[0], 0, at[1]);
+    play.teleport(at[0], at[1], c.obj.rotation.y);
+    D.visible = false;
+    if (toast) play.toast('按住画面往手指那边开 · 按在车后面倒车', 3);
+  }
   for (const c of Object.values(cars)) {
     play.add({
       id: `valley:board:${c.kind}`,
@@ -214,19 +232,7 @@ export function mountVehicles(o: {
       label: () => (mode === 'walk' ? `开${DRIVE[c.kind].name}` : ''),
       canUse: () => mode === 'walk' && !play.held(),
       autoUse: false,
-      onUse: () => {
-        mode = c.kind;
-        vnav.mode = c.kind;
-        play.drive(driveSpec(c.kind));
-        c.obj.userData.followsDirector = true;
-        o.refreshBlocked();
-        // 上车：总监挪到车的位置、朝车头，藏起来。车停的地方开车站不住（汽车停在路边、路外）就挪到最近的能开的地方
-        const at = nearestStand(c.obj.position.x, c.obj.position.z);
-        c.obj.position.set(at[0], 0, at[1]);
-        play.teleport(at[0], at[1], c.obj.rotation.y);
-        D.visible = false;
-        play.toast('按住画面往手指那边开 · 按在车后面倒车', 3);
-      },
+      onUse: () => board(c.kind, true),
     });
   }
   play.add({
@@ -239,7 +245,11 @@ export function mountVehicles(o: {
     // 慢下来（< 2 米/秒）就能下：不用等车完全停死
     canUse: (s) => mode !== 'walk' && s.speed < 2,
     autoUse: false,
-    onUse: () => {
+    onUse: () => alight(),
+  });
+  function alight() {
+    if (mode === 'walk') return;
+    {
       const c = cars[mode as 'cart' | 'car'];
       c.obj.userData.followsDirector = false;
       // 下车：站到车左边（能站就站，不能站就车后面）
@@ -254,8 +264,8 @@ export function mountVehicles(o: {
       const at = ok(side) ? side : ok(back) ? back : side;
       play.teleport(at[0], at[1], yaw);
       D.visible = true;
-    },
-  });
+    }
+  }
 
   const driveSpec = (kind: 'cart' | 'car'): DriveSpec => {
     const d = DRIVE[kind];
@@ -451,5 +461,17 @@ export function mountVehicles(o: {
       }
     },
     where: () => Object.values(cars).map((c) => ({ kind: c.kind, x: c.obj.position.x, z: c.obj.position.z })),
+    board(kind, x, z, yaw) {
+      alight();
+      const c = cars[kind];
+      c.obj.position.set(x, 0, z);
+      c.obj.rotation.y = yaw;
+      board(kind, false);
+      // 镜头直接到开车的远近（不慢慢拉）
+      const want = DRIVE[kind].zoom;
+      play.zoomBy(want / zoomK);
+      zoomK = want;
+    },
+    alight: () => alight(),
   };
 }

@@ -14,6 +14,7 @@ const NAMES: Record<string, { zh: string; en: string }> = {
   academy: { zh: '青训场', en: 'Academy Courts' },
   golf: { zh: '果岭', en: 'The Green' },
   club: { zh: '俱乐部内场（旧）', en: 'Old Grounds' },
+  town: { zh: '小镇', en: 'Town' },
 };
 export const mapName = (id: string): string => NAMES[id]?.[lang()] ?? id;
 /** 小地图牌子底下的短名（格子窄） */
@@ -28,6 +29,7 @@ const SHORT: Record<string, { zh: string; en: string }> = {
   academy: { zh: '青训场', en: 'Academy' },
   golf: { zh: '果岭', en: 'Green' },
   club: { zh: '旧内场', en: 'Old' },
+  town: { zh: '小镇', en: 'Town' },
 };
 export const mapShort = (id: string): string => SHORT[id]?.[lang()] ?? mapName(id);
 

@@ -3,7 +3,7 @@
 // 整个游戏的像素小地图（右下地图键点开）：每张图一块剪影小牌、点点的小路、你在哪、出口、有人在找你的图。只看信息，点了不去哪（玩法准则 1）。
 import { createMiniMap, type MiniGraph, seekScenes } from '../clubsite/hud';
 import { CAST_SCENE, mapName } from '../clubvista/text';
-import { EXITS, INNER_LINKS, INNER_NODE, LINKS, NODES } from './mapgraph';
+import { EXITS, LINKS, NODES } from './mapgraph';
 
 export interface WorldMap {
   open(): void;
@@ -12,16 +12,12 @@ export interface WorldMap {
   toggle(): void;
 }
 
-/** 演员表的场景 → 图（没有专门的图 = 旧内场） */
-const sceneToMap = (scene: string): string => Object.entries(CAST_SCENE).find(([, s]) => s === scene)?.[0] ?? 'club';
+/** 演员表的场景 → 图（没有专门的图的场景不标） */
+const sceneToMap = (scene: string): string => Object.entries(CAST_SCENE).find(([, s]) => s === scene)?.[0] ?? '';
 
-/** where = 现在在哪张图；detail = 这张图里更细的地名（旧内场的分区，'' = 没有）；inner = 旧内场接没接（?inner=1，多画一块牌子） */
-export function createWorldMap(where: () => string, detail: () => string = () => '', inner = false): WorldMap {
-  const graph: MiniGraph = {
-    nodes: [...NODES, ...(inner ? [INNER_NODE] : [])],
-    links: [...LINKS, ...(inner ? INNER_LINKS : [])],
-    exits: EXITS,
-  };
+/** where = 现在在哪张图；detail = 这张图里更细的地名（'' = 没有）。小镇在小镇自己的那张图（townmap.ts） */
+export function createWorldMap(where: () => string, detail: () => string = () => ''): WorldMap {
+  const graph: MiniGraph = { nodes: NODES, links: LINKS, exits: EXITS };
   return createMiniMap({
     graph: () => graph,
     where,
