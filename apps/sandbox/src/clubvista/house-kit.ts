@@ -2,7 +2,7 @@
 // 约定（三层一样）：北墙（画面上沿）整高 2.6，是最大的立面；东西外墙整高但细（侧着看只是一条）；
 // 房间之间的隔墙切到 1.3（剖开的墙：顶上一条 wallCut 梅紫 = "这里是切开的墙"，看得见隔壁）；南墙只留 0.45 的墙脚。
 
-import { type Plate, rect, type Stair, type V2 } from './mapdef';
+import { type ElKey, type Plate, rect, type Stair, type V2 } from './mapdef';
 import type { Pal } from './palette';
 
 export const WALL_H = 2.6;
@@ -65,12 +65,19 @@ export function wallZ(
 }
 
 /** 一块地板（同高的铺地，不画壁）：h 0.01 起一层层叠（后画的盖住先画的） */
+const FLOOR_EL: Partial<Record<keyof Pal, ElKey>> = {
+  floorOak: 'oak',
+  floorWood: 'plank',
+  floorTile: 'tile',
+  floorCool: 'tileCool',
+  floorConcrete: 'concrete',
+};
 export const floor = (id: string, pts: V2[], top: keyof Pal, h = 0.01): Plate => ({
   id,
   pts,
   h,
   top,
-  el: 'none',
+  el: FLOOR_EL[top] ?? 'none',
   wall: 'none',
   smooth: 0,
 });
@@ -112,6 +119,7 @@ export function flight(
             pts: rect(x0, z0 - land, x1, z0 + 0.3),
             h,
             top: 'floorTile',
+            el: 'tile',
             wall: 'stucco',
             smooth: 0,
           },
@@ -124,6 +132,7 @@ export function flight(
             pts: rect(x0, z0 - land, x1, z1),
             h,
             top: 'floorTile',
+            el: 'tile',
             wall: 'stucco',
             smooth: 0,
           },

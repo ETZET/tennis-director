@@ -158,7 +158,7 @@ export const house2f: MapDef = {
       // 楼的外立面一直落到楼下的地面（露台底下那一截白灰泥墙 = "这是二楼"）
       base: COURT_H,
       top: 'floorWood',
-      el: 'none',
+      el: 'plank',
       wall: 'stucco',
       smooth: 0,
     },

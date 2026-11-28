@@ -9,7 +9,7 @@ import { PAL as CLAY_PAL } from '../clubclay/palette';
 import { GROUP_AS as COURTS_AS, PAL as COURTS_PAL } from '../clubcourts/palette';
 import { PAL as FOOD_PAL, PROXY as FOOD_PROXY } from '../clubfood/palette';
 import { PAL as GOLF_PAL, PROXY as GOLF_PROXY } from '../clubgolf/palette';
-import { PAL as HOUSE_PAL, PROXY as HOUSE_PROXY } from '../clubhouse/palette';
+import { EL as HOUSE_EL, PAL as HOUSE_PAL, PROXY as HOUSE_PROXY } from '../clubhouse/palette';
 import { EL as PARK_EL, PAL as PARK_PAL } from '../clubpark/palette';
 import { PAL as PICKLE_PAL } from '../clubpickle/palette';
 import { PAL as PLAZA_PAL, PROXY as PLAZA_PROXY } from '../clubplaza/palette';
@@ -376,4 +376,10 @@ export const EL = {
   lot: PARK_EL.lotAsphalt,
   /** 石板铺地：大块石板、缝浅（廊道、广场、池边、露台） */
   flag: { kind: 'stones', size: [28, 16], seam: 0.5, hi: 0.3, contrast: [0.45, 0.4, 0.2] },
+  /** 会所室内的地板（第五轮，同 clubhouse 的楼层）：橡木宽板、深色木地板、萨尔蒂略陶砖、冷灰砖、后场水泥 */
+  oak: HOUSE_EL.floorOak,
+  plank: HOUSE_EL.floorWood,
+  tile: HOUSE_EL.floorTile,
+  tileCool: HOUSE_EL.floorCool,
+  concrete: HOUSE_EL.floorConcrete,
 } as const satisfies Record<string, Elem>;

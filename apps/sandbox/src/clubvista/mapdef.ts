@@ -16,6 +16,11 @@ export type ElKey =
   | 'flag'
   | 'courtWear'
   | 'lot'
+  | 'oak'
+  | 'plank'
+  | 'tile'
+  | 'tileCool'
+  | 'concrete'
   | 'none';
 
 /**

@@ -141,7 +141,7 @@ export const houseb1: MapDef = {
       pts: rect(X0 - T, Z0 - T, X1 + T, Z1 + T),
       h: 0,
       top: 'floorTile',
-      el: 'none',
+      el: 'tile',
       wall: 'none',
       smooth: 0,
     },
