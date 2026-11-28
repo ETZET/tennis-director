@@ -20,7 +20,7 @@ export const C = {
   wash: '#9298bc',
   washHi: '#b4bad8',
   washLo: '#6c74a6',
-  road: '#6e88c0',
+  road: '#625a6c',
   roadLo: '#40467a',
   roadPaint: '#f6d276',
   trail: '#e6aa7c',

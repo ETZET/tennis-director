@@ -348,8 +348,9 @@ export function drawClub(g: G, now: boolean) {
   const pinAt = (id: NodeId, hot = false) => {
     const s = spotMap[id];
     if (!s) return;
-    const k = id === 'court' ? 1.02 : 0.78;
-    pin(g, s.x + s.r * k, s.y - s.r * 0.5, hot);
+    // 中心球场的针插在看台北沿正中偏东（不和练习场混）
+    if (id === 'court') pin(g, s.x + 34, s.y - 50, hot);
+    else pin(g, s.x + s.r * 0.78, s.y - s.r * 0.5, hot);
   };
   pinAt('arrive', true);
   pinAt('court');

@@ -16,7 +16,7 @@
   .map .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 6px; }
   .map canvas { display: block; width: 100%; height: auto; }
   .map.big .scroll { overflow: auto; max-height: 72vh; touch-action: pan-x pan-y; }
-  .map.big canvas { width: 200%; }
+  .map.big canvas { width: 170%; }
   .bar { display: none; justify-content: flex-end; align-items: center; gap: 10px; margin: 0 0 6px; color: #e8d8c8; font-size: 13px; }
   .bar .hint { display: none; }
   .map.big .bar .hint { display: inline; }
@@ -37,7 +37,7 @@
 <body>
 <main>
 <div id="head"></div>
-<div class="map" data-focus="0.80,0.52"><div class="bar"><span class="hint">拖着看别处</span><button class="zoom" type="button">放大</button></div><div class="scroll"><canvas id="club"></canvas></div></div>
+<div class="map" data-focus="0.53,0.40"><div class="bar"><span class="hint">拖着看别处</span><button class="zoom" type="button">放大</button></div><div class="scroll"><canvas id="club"></canvas></div></div>
 <div class="map" id="town-wrap" data-focus="0.45,0.5"><div class="bar"><span class="hint">拖着看别处</span><button class="zoom" type="button">放大</button></div><div class="scroll"><canvas id="town"></canvas></div></div>
 <div id="legend"></div>
 </main>
