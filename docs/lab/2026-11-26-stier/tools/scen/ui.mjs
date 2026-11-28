@@ -209,7 +209,7 @@ export default async ({ page, shot, game, step, tap, log, sleep, W, H }) => {
             }
           : null,
       );
-      G.host.cast.open(id);
+      window.__cast.open(id); // 调试直接开人物卡（INTEG-2 起玩法调 host.cast.open 在新界面里出圆环）
     }, whoName);
     await sleep(600);
     const personShot = await shot('live-personcard-row');

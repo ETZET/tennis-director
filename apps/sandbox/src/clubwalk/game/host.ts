@@ -12,6 +12,7 @@ import type { Daylight } from '../../clubsite/daylight';
 import type { Game } from '../../clubsite/game';
 import type { ChoreKind } from '../../clubsite/game/types';
 import type { HudKit, PixelHud, Tone } from '../../clubsite/hud';
+import type { CloseupResult, CloseupSpec, Kit2, StripSpec } from '../../clubsite/hud/kit2';
 import type { Anchor, Hud, Play } from '../../clubsite/play';
 import type { Region, RegionJobs } from '../../clubsite/region';
 import type { AssetCtx } from '../../clubsite/render/ctx';
@@ -69,6 +70,54 @@ export interface GameHost {
   readonly visits: Visits;
   /** 今天的传闻：天亮时各玩法报一条，挑 1–3 条，由前台 / 员工说出来 */
   readonly rumors: Rumors;
+  // ── 第二批公共设施（INTEG-2，说明：docs/lab/2026-11-26-stier/integ2.md；review-3 第四节） ──
+  /**
+   * 点人出的图标圆环：他身边一圈图标（≤ 4 个，不写字，按住看名字）。items 不给 = "对话"（第一格）+ 各玩法 ringItem 登记的（按 priority）。
+   * 点屏幕上的人默认就走这个（?gamehud=old 时是老样子：上方一行字，再点开卡）。人物大卡在"对话"后面：点对话 → 他说一句、那一格换成"人物卡"，再点才开
+   */
+  ring(who: string | THREE.Object3D, items?: RingItem[]): void;
+  /** 往点人的圆环里登记一项（巡查的"查平板"、穿线台的"看拍子"）：fn(who) 返回这一项或 null（这个人没有）。返回移除函数 */
+  ringItem(id: string, fn: (who: RingWho) => RingItem | null): () => void;
+  /** 手的特写：居中一块纸 / 机器 / 抽屉 / 台面，里面勾、签、拖、拧、读事实；右下 ✕，confirm 时 ✓。关掉时交回结果 */
+  closeup(spec: CloseupSpec): Promise<CloseupResult>;
+  /** 顶部窄条（一份活只占顶上一条）：同时只画 priority 最高的一条；null 撤掉。attention.bar 的老调用也转到这里 */
+  strip(key: string, spec: StripSpec | null, priority?: number): void;
+  /** 完成小块：名字 + 金额（钱飞到右上），可选不带数字的进度条、1–3 颗星；1.6 秒自己收，不挡操作 */
+  done(name: string, amount: number, o?: { progress?: number; stars?: number; icon?: string }): void;
+  /**
+   * 人当场说一句（反馈）：他头上白底小气泡 + 表情，直接看得见；≤ 12 字（多的截掉，*词* 标红一个关键词），同屏最多 2 句，不打断操作。
+   * who = 演员表 id 或场景里的 Object3D；mood = 心情字形 / 图标（'grr' 'heart' 'zzz' '!' '?'…，或 happy / angry / tired / sad）
+   */
+  say(who: string | THREE.Object3D, text: string, mood?: string, o?: { sec?: number }): void;
+  /** 第二批小组件本身（画廊、调试用；玩法用上面的 ring / closeup / strip / done / say） */
+  readonly kit2: Kit2;
+  /**
+   * 静场（S8 听证会、以后 S4 赛事日）：on = 这个玩法（reason = 'f' 前缀，如 's8'）要一个安静的屏幕。静场时：
+   * 注意力预算只放行发起者的标记 / 条（key 以 'reason:' 或 'visit:reason:' 开头）；来访只放行发起者的；别的玩法的转盘、特写、
+   * 圆环收起且不再开（kit.wheel → null、closeup → ok:false）；人物卡关掉；进度环、S9 的泡藏起来；顶部窄条只画发起者的。
+   * 几个玩法可以同时要（按 reason 记）；都 off 才恢复。返回这一下是不是刚静下来
+   */
+  hush(on: boolean, reason: string): boolean;
+  /** 现在谁在静场（没有 = null） */
+  hushed(): string | null;
+}
+
+// ── 点人的圆环 ──
+export interface RingWho {
+  /** 演员表 id（场景里的 Object3D 不是演员表的人 = null） */
+  id: string | null;
+  obj: THREE.Object3D;
+}
+export interface RingItem {
+  /** 加自己的前缀（'s5:tablet'）；'talk' = 对话那一格（登记了就顶掉默认的对话） */
+  id: string;
+  icon: string;
+  /** 名字（按住才看见，≤ 4 个字） */
+  label: string;
+  /** 高的先进圆环（"对话"永远第一个；满 4 个为止）。参考：正在做的事 20、玩法的动作 10、顺手的 0 */
+  priority?: number;
+  /** 选了：返回一项 = 换掉这一格、圆环留着；'keep' = 圆环留着；不返回 = 收起 */
+  pick(): RingItem | 'keep' | undefined;
 }
 
 // ── 点击路由 ──
@@ -87,10 +136,18 @@ export interface TapRouter {
 // ── 注意力预算 ──
 export interface AttnMarkOpts {
   tone?: Tone;
+  /**
+   * 画在头顶 / 物件上方多高（米，从 Object3D 的原点算）。不给：人 2.1；icon 是 '$' 而 at 是一个不是人的物件（招牌、钱柜）= 它的包围盒顶上 0.4。
+   * （INTEG-2 加的可选字段）
+   */
+  dy?: number;
   /** 高的先放行（默认 0；同级离总监近的先）。参考：来访 50、正在做的事的小时刻 20、托付 / 要你回应 10、招揽 / 张望 0 */
   priority?: number;
-  /** 头顶那个自己画（自己的 DOM 泡），预算只记账；在画面外时预算照样画边缘指针。用 attention.shown(key) 看放没放行 */
-  own?: boolean;
+  /**
+   * 头顶那个自己画（自己的 DOM 泡），预算只记账；在画面外时预算照样画边缘指针。用 attention.shown(key) 看放没放行。
+   * 'both' = 头顶和画面边都自己画（S3 的大箭头：画面里跳在头上、画面外贴边转向），预算只决定放不放行（INTEG-2）
+   */
+  own?: boolean | 'both';
 }
 export interface AttnBar {
   icon: string;
@@ -98,9 +155,13 @@ export interface AttnBar {
   dims?: { icon: string; v: number }[];
 }
 export interface Attention {
-  /** 头顶标记（同 kit.mark：同 key 更新，at = null 撤掉）；人在画面外时变成边缘指针（和 pointer 一起抢 2 个位置） */
+  /**
+   * 头顶标记（同 kit.mark：同 key 更新，at = null 撤掉）；人在画面外时变成边缘指针（和 pointer 一起抢 2 个位置）。
+   * icon 只用四类（review-3 第二节第 1 条，常量表 integ-logic.ts 的 SIGNS）：物品图标（他要这样东西 / 有这件活）、
+   * '!' 有人找你（来访自己会用）、'?' 有话说（传闻）、'$' 有钱可收（at 传招牌 / 钱柜的 Object3D）。老的别的图标照样画（小圆牌）
+   */
   mark(key: string, at: Anchor | null, icon?: string, o?: AttnMarkOpts): void;
-  /** 左上的条（同 kit.bar）：同时只画一个，priority 高的 */
+  /** 老的左上条（同 kit.bar）：同时只画一个，priority 高的。新界面里转成顶部窄条（host.strip 的 'bar'）；新玩法直接用 host.strip */
   bar(key: string, spec: AttnBar | null, priority?: number): void;
   /** 边缘指针：指着画面外的东西（在画面里时不画） */
   pointer(key: string, at: Anchor | null, icon?: string, priority?: number): void;

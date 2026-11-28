@@ -87,6 +87,17 @@ export const HUD_CSS = `
 .pxh-mark .pxh-px { animation: pxh-bob 0.9s steps(2, end) infinite; }
 .pxh-focus { z-index: 21; }
 
+/* 瘦身（INTEG-2）：日钟、钱平时藏着；日钟在开门 / 收盘 / 天气变了时冒几秒（.flash），钱在变的时候冒 3 秒；背包开着时两样都在 */
+body.pxh-slim .pxh-clock, body.pxh-slim .pxh-money { opacity: 0; pointer-events: none; transition: opacity 0.5s steps(4, end); }
+body.pxh-slim .pxh-clock.flash, body.pxh-slim .pxh-money.flash, body.pxh-slim.pxh-bagopen .pxh-clock, body.pxh-slim.pxh-bagopen .pxh-money { opacity: 1; pointer-events: auto; transition: none; }
+body.pxh-bagopen .pxh-clock, body.pxh-bagopen .pxh-money { z-index: 4; }
+/* 背包开着：头顶标记、圆环、气泡先藏起来（书在最上面） */
+body.pxh-bagopen .kit-mark, body.pxh-bagopen .k2-root { visibility: hidden; }
+.pxh-money.up .pxh-px:first-child { animation: pxh-coin 0.5s steps(5, end); }
+.pxh-money.down { animation: pxh-shake 0.3s steps(6, end); }
+@keyframes pxh-coin { 0% { transform: translateY(0); } 40% { transform: translateY(calc(var(--s) * -3px)) scale(1.2); } 100% { transform: translateY(0); } }
+@keyframes pxh-shake { 25%, 75% { translate: -3px 0; } 50% { translate: 3px 0; } }
+
 /* 旧的文字界面：藏起来（调试时放出来一部分） */
 body.pxh-on .play-mark, body.pxh-on .play-bar, body.pxh-on .play-hint, body.pxh-on .play-bubbles, body.pxh-on .play-toast, body.pxh-on .play-buttons,
 body.pxh-on #pxsel, body.pxh-on #place, body.pxh-on #minimap, body.pxh-on .cast-open, body.pxh-on .cast-tags { display: none !important; }

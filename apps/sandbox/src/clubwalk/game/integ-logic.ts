@@ -162,3 +162,52 @@ export function repLine(rep: number, delta: number, salt: number): string {
 
 /** 字里有没有数字（阿拉伯数字或 ×1.00 这种）：整合脚本和单测用来查"数字报幕" */
 export const hasNumber = (s: string) => /[0-9０-９]/.test(s);
+
+// ── INTEG-2（说明：docs/lab/2026-11-26-stier/integ2.md）：圆环、一句话、窄条、世界符号的纯逻辑在 clubsite/hud/kit2-logic.ts（界面层也要用），
+// 这里转出去；发票合行在下面 ──────────────────────────────────────────────────────────────────────────────
+export {
+  clipSay,
+  isSign,
+  pickRing,
+  RING_MAX,
+  RING_TALK,
+  ringAngles,
+  SAY_MAX,
+  SAY_ON_SCREEN,
+  SIGNS,
+  type SignId,
+  stripLate,
+  stripTime,
+} from '../../clubsite/hud/kit2-logic';
+
+/** 发票的一行：同一个账目、同一句话的合成一行（"巡查 ×2"），钱加起来；fresh = 这个账目今天第一次出现 */
+export interface InvoiceRow {
+  f: string;
+  key: string;
+  text: string;
+  amount: number;
+  n: number;
+  fresh: boolean;
+}
+
+/** 收盘的账 → 发票的行（按第一次出现的顺序）。fresh 给 lastClose.fresh（ledgerKey 的列表） */
+export function invoiceRows(
+  lines: readonly { f: string; key: string; text: string; amount: number }[],
+  fresh: readonly string[] = [],
+): InvoiceRow[] {
+  const rows: InvoiceRow[] = [];
+  const at = new Map<string, InvoiceRow>();
+  for (const l of lines) {
+    const k = `${l.f}.${l.key}|${l.text}`;
+    const r = at.get(k);
+    if (r) {
+      r.amount += l.amount;
+      r.n++;
+      continue;
+    }
+    const row = { f: l.f, key: l.key, text: l.text, amount: l.amount, n: 1, fresh: fresh.includes(`${l.f}.${l.key}`) };
+    at.set(k, row);
+    rows.push(row);
+  }
+  return rows;
+}

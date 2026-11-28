@@ -16,7 +16,15 @@
 //   命令：演出层直接调模块导出的纯函数（例如 startShift(g, 'clay')），函数里改 g.st(id)、g.emit(...)、g.earn(...)、g.log(...)。
 
 import { rngNext } from './rng';
-import { CLOSE_MIN, type FeatureId, type GameEvent, type GameState, type LedgerLine, type LogLine } from './types';
+import {
+  CLOSE_MIN,
+  type FeatureId,
+  type GameEvent,
+  type GameState,
+  type LedgerLine,
+  type LogLine,
+  ledgerKey,
+} from './types';
 
 export interface FeatureDef<S = unknown> {
   id: FeatureId;
@@ -49,6 +57,11 @@ export interface Game {
   /** 跨玩法查询：provide 的那个玩法负责；没人 provide → 用 fallback */
   provide(name: string, fn: unknown): void;
   query<T>(name: string, fallback?: T): T;
+  /**
+   * 某个账目（玩法 + 机器键）第一次进账的那天（收盘时记，跟着存档）；还没出现过 = null。
+   * 发票上第一次出现的那一行微微亮一下（lastClose.fresh），玩家就是这样学到"准时有奖"的（review-3 第二节第 7 条）
+   */
+  firstSeen(f: FeatureId | 'core', key: string): number | null;
   /** 存档（JSON） */
   save(): string;
   readonly features: readonly FeatureDef[];
@@ -145,6 +158,9 @@ export function createGame(seed: number, features: readonly FeatureDef[], saved?
     query<T>(name: string, fallback?: T) {
       return (queries.has(name) ? queries.get(name) : fallback) as T;
     },
+    firstSeen(f, key) {
+      return s.seen?.[ledgerKey({ f, key })] ?? null;
+    },
     save() {
       return JSON.stringify(s);
     },
@@ -153,7 +169,16 @@ export function createGame(seed: number, features: readonly FeatureDef[], saved?
   function close() {
     for (const F of features) F.close?.(g, s.f[F.id]);
     const total = s.today.reduce((a, l) => a + l.amount, 0);
-    s.lastClose = { day: s.clock.day, lines: s.today.slice(), total, rep: s.rep };
+    // 第一次出现的账目：记下那天（同一天出现几次也只算一个）
+    const seen = (s.seen ??= {});
+    const fresh: string[] = [];
+    for (const l of s.today) {
+      const k = ledgerKey(l);
+      if (k in seen) continue;
+      seen[k] = s.clock.day;
+      fresh.push(k);
+    }
+    s.lastClose = { day: s.clock.day, lines: s.today.slice(), total, rep: s.rep, fresh };
     s.today = [];
     closedDay = s.clock.day;
     g.emit({ f: 'core', type: 'day-end', data: { day: s.clock.day, total } });

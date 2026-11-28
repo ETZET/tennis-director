@@ -46,6 +46,11 @@ export interface Interactable {
   /** 点它（点屏幕）时走到哪站着；不给 = at() 朝总监方向 radius·0.6 处附近能站的点 */
   stand?(): readonly [number, number] | null;
   priority?: number;
+  /**
+   * 和手里哪样东西相关（手里东西的 id 前缀，如 's6:spool'、'clay-drag'）：手里正拿着它时，动作键先给这一件（不看 priority），
+   * 同样相关的几件里离总监近的先。不给 = 照旧按 priority、距离（INTEG-2 的规矩：动作键给离总监最近、和手里工具相关的那件事）
+   */
+  tool?: string;
   /** 不显示头顶标记 */
   noMark?: boolean;
 
@@ -379,15 +384,32 @@ export function createPlay(opts: PlayOpts): Play {
    * 动作键的目标：范围里的互动点。手里拿着能用的工具时，priority < 0 的互动点（演员表里"和 X 说话"）让给工具的"用"，
    * 免得在人多的地方干活按出别的东西（大脚怪 S 档第 1 轮评判）
    */
-  const useTarget = () =>
-    nearby((it, s) => {
-      if (!(it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true) && lab(it.label, s))) return false;
-      if ((it.priority ?? 0) < 0) {
-        const u = held?.spec.use;
-        if (u && (u.canUse?.(s) ?? true) && lab(u.label, s)) return false;
+  const useOk = (it: Interactable, s: PlayState) => {
+    if (!(it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true) && lab(it.label, s))) return false;
+    if ((it.priority ?? 0) < 0) {
+      const u = held?.spec.use;
+      if (u && (u.canUse?.(s) ?? true) && lab(u.label, s)) return false;
+    }
+    return true;
+  };
+  const useTarget = () => {
+    // 手里拿着的东西有相关的活（it.tool）：先给它，相关的几件里近的先
+    const hid = held?.spec.id;
+    if (hid) {
+      let best: Interactable | null = null;
+      let bd = Infinity;
+      for (const it of inters.values()) {
+        if (!it.tool || !hid.startsWith(it.tool)) continue;
+        const d = flat(it.at());
+        if (d <= it.radius && d < bd && useOk(it, state())) {
+          best = it;
+          bd = d;
+        }
       }
-      return true;
-    });
+      if (best) return best;
+    }
+    return nearby(useOk);
+  };
   const putTarget = (item: Item) => nearby((it, s) => !!(it.onPutDown && (it.accepts?.(item, s) ?? false)));
   const pickTarget = () => nearby((it, s) => !!(it.onPickUp && (it.canPickUp?.(s) ?? true) && lab(it.pickLabel, s)));
   const groundItem = (): Item | null => {

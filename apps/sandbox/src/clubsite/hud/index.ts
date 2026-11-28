@@ -19,9 +19,15 @@ import * as THREE from 'three';
 import type { Daylight } from '../daylight';
 import { dayLook, type Weather } from '../daylight/sky';
 import type { Anchor, Play } from '../play';
+import { PAL } from '../render/palette';
 import { registeredActionIcon } from './acticons';
 import { drawClock } from './clock';
-import { CREAM, hex, INK } from './colors';
+import { CREAM, hex, INK, PALE_SUN } from './colors';
+
+/** 瘦身时花钱，钱的数字闪的红（红衣亮档） */
+const MONEY_RED = PAL.clothRed.ramp[0];
+
+import { createBag } from './bag';
 import { textCanvas } from './font';
 import { DICT, type TKey, t, weekday } from './i18n';
 import { ICONS, type IconId, iconSpriteOf, MOODS, type MoodId, moodSprite, WEATHER_ICONS } from './icons';
@@ -49,6 +55,8 @@ export interface HudButton {
   onTap(): void;
   /** 按下的样子（开着的东西：地图开着时地图键按下去） */
   pressed?(): boolean;
+  /** 瘦身的界面（setSlim）里也留在右下、不收进背包（INTEG-2；默认收进背包，成为一本书） */
+  keep?: boolean;
 }
 
 export interface PixelHudOpts {
@@ -100,6 +108,16 @@ export interface PixelHud {
   removeButton(id: string): void;
   /** 人物卡开着：这个人头顶一个草帽色的小箭头（卡讲的是画面里的谁）；null = 收起 */
   focus(anchor: Anchor | null, dy?: number): void;
+  /**
+   * 瘦身（INTEG-2，review-3 第三节；游戏层开着时 mount.ts 打开，?gamehud=old 不开）：右下的常驻按钮收进一个背包键（按钮变成背包里的书，
+   * keep 的除外）；钱只在变的时候出现（进账闪一下、花钱闪红，3 秒后淡出）；日钟只在开门、收盘、天气变了时出现几秒；背包开着时两样都看得见
+   */
+  setSlim(on: boolean): void;
+  slim(): boolean;
+  /** 让日钟（+ 日期）冒出来几秒（瘦身时；不瘦身时它一直在） */
+  flashClock(sec?: number): void;
+  /** 背包：开（把收进去的按钮摆成一排书）/ 关 / 开着没 */
+  bag: { open(): void; close(): void; isOpen(): boolean };
   readonly root: HTMLElement;
 }
 
@@ -389,6 +407,8 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   const addButton = (bd: HudButton) => {
     removeButton(bd.id);
     allBtns.push(bd);
+    // 瘦身时：收进背包（成为一本书），右下只有背包键 + keep 的
+    if (slim && !bd.keep) return;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'pxh-btn pxh-fixed';
@@ -428,7 +448,41 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     if (i >= 0) allBtns.splice(i, 1);
     fixRow.querySelector(`.pxh-btn[data-id="${id}"]`)?.remove();
   };
+  let slim = false;
   for (const bd of o.buttons ?? []) addButton(bd);
+
+  // ── 背包（瘦身时右下唯一常驻的键；INTEG-2） ──
+  const bag = createBag(root, (open) => document.body.classList.toggle('pxh-bagopen', open));
+  const bagBtn: HudButton = {
+    id: '__bag',
+    icon: 'bag',
+    label: t('bag'),
+    onTap: () => (bag.isOpen() ? bag.close() : openBag()),
+    pressed: () => bag.isOpen(),
+    keep: true,
+  };
+  /** 书的顺序：钥匙串、日志、人物簿、地图、进度本，别的（平板……）排在后面 */
+  const BOOK_ORDER = ['s3:keys', 'log', 'roster', 'map', 'progress'];
+  function openBag() {
+    const books = allBtns
+      .filter((b) => !b.keep)
+      .map((b) => ({ id: b.id, icon: b.icon, label: tl(b.label), onTap: b.onTap }))
+      .sort((a, b) => {
+        const ia = BOOK_ORDER.indexOf(a.id);
+        const ib = BOOK_ORDER.indexOf(b.id);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+    bag.open(books);
+  }
+  /** 重新摆右下的常驻按钮（瘦身开关时） */
+  const relayout = () => {
+    const list = [...allBtns];
+    fixRow.replaceChildren();
+    allBtns.length = 0;
+    for (const bd of list) if (bd.id !== '__bag') addButton(bd);
+    if (slim) addButton(bagBtn);
+    else removeButton('__bag');
+  };
 
   // 动作键（按住干活）、拿 / 放：和名册、地图一样只有图标 + 奶油贴纸边，不要底板。有活的靠右排：
   // 动作键永远在最右（最顺手），拿 / 放在它左边；只有一个活时它就在最右格。按着干活时贴纸边变金、图标两格一跳
@@ -647,9 +701,33 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       showSign(text, 1500);
     }
   };
+  // ── 瘦身：钱只在变的时候冒、日钟只在开门 / 收盘 / 天气变了时冒（INTEG-2） ──
+  let clockTimer = 0;
+  function flashClock(sec = 4) {
+    if (!slim) return;
+    clearTimeout(clockTimer);
+    clockBtn.classList.add('flash');
+    if (sec > 0) clockTimer = window.setTimeout(() => clockBtn.classList.remove('flash'), sec * 1000);
+  }
+  let moneyTimer = 0;
+  let moneyTint = 0;
+  let lastMoney: number | null = null;
+  let lastHour = Number.NaN;
+  let lastWeather = '';
   const hud: PixelHud = {
     root,
     iris,
+    bag: { open: () => openBag(), close: () => bag.close(), isOpen: () => bag.isOpen() },
+    slim: () => slim,
+    flashClock,
+    setSlim(on) {
+      if (on === slim) return;
+      slim = on;
+      document.body.classList.toggle('pxh-slim', on);
+      if (!on) bag.close();
+      relayout();
+      if (on) flashClock(5);
+    },
     pop,
     place,
     setDebug,
@@ -696,8 +774,31 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       if (mk !== moneyKey) {
         moneyKey = mk;
         moneyEl.hidden = m === null;
-        if (m !== null) put(moneyCv, textCanvas(m.toLocaleString('en-US'), { px: 7 * S }));
+        // 瘦身：钱变了 → 冒出来 3 秒（进账跳一下、数字淡日黄；花钱数字闪红）
+        const d = m !== null && lastMoney !== null ? m - lastMoney : 0;
+        if (slim && d !== 0) {
+          moneyEl.classList.remove('flash', 'up', 'down');
+          void moneyEl.offsetWidth;
+          moneyEl.classList.add('flash', d > 0 ? 'up' : 'down');
+          clearTimeout(moneyTimer);
+          moneyTimer = window.setTimeout(() => moneyEl.classList.remove('flash', 'up', 'down'), 3000);
+          clearTimeout(moneyTint);
+          moneyTint = window.setTimeout(() => {
+            moneyKey = '';
+          }, 700);
+        }
+        if (m !== null) {
+          const tint = slim && moneyEl.classList.contains('flash') && d !== 0 ? (d > 0 ? PALE_SUN : MONEY_RED) : CREAM;
+          put(moneyCv, textCanvas(m.toLocaleString('en-US'), { px: 7 * S, color: tint }));
+        }
+        lastMoney = m;
       }
+      // 瘦身：开门（6:00）、收盘（22:00）、天气变了 → 日钟冒几秒
+      const hr = ((day.total % 24) + 24) % 24;
+      if (slim && !Number.isNaN(lastHour) && ((lastHour < 6 && hr >= 6) || (lastHour < 22 && hr >= 22))) flashClock(5);
+      if (slim && lastWeather && day.current !== lastWeather) flashClock(4);
+      lastHour = hr;
+      lastWeather = day.current;
       const ui = play.ui();
       // 动作键
       if (ui.use !== wasUse) {
