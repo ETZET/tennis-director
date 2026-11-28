@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, FEATURES, type Game } from './index';
 import {
+  brief,
+  briefed,
   FAKES_CALL,
   FEE,
   focusOf,
@@ -13,7 +15,10 @@ import {
   pass,
   pendingMarks,
   preview,
+  REPORT_PAY,
   record,
+  report,
+  reportedToday,
   riskOf,
   type S5State,
   seen,
@@ -314,5 +319,42 @@ describe('S5 场地巡查', () => {
     expect(groupDay(g, 'clay')?.plan).not.toContain('nobook');
     const g2 = createGame(7, FEATURES, JSON.parse(g.save()));
     expect(g2.st<S5State>('s5').marks.length).toBe(s5(g).marks.length);
+  });
+
+  it('老场地经理只交代一次（记那天、进日志、能存档往返）', () => {
+    const g = game(3);
+    expect(briefed(g)).toBe(false);
+    expect(brief(g)).toBe(true);
+    expect(brief(g)).toBe(false);
+    expect(briefed(g)).toBe(true);
+    const back = JSON.parse(JSON.stringify(s5(g))) as S5State;
+    expect(back.briefed).toBe(1);
+    expect(g.s.log.filter((l) => l.key === 'brief').length).toBe(1);
+  });
+
+  it('巡场报告：全对给钱、勾错一项不给、空着交不算；一天一张', () => {
+    const g = game(5);
+    force(g, 'clay', ['guest'], CLAY, { unreg: 'al' });
+    force(g, 'member', [], MEMBER);
+    const cash0 = g.s.cash;
+    const ok = report(g, ['guest']);
+    expect(ok).toMatchObject({ ok: true, right: ['guest'], wrong: [], paid: REPORT_PAY });
+    expect(g.s.cash - cash0).toBe(REPORT_PAY);
+    expect(reportedToday(g)).toBe(true);
+    expect(report(g, ['guest']).ok).toBe(false);
+
+    const h = game(5);
+    force(h, 'clay', ['guest'], CLAY, { unreg: 'al' });
+    force(h, 'member', [], MEMBER);
+    const c1 = h.s.cash;
+    const bad = report(h, ['guest', 'nobook']);
+    expect(bad.wrong).toEqual(['nobook']);
+    expect(bad.paid).toBe(0);
+    expect(h.s.cash).toBe(c1);
+
+    const e = game(5);
+    const c2 = e.s.cash;
+    expect(report(e, [])).toMatchObject({ ok: true, paid: 0 });
+    expect(e.s.cash).toBe(c2);
   });
 });
