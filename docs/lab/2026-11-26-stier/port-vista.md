@@ -292,3 +292,13 @@ main 的 `locked.md`（第三、四轮）定死的照旧：右下三键同一种
 | `clubsite/play/control.ts` | 1 | main：`camera.lean`；我们：`tool`、`tapToUse`、手势 |
 
 自动合并成功的：`.dependency-cruiser.cjs`、`clubsite/cast/types.ts`、`clubsite/hud/icons.ts`。
+
+## 用户的回答（2026-11-28）
+
+1. 镇子（S8 听证会、镇上的钥匙）：**先等**——另一个会话正在重做地图，等它做完再定。
+2. clubwalk 版本：打了标签 `stier-clubwalk-final`（lead 定），之后 clubwalk 不再维护游戏层。
+3. 钥匙和现成东西撞了的 3 处：**先锁起来，拿到钥匙才开**（甲）。
+4. 吃的放哪：**先等**地图重做完再答。
+5. "当场一句"：**头上白底气泡带字**（乙，算 locked 的一个例外）。
+
+因为地图正在重做：先只做和地图无关的——第 0 波合 main（界面以 locked 为准，一起做掉第 2 波的界面合并）、第 1 波游戏层挂进分图。第 3 波逐条搬玩法等新地图落地再开。
