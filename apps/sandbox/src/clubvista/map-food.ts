@@ -55,15 +55,17 @@ const BENCH = 0.65;
 const SEAT = 0.46;
 /** 第 3 轮：野餐桌"两张 + 一张" —— 西边两张靠近、前后错开 0.8；伞桌单独往东南靠到草舌边（原来三张等距一排） */
 const PICNICS: V2[] = [
-  [8.6, 28.4],
-  [11.6, 29.2],
-  [16.4, 30.4],
+  [9.6, 28.2],
+  [12.4, 29.0],
+  [15.4, 29.6],
 ];
+/** 院子的南沿（加时轮：从 37.6 收到 35.4，南半边不再是一大片空沙；种植台跟着往北） */
+const SOUTH_Z = 35.4;
 const PIC_BENCH = 0.62;
 /** 草皮角（沙包投洞） */
 /** 草皮角（第 3 轮：挪到东南角，一条圆边的草舌接上南沿种植台；原来是正中一块直角的绿地毯） */
-const LAWN_C: V2 = [20.6, 34.4];
-const LAWN = { x0: LAWN_C[0] - 4.6, x1: LAWN_C[0] + 4.6, z0: LAWN_C[1] - 2.6, z1: LAWN_C[1] + 2.6 };
+const LAWN_C: V2 = [19.4, 32.4];
+const LAWN = { x0: LAWN_C[0] - 4.2, x1: LAWN_C[0] + 4.2, z0: LAWN_C[1] - 2.2, z1: LAWN_C[1] + 2.2 };
 
 /** 球员通道的中心线（西 → 东，中段往南弯 1 米） */
 const SPINE: V2[] = [
@@ -98,8 +100,8 @@ const vendor = (t: { x: number; z: number; dep: number; vx: number }, v: number)
 const BURGER = { x: 5.6, z: 19.4, r: 0.22 };
 const AGUA = { x: 22.2, z: 10.4, r: -0.5 };
 const PALETA = { x: 22.6, z: 15.8, r: -0.75 };
-const BOBA = { x: 5.4, z: 30.6, r: -0.35 };
-const CHURRO = { x: 25.4, z: 30.2, r: -0.5 };
+const BOBA = { x: 7.0, z: 31.4, r: -0.35 };
+const CHURRO = { x: 23.8, z: 29.4, r: -0.5 };
 
 const trucks: Prop[] = [
   // 主角：一排三辆车（塔可车不按包围盒挡路：车厢里能走，壳在 noWalk 里）
@@ -117,7 +119,7 @@ const trucks: Prop[] = [
   // 塔可和披萨之间一摞箱子（咖啡和塔可之间空着 = 去后巷的小道）
   { a: 'food:supply', x: 17.9, z: 4.2, v: 2, s: 0.8 },
   // 串灯：凉棚北梁（y 2.82）往北拉到车顶前沿（默认往 −z 4.5 米，放到 1.15 倍：凉棚南挪了 1 米）
-  ...[11.2, 13.65, 17.7].map(
+  ...[11.2, 17.7].map(
     (x): Prop => ({ a: 'food:festoon', x, z: PG.z - PG.hz + 0.2, y: 0.32, s: 1.15, block: false, noCast: true }),
   ),
   // 排队：塔可车窗口两个、咖啡车一个（斜着往西南排）
@@ -197,10 +199,6 @@ const pergola: Prop[] = [
   { a: 'kid', x: TXS[1] - 0.7, z: ROWS[1] - BENCH, pose: 'sit', seat: [SEAT + 0.02, 0], v: 0, block: false },
   { a: 'coach', x: TXS[0] - 0.3, z: ROWS[2] - BENCH, pose: 'sip', prop: 'cup', seat: [SEAT + 0.02, 0], block: false },
   { a: 'player', x: TXS[1] + 1.2, z: ROWS[2] + BENCH, r: PI, pose: 'sit', seat: [SEAT + 0.02, 0], v: 1, block: false },
-  // 桌上的托盘（吃到一半的塔可、披萨）
-  { a: 'food:tray', x: TXS[0] - 0.9, z: ROWS[0] - 0.15, y: 0.76, v: 0, block: false },
-  { a: 'food:tray', x: TXS[1] + 0.4, z: ROWS[1] - 0.2, y: 0.76, v: 1, block: false },
-  { a: 'food:tray', x: TXS[1] + 1.1, z: ROWS[2] + 0.2, y: 0.76, v: 2, block: false },
 ];
 
 const south: Prop[] = [
@@ -274,18 +272,12 @@ const frame: Prop[] = [
     [0, 0, 1.1],
     [-2.6, 1, 0.75],
   ]),
-  ...cluster(
-    'fan-palm',
-    7.4,
-    -7.2,
-    [
-      [0, 0, 1.15],
-      [3, 1.2, 0.8],
-      [-2.8, 1.6, 0.9],
-      [1.2, -2.6, 1],
-    ],
-    { v0: 2 },
-  ),
+  // 加时轮：西北这簇换成圆团的烟树（蒲葵的尖叶 + 草上的深影是竖屏上沿强边缘的大户）
+  ...cluster('smoke-tree', 7.4, -7.2, [
+    [0, 0, 1.15],
+    [3.2, 1.4, 0.85],
+    [-2.8, 1.8, 0.95],
+  ]),
   ...cluster('creosote', 7.6, -0.4, [
     [0, 0, 0.9],
     [1.6, 0.3, 0.65],
@@ -334,12 +326,11 @@ const frame: Prop[] = [
   ),
   ...cluster(
     'fan-palm',
-    21.8,
+    22.6,
     -7.2,
     [
       [0, 0, 1.1],
       [2.8, 1.2, 0.8],
-      [-2.4, 1.6, 0.9],
     ],
     { v0: 0 },
   ),
@@ -415,33 +406,33 @@ const frame: Prop[] = [
     [3, 2.6, 0.8],
   ]),
   // 南沿的种植台（近处，只放矮的：树冠会盖住草皮角）。第 2 轮：两大一小三簇、2～3 个尺寸，簇和簇之间空着（原来一排一样大的等距排开）
-  ...cluster('creosote', 3.2, 39.4, [
+  ...cluster('creosote', 3.2, 37, [
     [0, 0, 1.1],
     [2.4, 0.9, 0.8],
     [-1.6, 1.6, 0.65],
     [1.2, 2.8, 0.9],
   ]),
-  ...cluster('rocks', 6.6, 41.6, [
+  ...cluster('rocks', 6.6, 39.2, [
     [0, 0, 1.3],
     [1.6, 0.9, 0.8],
   ]),
-  ...cluster('agave', 14.2, 40.6, [
+  ...cluster('agave', 12.8, 37.2, [
     [0, 0, 0.9],
     [1.3, 0.7, 0.6],
   ]),
-  ...cluster('brittlebush', 21.6, 39.4, [
+  ...cluster('brittlebush', 21.6, 37, [
     [0, 0, 1.1],
     [1.8, 0.7, 0.8],
     [3.4, 1.8, 1],
     [0.6, 2.4, 0.65],
   ]),
-  ...cluster('creosote', 25.8, 42, [
+  ...cluster('creosote', 25.8, 39.6, [
     [0, 0, 1.1],
     [-1.8, 1.4, 0.75],
   ]),
   // 院子里稀的几样：咖啡车西头一棵小龙舌兰、东南草皮角边一块石头
   { a: 'agave', x: 4.2, z: 5.6, s: 0.7 },
-  { a: 'rocks', x: 25.2, z: 35.6, s: 0.8, v: 1 },
+  { a: 'rocks', x: 25.4, z: 33.4, s: 0.8, v: 1 },
 ];
 
 /** 凉棚柱子：6 根，0.36 米见方不让走 */
@@ -483,7 +474,7 @@ export const food: MapDef = {
     // 院子：暖一点的红砂碎石一整块（clubfood 的 yardGranite）
     {
       id: 'yard',
-      pts: rect(HOUSE_X - 2, NORTH_Z, 27, D - 2.4),
+      pts: rect(HOUSE_X - 2, NORTH_Z, 27, SOUTH_Z),
       h: 0.01,
       top: 'yardGranite',
       el: 'path',
@@ -494,7 +485,7 @@ export const food: MapDef = {
     {
       id: 'lawn',
       pts: [
-        ...blob(LAWN_C[0], LAWN_C[1], 4.6, 2.6, 12, [0.05, -0.08, 0.1, 0, -0.06, 0.08, -0.04, 0.06, 0, -0.1, 0.05, 0]),
+        ...blob(LAWN_C[0], LAWN_C[1], 4.2, 2.2, 12, [0.05, -0.08, 0.1, 0, -0.06, 0.08, -0.04, 0.06, 0, -0.1, 0.05, 0]),
       ],
       h: 0.018,
       top: 'turf',
@@ -591,11 +582,11 @@ export const food: MapDef = {
     {
       id: 'south',
       pts: [
-        [-30, D - 2],
-        [6, D - 2.2],
-        [16, D - 1.8],
-        [27, D - 2.2],
-        [60, D - 2],
+        [-30, SOUTH_Z + 0.4],
+        [6, SOUTH_Z + 0.2],
+        [16, SOUTH_Z + 0.6],
+        [27, SOUTH_Z + 0.2],
+        [60, SOUTH_Z + 0.4],
         [60, 80],
         [-30, 80],
       ],
@@ -646,13 +637,13 @@ export const food: MapDef = {
     },
     // 支路：通道 → 草皮角、奶茶三轮
     stones('to-lawn', [
-      [12.4, 26.2],
-      [12, 29.8],
-      [11.6, 31],
+      [17.2, 26.4],
+      [17.8, 28.4],
+      [16.8, 30.4],
     ]),
     stones('to-boba', [
-      [6.2, 26.2],
-      [5.6, 28],
+      [6.6, 26.4],
+      [6.6, 29.2],
     ]),
   ],
   stairs: [
@@ -683,7 +674,7 @@ export const food: MapDef = {
     // 会所拱廊北边、南边的墙脚（拱廊只留通道那一截）
     rect(-30, HOUSE_Z, -1, SPINE_Z - 2),
     // 南边的灌木带
-    rect(-30, D - 2.4, 60, 80),
+    rect(-30, SOUTH_Z, 60, 80),
   ],
   exits: [
     // 西：会所拱廊 → 会所 1F（house 代理的 lobby 东墙门，entry fromFood）
