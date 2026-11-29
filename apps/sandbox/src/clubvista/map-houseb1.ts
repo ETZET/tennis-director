@@ -136,7 +136,6 @@ export const houseb1: MapDef = {
   D: 46,
   // 镜头不左右挪：楼层整宽正好一屏（竖屏），站在哪都看到两边的墙
   view: { x0: X0 - 1.2, x1: X1 + 1.2, z0: 1, z1: 47 },
-  portraitZoom: 1.1,
   interior: true,
   plates: [
     {

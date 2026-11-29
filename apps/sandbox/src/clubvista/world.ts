@@ -57,6 +57,17 @@ export interface VistaHooks {
   outer?(to: string, entry: string): void;
   /** 右下的地图图标（整个游戏的像素小地图，外面给）；不给 = 没有这个图标 */
   mapButton?: { onTap(): void; pressed(): boolean };
+  // ── 游戏层（clubgame/host-vista.ts，大脚怪 S 档）挂上来的口子：都不给 = 原来的样子 ──
+  /** 每个模拟步（1/60 秒；天光、人、演员表已经走过） */
+  step?(dt: number): void;
+  /** 每帧（画完以后；dt = 真实秒） */
+  frame?(dt: number): void;
+  /** 右上的钱（游戏层的账）；不给或返回 null = 演员表的钱 */
+  money?(): number | null;
+  /** 活和"找你的人"给的钱记到哪（游戏层的账，life.ts 的 VistaLifeOpts.earn）；不给 = 演员表 */
+  earn?(key: string, money: number): void;
+  /** false = 找总监的人头上不画"！"（游戏层的来访画） */
+  seekBubbles?: boolean;
 }
 export type VistaApi = ReturnType<typeof mountVista>;
 
@@ -178,10 +189,45 @@ export function mountVista(hooks: VistaHooks = {}) {
   setClouds(cur);
   const viewOf = (m: BuiltMap) => {
     const v = m.def.view ?? { x0: 0, x1: m.def.W, z0: 0, z1: m.def.D };
-    return { x0: v.x0 + m.ox, x1: v.x1 + m.ox, z0: v.z0, z1: v.z1 };
+    // 近镜头（一屏 7 米）：镜头范围往外放一点，总监走到图边（出口、门口）时离画面边至少 1.6 米（横）/ 2.5 米（纵），
+    // 不被"镜头不出图"夹到画面边上（夹到边上手指没地方往门那边按）。远镜头（≥ 12 米）照原来的范围
+    const near = Math.max(0, Math.min(1, (12 - camM) / 5));
+    const short = Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight) || 390);
+    const halfW = ((canvas.clientWidth || 390) / short) * camM * 0.5;
+    const halfD = (((canvas.clientHeight || 844) / short) * camM * 0.5) / Math.sin(45 * deg);
+    const px = near * Math.max(0, halfW - 1.6);
+    const pz = near * Math.max(0, halfD - 2.5);
+    return { x0: v.x0 + m.ox - px, x1: v.x1 + m.ox + px, z0: v.z0 - pz, z1: v.z1 + pz };
   };
 
   const start0 = pair('at') ?? cur.def.start.at;
+  // ── 镜头远近（用户 2026-11-29 定）：平时走路拉到最近，一屏短边（竖屏 = 宽，横屏 = 高）约 7 米、跟着总监；
+  //    要看整片场的活（红土一班、巡查）由玩法要：camera(米, 理由)，几个同时要取最大的，null = 撤掉自己那份；
+  //    远近换的时候 0.4 秒平滑过去（按对数插值，每帧照样按纹素对齐）。?camm= 改平时的米数；?zoom= 直接给每纹素多少米（不动）
+  const CAM_DEFAULT = num('camm', 7);
+  const camAsk = new Map<string, number>();
+  const camTarget = () => (camAsk.size ? Math.max(...camAsk.values()) : (cur.def.camMeters ?? CAM_DEFAULT));
+  let camM = camTarget();
+  /** 一屏短边 m 米 → 每纹素多少米 */
+  const mptOf = (m: number) => (m * PX0) / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight) || 390);
+  function applyZoom() {
+    pipe.rig.metersPerTexel = params.has('zoom') ? zoom : mptOf(camM);
+    play?.setView(viewOf(cur));
+  }
+  /** 每帧：往要的远近挪（0.4 秒走完 95%） */
+  function stepCam(dt: number) {
+    const t = camTarget();
+    if (camM === t) return;
+    const k = 1 - Math.exp(-dt / 0.133);
+    camM = Math.exp(Math.log(camM) + (Math.log(t) - Math.log(camM)) * k);
+    if (Math.abs(camM - t) < 0.01) camM = t;
+    applyZoom();
+  }
+  /** 要镜头多远（一屏短边多少米）；null = 撤掉 reason 这份 */
+  function camera(meters: number | null, reason: string) {
+    if (meters === null || !Number.isFinite(meters)) camAsk.delete(reason);
+    else camAsk.set(reason, Math.max(3, meters));
+  }
   /** 导航的坡道表：play 的 NavMap 拿的是这个数组本身，换图时原地换内容再 setBlocked 重建网格 */
   const ramps = [...cur.ramps];
   let play: (Play & { hud: Hud }) | null = null;
@@ -209,8 +255,11 @@ export function mountVista(hooks: VistaHooks = {}) {
         // （第 3 轮：离焦点 50%、最多 6 米。试过"离东西出口 7 米以内改往出口偏"：评判说出口帧把焦点整个推出画面、三张图又像同一处，撤了）
         lean: (x) => {
           if (innerWidth >= innerHeight) return [0, 0];
+          // 近镜头（平时 7 米）跟着总监，不往焦点偏（偏了总监就出画面）；拉远到 ≥ 12 米才偏，越远偏得越多
+          const far = Math.max(0, Math.min(1, (camM - 12) / 5.5));
+          if (far <= 0) return [0, 0];
           const fx = (cur.def.shot?.port[0] ?? cur.def.W / 2) + cur.ox;
-          return [Math.max(-6, Math.min(6, (fx - x) * 0.5)), 0];
+          return [Math.max(-6, Math.min(6, (fx - x) * 0.5)) * far, 0];
         },
       },
     });
@@ -279,7 +328,10 @@ export function mountVista(hooks: VistaHooks = {}) {
     armed = false;
     landed = { x: wx, z: wz };
     life?.enter();
+    for (const fn of mapFns) fn(cur.def.id);
   }
+  /** 换图的回调（游戏层的 host.onMap） */
+  const mapFns = new Set<(id: string) => void>();
   // 出口的小箭头（clubsite/hud/waysign.ts）：离出口 9 米以内，出口那里冒一个往外指的小箭头（不写字）；走开、换图就没有
   const ways = params.get('ui') !== '0' ? createWaySigns() : null;
   const WAY_R = 9;
@@ -377,13 +429,6 @@ export function mountVista(hooks: VistaHooks = {}) {
     }
   }
 
-  /** 竖屏按图拉远（MapDef.portraitZoom，?pz= 覆盖）：中心球场竖屏要放得下真尺寸的场 + 两边一截看台；横屏一律 1× */
-  function applyZoom() {
-    const portrait = canvas.clientWidth < canvas.clientHeight;
-    const k = portrait ? num('pz', cur.def.portraitZoom ?? 1) : 1;
-    pipe.rig.metersPerTexel = zoom * k;
-    play?.setView(viewOf(cur));
-  }
   function resize() {
     pipe.resize(canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 3));
     applyZoom();
@@ -458,7 +503,7 @@ export function mountVista(hooks: VistaHooks = {}) {
       canvas,
       day,
       params,
-      money: cast ? () => cast.money() : undefined,
+      money: cast || hooks.money ? () => hooks.money?.() ?? cast?.money() ?? null : undefined,
       placeName: () => mapName(cur.def.id),
       who: cast ? (a) => cast.whoOf(a) : undefined,
       buttons: [
@@ -486,6 +531,8 @@ export function mountVista(hooks: VistaHooks = {}) {
           gain: (items, who, at) => hud?.gain(items, who, at),
           who: (id) => cast?.whoById(id) ?? null,
           autoCrowd: !params.has('crowd'),
+          earn: hooks.earn ? (k, m) => hooks.earn?.(k, m) : undefined,
+          seekBubbles: hooks.seekBubbles,
         })
       : null;
   life?.enter();
@@ -591,6 +638,7 @@ export function mountVista(hooks: VistaHooks = {}) {
         const s = play.state();
         if (Math.hypot(s.x - sunAt.x, s.z - sunAt.y) > 6) placeSun(s.x, s.z);
       }
+      hooks.step?.(DT);
     }
   }
   step(num('warm', 0));
@@ -611,7 +659,8 @@ export function mountVista(hooks: VistaHooks = {}) {
       requestAnimationFrame(frame);
       return;
     }
-    acc += snapDelta(Math.min(0.1, (now - last) / 1000));
+    const real = Math.min(0.1, (now - last) / 1000);
+    acc += snapDelta(real);
     last = now;
     if (play && !lerp) lerp = new ViewLerp(play.director, pipe.rig, scene);
     if (!paused) {
@@ -622,6 +671,7 @@ export function mountVista(hooks: VistaHooks = {}) {
       }
       lerp?.begin(acc / DT);
     }
+    stepCam(real);
     day.frame();
     pipe.render(scene);
     placeLabels();
@@ -629,6 +679,7 @@ export function mountVista(hooks: VistaHooks = {}) {
     cast?.frame();
     hud?.frame();
     placeWays();
+    hooks.frame?.(real);
     lerp?.end();
     requestAnimationFrame(frame);
   }
@@ -672,5 +723,22 @@ export function mountVista(hooks: VistaHooks = {}) {
     announce,
     /** 总监的头在屏幕上哪（转场的圆心） */
     headOnScreen: () => screenOf(head.copy(director.position).setY(director.position.y + 1)),
+    /** 镜头远近：一屏短边多少米（null = 撤掉 reason 这份；几个同时要取最大的） */
+    camera,
+    /** 现在一屏短边多少米（过渡中是中间值） */
+    cameraMeters: () => camM,
+    // ── 游戏层（clubgame/host-vista.ts）用 ──
+    /** 九张图 + 餐车院子 + 会所三层（建好的，含站位、摆件） */
+    built,
+    /** 现在台上的这张图 */
+    curMap: () => cur,
+    /** 材质 / 资产的工具（ctxFor、makeAsset、mats） */
+    kit,
+    scheme,
+    /** 换图时回调（转场黑幕里、新图已经摆好）；返回取消函数 */
+    onMap(fn: (id: string) => void) {
+      mapFns.add(fn);
+      return () => mapFns.delete(fn);
+    },
   };
 }

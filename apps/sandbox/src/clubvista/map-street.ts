@@ -422,7 +422,6 @@ export const street: MapDef = {
   W: 28,
   D,
   view: { x0: -15, x1: 43, z0: -2, z1: D + 2 },
-  portraitZoom: 1.3,
   plates: [
     { id: 'ground', pts: rect(-30, -16, 60, D + 16), h: 0, top: 'turf', el: 'none', wall: 'none', smooth: 0 },
     // 红土场：下沉 0.8，四面 45° 石坡（一圈冷暗带）

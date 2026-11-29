@@ -186,7 +186,6 @@ export const lobby: MapDef = {
   D: 44,
   // 镜头不左右挪：楼层整宽正好一屏（竖屏），站在哪都看到两边的墙
   view: { x0: X0 - 1.2, x1: X1 + 1.2, z0: 1, z1: 45 },
-  portraitZoom: 1.1,
   interior: true,
   plates: [
     // 地板：整层浅石板（安静的大面；大堂、商店街），三个门洞外各伸出一块

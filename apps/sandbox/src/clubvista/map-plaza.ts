@@ -328,7 +328,6 @@ export const plaza: MapDef = {
   W: 28,
   D: 48,
   view: { x0: -15, x1: 43, z0: -1.5, z1: 50 },
-  portraitZoom: 1.15,
   plates: [
     { id: 'ground', pts: rect(-30, -16, 60, 68), h: 0, top: 'turf', el: 'none', wall: 'none', smooth: 0 },
     // 喷泉广场：浅米石的圆（偏冷，和集市的沙色铺地分开），北边一截前庭接到会所正门

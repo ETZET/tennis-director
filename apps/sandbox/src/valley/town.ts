@@ -28,6 +28,9 @@ import { CLUB_BOX, inFloor } from './terrain';
 import { keepScale, keepScaleCam, TOWN_K } from './townscale';
 import { mountVehicles, type Vehicles } from './vehicles';
 
+/** 镇上有名字的点（游戏层的锚点 'town.*'）：clubgame 的游戏层挂在分图上，动态 import 了这个模块再问 */
+export { townAnchors } from './game-hooks';
+
 /** 大门外：从分图走路来 / 走回去站的地方（车道上、停车场东头，朝东 = 看着小镇） */
 export const GATE_OUT: [number, number] = [GATE.x + 4.6, 0.8];
 /** 开车来：车停在车道上（刚出大门、停车场东头，车头朝东：身后是大门和停车场，前面是去镇上的路） */
@@ -65,6 +68,8 @@ export interface ValleyOpts {
    * 游戏层只有一份，挂在分图上（clubgame/host-vista.ts），小镇借它的钟、账、存档
    */
   game?: boolean;
+  /** 右上的钱（像素界面）：clubgame 给分图那边游戏层的账（一本账） */
+  money?: () => number | null;
   start?: [number, number];
   /** 每个模拟步（对表用） */
   step?(dt: number): void;
@@ -156,6 +161,7 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       pixelHud: o.pixelHud,
       hudHint: o.hudHint,
       game: o.game,
+      money: o.money,
       // 镇上有名字的点（游戏层的 host.anchor：'town.cityhall'、'town.<店>.in'……，game-hooks.ts）
       anchors: () => townAnchors(),
       start: o.start,

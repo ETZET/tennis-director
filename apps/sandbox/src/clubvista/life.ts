@@ -52,7 +52,7 @@ import type { BuiltMap, Kit } from './build';
 import { mountChores } from './chores';
 import { type LifeTextKey, lt } from './life-text';
 import type { Prop } from './mapdef';
-import { CAST_SCENE } from './text';
+import { CAST_EXTRA, CAST_SCENE } from './text';
 
 type V2 = [number, number];
 
@@ -121,6 +121,8 @@ function hintOf(
     for (const [a, slot, inside] of V)
       if (!used.has(slot) && (inside ? (pr.y ?? 0) > 0.5 && near(a, 2.6) : near(a, 1.3))) return slot;
   }
+  // 停车场（到达图下半屏，clubpark 的人）：代客亭边站着的 = 代客泊车
+  if (scene === 'clubpark' && kind === 'player' && near('arrive:valet-booth', 4.5)) return '#0';
   if (scene === 'clubstadium') {
     if (kind === 'umpire' && (pr.seat?.[0] ?? 0) > 1) return 'umpire';
     if (kind === 'player' && pr.prop === 'racket' && (pr.pose === 'serve' || pr.pose === 'ready'))
@@ -132,7 +134,15 @@ function hintOf(
 interface Prepared {
   map: BuiltMap;
   scene: SceneId;
-  people: { obj: THREE.Object3D; slot: string; kind: PersonKind; home: LifeSpot | null; staff: boolean }[];
+  /** scene = 这个人按哪个场景选角（多半是 Prepared.scene；一张图上另外的场景见 text.ts 的 CAST_EXTRA） */
+  people: {
+    obj: THREE.Object3D;
+    slot: string;
+    kind: PersonKind;
+    home: LifeSpot | null;
+    staff: boolean;
+    scene: SceneId;
+  }[];
   pois: LifePoi[];
   gates: LifeGate[];
   /** 桌子（杯子放桌上） */
@@ -147,22 +157,41 @@ const isPerson = (o: THREE.Object3D) => !!(o.userData.pose && o.userData.setProp
  * 建好图以后、建导航以前调：给人起人位的名字、把人从静态挡路里拿掉（他们会走）、补路过的人、找兴趣点和出入口。
  */
 export function prepareLife(built: readonly BuiltMap[], kit: Kit): Prepared[] {
+  // 用掉的人位按场景记、几张图共用（会所三层都是 clubhouse，练习场和青训场都是 clubcourts）：同一个人位只出在一张图上，
+  // 同一个人同一时刻只在一个地方（演员表的不变式：一个人一天只占一个人位）
+  const usedOf = new Map<SceneId, Set<string>>();
+  const fallbackOf = new Map<SceneId, number>();
+  const ALL_ROWS = [...SLOT_TABLE, ...VISTA_SLOTS];
+  const rowsOf = (sc: SceneId) => ALL_ROWS.filter((s) => s.scene === sc);
   return built.map((b) => {
     const scene = CAST_SCENE[b.def.id] ?? ('clubplaza' as SceneId);
-    const rows = [...SLOT_TABLE, ...VISTA_SLOTS].filter((s) => s.scene === scene);
-    const used = new Set<string>();
-    let fallback = 0;
-    const take = (kind: PersonKind, hint?: string): string => {
-      if (hint && !used.has(hint) && rows.some((r) => r.slot === hint)) {
-        used.add(hint);
-        return hint;
-      }
+    const rows = rowsOf(scene);
+    const extras = (CAST_EXTRA[b.def.id] ?? []).map((e) => ({ ...e, rows: rowsOf(e.scene) }));
+    const usedIn = (sc: SceneId) => {
+      let u = usedOf.get(sc);
+      if (!u) usedOf.set(sc, (u = new Set()));
+      return u;
+    };
+    const used = usedIn(scene);
+    /** 这个场景里还有没有 kind 能坐的空人位（提示的那个 / 按种类顺着挑） */
+    const freeRow = (sc: SceneId, rs: typeof rows, kind: PersonKind, hint?: string) => {
+      const u = usedIn(sc);
+      if (hint && !u.has(hint) && rs.some((r) => r.slot === hint)) return hint;
       // 普通人（player）不顶员工、球员的位置；别的种类（教练、裁判、球童）就是冲着那些位置去的
-      const row = rows.find((r) => r.kind === kind && !used.has(r.slot) && (kind !== 'player' || !isFixedRole(r.role)));
-      const slot = row?.slot ?? `v-${kind}-${fallback++}`;
-      used.add(slot);
+      return rs.find((r) => r.kind === kind && !u.has(r.slot) && (kind !== 'player' || !isFixedRole(r.role)))?.slot;
+    };
+    const takeIn = (sc: SceneId, rs: typeof rows, kind: PersonKind, hint?: string): string => {
+      const u = usedIn(sc);
+      let slot = freeRow(sc, rs, kind, hint);
+      if (!slot) {
+        const n = fallbackOf.get(sc) ?? 0;
+        fallbackOf.set(sc, n + 1);
+        slot = `v-${kind}-${n}`;
+      }
+      u.add(slot);
       return slot;
     };
+    const take = (kind: PersonKind, hint?: string): string => takeIn(scene, rows, kind, hint);
 
     // ── 兴趣点、出入口（先找：排在柜台 / 咖啡车前面的人算路过的） ──
     const pois: LifePoi[] = [];
@@ -269,9 +298,27 @@ export function prepareLife(built: readonly BuiltMap[], kit: Kit): Prepared[] {
       if (!isPerson(pl.obj)) continue;
       const pr = pl.prop;
       const kind = (pl.obj.userData.personKind as PersonKind | undefined) ?? 'player';
-      const slot = take(kind, hintOf(pr, kind, scene, b.def.props, used));
+      // 这张图上另一个场景的地方（球场街南边的匹克球场、到达图下半屏的停车场）：这个人按那个场景选角 ——
+      // 本场景的提示（公交站的客人、柜台里的接待）优先；那个场景没有他这种空人位就还按本场景
+      const hint0 = hintOf(pr, kind, scene, b.def.props, used);
+      const ex = hint0
+        ? undefined
+        : extras.find(
+            (e) =>
+              pr.x >= e.x0 &&
+              pr.x <= e.x1 &&
+              pr.z >= e.z0 &&
+              pr.z <= e.z1 &&
+              freeRow(e.scene, e.rows, kind, hintOf(pr, kind, e.scene, b.def.props, usedIn(e.scene))),
+          );
+      const sc = ex ? ex.scene : scene;
+      const slot = ex
+        ? takeIn(ex.scene, ex.rows, kind, hintOf(pr, kind, ex.scene, b.def.props, usedIn(ex.scene)))
+        : take(kind, hint0);
       pl.obj.name = `slot:${slot}`;
-      const role = slotInfo(scene, slot)?.role ?? guessRole(kind);
+      // 选角认的场景（clubsite/castui/bind.ts：不给 = 这张图的场景）
+      if (sc !== scene) pl.obj.userData.castScene = sc;
+      const role = slotInfo(sc, slot)?.role ?? guessRole(kind);
       // 摆成走路的、站在柜台 / 咖啡车前面排队的：路过的人（没有固定位置）
       const queued =
         pr.pose === 'idle' &&
@@ -294,7 +341,7 @@ export function prepareLife(built: readonly BuiltMap[], kit: Kit): Prepared[] {
             seat: pr.seat ?? null,
             look: pr.look ?? null,
           };
-      people.push({ obj: pl.obj, slot, kind, home, staff: isFixedRole(role) });
+      people.push({ obj: pl.obj, slot, kind, home, staff: isFixedRole(role), scene: sc });
       // 他会走：从静态挡路里拿掉（总监绕着他现在的位置走，world.ts 的 addBlocker）
       if (pr.block !== false) {
         const wx = pr.x + b.ox;
@@ -332,7 +379,7 @@ export function prepareLife(built: readonly BuiltMap[], kit: Kit): Prepared[] {
         const u = c.userData.update as ((dt: number, t: number) => void) | undefined;
         if (u) b.updaters.push(u);
       });
-      people.push({ obj, slot: row.slot, kind: row.kind, home, staff: false });
+      people.push({ obj, slot: row.slot, kind: row.kind, home, staff: false, scene });
     }
     // 没有出入口以外的去处（没有柜台、没有座位）的图不补：人进来没事干
     const want = pois.length ? Math.min(EXTRA, spare.length) : Math.min(2, spare.length);
@@ -347,13 +394,13 @@ export function prepareLife(built: readonly BuiltMap[], kit: Kit): Prepared[] {
         const u = c.userData.update as ((dt: number, t: number) => void) | undefined;
         if (u) b.updaters.push(u);
       });
-      people.push({ obj, slot: row.slot, kind: row.kind, home: null, staff: false });
+      people.push({ obj, slot: row.slot, kind: row.kind, home: null, staff: false, scene });
     }
 
     declareMap(
       b.def.id,
       scene,
-      people.map((p): MapSlot => ({ slot: p.slot, kind: p.kind, flow: !p.home })),
+      people.filter((p) => p.scene === scene).map((p): MapSlot => ({ slot: p.slot, kind: p.kind, flow: !p.home })),
     );
     return { map: b, scene, people, pois, gates, tables, desk, shuttle };
   });
@@ -376,6 +423,26 @@ export interface VistaLifeOpts {
   who?(id: string): Who | null;
   /** 看台坐满 / 空场跟着比赛走（false = 调试里手动切，?crowd=） */
   autoCrowd?: boolean;
+  /**
+   * 游戏层（clubgame/host-vista.ts，大脚怪 S 档）：活和"找你的人"给的钱记到俱乐部的账上（g.earn），不进演员表的钱。
+   * key = 活的那一句（LifeTextKey）或 'seek_<种类>'。不给 = 记进演员表（原来的样子）
+   */
+  earn?(key: string, money: number): void;
+  /** false = 找总监的人头上不画"！"泡（游戏层把他们推进来访队列，由来访画）；默认画 */
+  seekBubbles?: boolean;
+}
+
+/** 这一刻在当前图上找总监的人（游戏层的来访用） */
+export interface SeekerNow {
+  /** 演员表 id */
+  id: string;
+  kind: 'reception' | 'complaint' | 'booking';
+  /** 他在哪张图 */
+  map: string;
+  /** 当前图上他的人（不在当前图 / 还没走进来 = null） */
+  obj: THREE.Object3D | null;
+  /** 他等到几点（当天分钟） */
+  until: number;
 }
 
 export interface VistaLife {
@@ -386,6 +453,10 @@ export interface VistaLife {
   debug(): unknown;
   /** 量图工具用（lesstext.mjs）：在总监脚下当作干完一件活（钱进账、钟往前走、反馈照常） */
   testReward(key: LifeTextKey, money: number, minutes?: number): void;
+  /** 这一刻在找总监的人（所有图的；当前图上的带 obj） */
+  seekers(): SeekerNow[];
+  /** 当面接上了这个找总监的人（游戏层的来访开了）：同搭上话 —— 好感、小费、记一笔；他没在找 = false */
+  meetSeeker(id: string): boolean;
 }
 
 export function mountVistaLife(o: VistaLifeOpts): VistaLife {
@@ -419,7 +490,7 @@ export function mountVistaLife(o: VistaLifeOpts): VistaLife {
       home: q.home,
       staff: q.staff,
       speed: q.kind === 'kid' ? 1.5 : 1.35,
-      windows: (day) => visitWindows(CAST.seed, p.scene, q.slot, day, { kind: q.kind, flow: !q.home }),
+      windows: (day) => visitWindows(CAST.seed, q.scene, q.slot, day, { kind: q.kind, flow: !q.home }),
     }));
     const hs: ((ev: LifeEvent) => void)[] = [];
     handlers.set(id, hs);
@@ -466,7 +537,9 @@ export function mountVistaLife(o: VistaLifeOpts): VistaLife {
    * 上方一行字（"… +$5 · 8 分钟"）、原地冒 "+$n"
    */
   function reward(key: LifeTextKey, money: number, at: THREE.Vector3, minutes = 0) {
-    let s = earn(o.state(), money);
+    // 游戏层接着：钱进俱乐部的账（g.earn），演员表只记"今天干了一件"
+    let s = earn(o.state(), o.earn ? 0 : money);
+    o.earn?.(key, money);
     if (minutes > 0) {
       const abs = (s.day - 1) * 1440 + s.minute + minutes;
       s = setClock(s, Math.floor(abs / 1440) + 1, abs % 1440);
@@ -655,6 +728,24 @@ export function mountVistaLife(o: VistaLifeOpts): VistaLife {
   }
 
   // ── 找总监的人：头上一个"！"；当面搭上话（说话次数涨了）= 接上了 ──
+  /** 接上了：好感、小费（游戏层接着时小费进俱乐部的账）、记一笔；他这会儿没在找 = false */
+  function meet(id: string): boolean {
+    const r = resolveSeek(CAST, o.state(), id);
+    if (!r) return false;
+    const k = r.seek;
+    const rw = SEEK_REWARD[k.kind];
+    o.setState(o.earn && rw.money ? { ...r.state, money: r.state.money - rw.money } : r.state);
+    if (rw.money) o.earn?.(`seek_${k.kind}`, rw.money);
+    o.gain(
+      [
+        { icon: 'heart', text: `+${rw.favor.toFixed(1)}` },
+        ...(rw.money ? [{ icon: 'coin' as const, text: `+${rw.money}` }] : []),
+      ],
+      o.who?.(id),
+    );
+    count(`seek_${k.kind}`);
+    return true;
+  }
   let seekT = 0;
   let lastMin = o.clock().minute;
   const talks = new Map<string, number>();
@@ -684,27 +775,14 @@ export function mountVistaLife(o: VistaLifeOpts): VistaLife {
       const n0 = talks.get(k.id);
       if (n0 === undefined) talks.set(k.id, n);
       else if (n > n0) {
-        const r = resolveSeek(CAST, o.state(), k.id);
-        if (r) {
-          o.setState(r.state);
-          const rw = SEEK_REWARD[k.kind];
-          const name = CAST.get(k.id)?.nameZh ?? '';
-          void name;
-          o.gain(
-            [
-              { icon: 'heart', text: `+${rw.favor.toFixed(1)}` },
-              ...(rw.money ? [{ icon: 'coin' as const, text: `+${rw.money}` }] : []),
-            ],
-            o.who?.(k.id),
-          );
-          count(`seek_${k.kind}`);
-        }
+        meet(k.id);
         talks.delete(k.id);
         continue;
       }
       if (k.map !== here || !L) continue;
       const a = L.actors.find((x) => x.person.key === k.slot && x.state !== 'away');
       if (!a) continue;
+      if (o.seekBubbles === false) continue;
       live.add(k.id);
       play.bubble(`seek:${k.id}`, a.obj, lt(`seek_${k.kind}`));
       shown.add(k.id);
@@ -826,6 +904,19 @@ export function mountVistaLife(o: VistaLifeOpts): VistaLife {
     },
     of: (id) => lives.get(id),
     testReward: (key, money, minutes = 0) => reward(key, money, o.director.position.clone(), minutes),
+    seekers: () => {
+      const here = o.cur().def.id;
+      const L = curLife();
+      return seekersNow(CAST, o.state()).map((k) => {
+        const a = k.map === here && L ? L.actors.find((x) => x.person.key === k.slot && x.state !== 'away') : undefined;
+        return { id: k.id, kind: k.kind, map: k.map, obj: a?.obj ?? null, until: k.until };
+      });
+    },
+    meetSeeker: (id) => {
+      const ok = meet(id);
+      if (ok) talks.delete(id);
+      return ok;
+    },
     debug: () => ({
       map: o.cur().def.id,
       done: { ...done },

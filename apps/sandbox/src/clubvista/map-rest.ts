@@ -269,7 +269,6 @@ export const rest: MapDef = {
   W: 28,
   D: 48,
   view: { x0: -15, x1: 43, z0: -1.5, z1: 50 },
-  portraitZoom: 1.15,
   plates: [
     { id: 'ground', pts: rect(-30, -20, 60, 72), h: 0, top: 'turf', el: 'none', wall: 'none', smooth: 0 },
     // 池边一圈浅米石（东边宽出来放躺椅）

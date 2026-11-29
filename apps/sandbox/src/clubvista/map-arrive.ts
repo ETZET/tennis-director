@@ -126,7 +126,6 @@ export const arrive: MapDef = {
   D,
   // 第五轮：往南多看 2 米（马路对面的路口）
   view: { ...VIEW(D), z1: D + 4 },
-  portraitZoom: 1.2,
   plates: [
     { id: 'ground', pts: rect(-30, -34, 60, 80), h: 0, top: 'floor', el: 'floor', wall: 'none', smooth: 0 },
     {

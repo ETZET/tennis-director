@@ -67,6 +67,7 @@ import {
 import { Commute } from './cast/commute';
 import { clipMesh } from './clip';
 import { type GameMount, mountGame } from './game/mount';
+import { PRESENTERS } from './game/presenters';
 import { grow, keepOwn, outside, overlaps, shapeBox } from './navclip';
 import { inRects, REGIONS, type RegionDef, rectDist } from './regions';
 import { mountSim, type SimMount } from './sim/mount';
@@ -120,6 +121,8 @@ export interface WalkHooks {
   pixelHud?: boolean;
   /** 游戏层（clubwalk/game，大脚怪 S 档玩法）：像素界面开着时默认开；false 或 ?game=0 关 */
   game?: boolean;
+  /** 右上的钱（像素界面）：给了就用它（clubgame 的小镇：分图那边游戏层的账）；返回 null = 照旧 */
+  money?: () => number | null;
   /** 有名字的世界点（山谷给镇上的：'town.cityhall'……）；给了 = 有镇子（host.hasTown） */
   anchors?: () => Record<string, [number, number]>;
   // ── 和别的世界同住一页（clubgame：分图 clubvista + 这个世界当"内场"） ──
@@ -1162,7 +1165,8 @@ export function mountWalk(hooks: WalkHooks = {}) {
       day,
       params,
       hint: hooks.hudHint,
-      money: () => (game ? game.game.s.cash : cast ? cast.money() : null),
+      // 右上的钱 = 俱乐部的账（游戏层）；和分图同住一页（clubgame 的小镇，游戏层在分图那边）时外面给
+      money: () => hooks.money?.() ?? (game ? game.game.s.cash : cast ? cast.money() : null),
       who: cast ? (a) => cast.whoOf(a) : undefined,
       buttons: [
         {
@@ -1239,6 +1243,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
       regionIds: () => lives.filter((l) => l.attached && l.region).map((l) => l.def.id),
       anchors: hooks.anchors,
       hasTown: !!hooks.anchors,
+      presenters: PRESENTERS,
     });
   }
 

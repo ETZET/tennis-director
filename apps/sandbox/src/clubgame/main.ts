@@ -16,6 +16,11 @@
 // URL：clubvista 的那些照旧（map、at、hour、debug=1……）；world=town 开局直接在小镇（截图 / 调试；town=bus|car 怎么来的，默认 car）；
 // ?asset=<id> = clubvista 的资产画廊。
 // 调试：window.__game（world()、toTown(how)、toVista(how, mode)、map、vista、town()、iris）。
+//
+// 第 1 波（大脚怪 S 档，docs/lab/2026-11-26-stier/port-vista.md）：游戏层（clubwalk/game 的 mountGame）挂在分图上（host-vista.ts）：
+// 一个钟（分图的天光，1 现实秒 = 1 游戏分钟）、一本账（右上的钱 = 俱乐部的账，两个世界的像素界面都读它）、一份存档（游戏存档 + 演员表的盒子一起存）。
+// 小镇里游戏层的钟、账、存档接着走（stepAway）。window.__game 是一个对象：上面这些 + 游戏层的 s()、hour()、emit、host、kit、integ……
+// ?gamereset=1 = 新开一局（游戏存档和演员表一起清）。
 import '../clubsite/render/colors';
 import * as THREE from 'three';
 import { reconcileClock } from '../clubsite/cast';
@@ -25,6 +30,7 @@ import { MAPS } from '../clubvista/maps';
 import { mapName } from '../clubvista/text';
 import { mountVista } from '../clubvista/world';
 import type { ValleyApi } from '../valley/town';
+import { createVistaGame } from './host-vista';
 import { createTownMap } from './townmap';
 import { createTravel } from './travel';
 import { createWorldMap } from './worldmap';
@@ -51,6 +57,8 @@ function ensureTownExits() {
 
 function mountGame() {
   const params = new URLSearchParams(location.search);
+  // 一份存档：新开一局（?gamereset=1）连演员表一起清
+  if (params.get('gamereset') === '1') params.set('castreset', '1');
   const store = createCastStore(params);
   let active: World = 'vista';
   ensureTownExits();
@@ -136,6 +144,15 @@ function mountGame() {
   const mapOf = () => (active === 'town' ? townMap : clubMap);
   const mapButton = { onTap: () => mapOf().toggle(), pressed: () => mapOf().isOpen() };
 
+  // ── 游戏层（大脚怪 S 档）：挂在分图上，小镇借它的钟、账、存档 ──
+  let townMod: typeof import('../valley/town') | null = null;
+  const vg = createVistaGame({
+    params,
+    store,
+    world: () => active,
+    townAnchors: () => townMod?.townAnchors() ?? null,
+  });
+
   // ── 分图 ──
   const vista = as('vista', () =>
     mountVista({
@@ -146,8 +163,10 @@ function mountGame() {
       outer: (to, entry) => {
         if (to === 'town') void toTown(entry === 'car' ? 'car' : 'bus');
       },
+      ...vg.hooks,
     }),
   );
+  const gm = as('vista', () => vg.mount(vista));
   casts.vista = win.__cast;
   show('vista');
 
@@ -189,6 +208,7 @@ function mountGame() {
     timing.heapBefore = heap();
     const t0 = performance.now();
     const m = await import('../valley/town');
+    townMod = m;
     const t1 = performance.now();
     timing.importMs = Math.round(t1 - t0);
     as('town', () => {
@@ -205,14 +225,18 @@ function mountGame() {
           game: false,
           hudHint: false,
           start: m.GATE_OUT,
+          // 一本账：右上的钱 = 分图那边游戏层的账
+          money: () => vg.cash(),
           // 小镇里的人和分图里一样大（valley 自己默认拉近到 0.75；?townzoom= 改）
           townZoom: Number(params.get('townzoom') ?? 1),
           leave: (how, mode) => void toVista(how === 'bus' ? 'bus' : mode === 'walk' ? 'gate' : 'car'),
-          step: () => {
+          step: (dt) => {
             if (!town || active !== 'town') return;
             const r = reconcileClock(store.state, town.walk.day.total);
             if (r.state !== store.state) store.state = r.state;
             if (r.total !== town.walk.day.total) town.walk.day.total = r.total;
+            // 游戏层的钟、账、存档接着走（小镇的天光抄给分图的天光）
+            vg.stepAway(dt, town.walk.day);
             placeTownWays();
           },
         },
@@ -238,6 +262,8 @@ function mountGame() {
   type Day = ReturnType<typeof mountVista>['day'];
   function carryDay(from: Day, to: Day) {
     to.total = from.total;
+    // 钟走多快也跟过去（游戏层：1 现实秒 = 1 游戏分钟）
+    to.speed = from.speed;
     to.setWeather(from.weather);
   }
   function closePanels() {
@@ -262,6 +288,8 @@ function mountGame() {
       if (how === 'car') t.arriveByCar(m.GATE_CAR[0], m.GATE_CAR[1], Math.PI / 2);
       else t.arriveByBus();
       show('town');
+      vg.worldChanged('town');
+      gm?.save();
       const lp = t.walk.director.position;
       townLanded = { x: lp.x, z: lp.z };
       if (withIris) await ride(how === 'bus' ? 1000 : 700);
@@ -283,6 +311,7 @@ function mountGame() {
       carryDay(t.walk.day, vista.day);
       show('vista');
       vista.enter('arrive', how === 'bus' ? 'fromTownBus' : 'fromTownCar');
+      gm?.save();
       await ride(how === 'gate' ? 350 : how === 'bus' ? 1000 : 700);
     });
     switching = false;
@@ -292,9 +321,15 @@ function mountGame() {
   // 闲着的时候先把小镇的代码拿下来（不建）：第一次转场少等一会儿
   else setTimeout(() => void import('../valley/town'), 8000);
 
+  // 调试钩子：一个 window.__game —— 游戏层（mountGame 先写的 s()、hour()、emit、host、kit、integ……）+ 两个世界的
+  const g0 = ((window as unknown as { __game?: Record<string, unknown> }).__game ?? {}) as Record<string, unknown>;
   Object.assign(window, {
     __castOf: (w: World) => casts[w],
-    __game: {
+    __game: Object.assign(g0, {
+      /** 跳到今天的某个时刻（小时）：拨在台上那个世界的天光（游戏层每步跟它） */
+      hour: (h: number) => (active === 'town' && town ? town.walk.day : vista.day).setHour(h),
+      /** 镜头远近（一屏短边多少米；null = 撤掉）：同 host.camera */
+      camera: (m: number | null, reason = 'debug') => vista.camera(m, reason),
       world: () => active,
       where: () => (active === 'town' ? 'town' : vista.cur()),
       busy: () => switching || iris.busy(),
@@ -309,7 +344,7 @@ function mountGame() {
       state: () => store.state,
       /** 两个世界的时刻（小时，从第 0 天 0 点起） */
       clock: () => ({ vista: vista.day.total, town: town?.walk.day.total ?? null }),
-    },
+    }),
   });
 }
 

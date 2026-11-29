@@ -141,7 +141,6 @@ export const house2f: MapDef = {
   D: 44,
   // 镜头不左右挪：楼层整宽正好一屏（竖屏），站在哪都看到两边的墙
   view: { x0: X0 - 1.2, x1: X1 + 1.2, z0: 1, z1: 46 },
-  portraitZoom: 1.1,
   interior: true,
   plates: [
     // 楼下：中心球场那一角的地（不能走，往下 4.5 米）
