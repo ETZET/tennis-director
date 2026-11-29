@@ -6,6 +6,7 @@ import { type CastMount, type SelfRow, setSelfCard } from '../../clubsite/castui
 import { portraitOf } from '../../clubsite/castui/pxcard';
 import type { Daylight } from '../../clubsite/daylight';
 import { createGame, FEATURES, type Game, type GameState } from '../../clubsite/game';
+import type { FeatureDef } from '../../clubsite/game/core';
 import { TIERS } from '../../clubsite/game/posts';
 import { active as activeShift } from '../../clubsite/game/s1-shift';
 import { mainChore, type S2State } from '../../clubsite/game/s2-mastery';
@@ -13,10 +14,12 @@ import { has as hasKey, KEYS as KEY_DEFS } from '../../clubsite/game/s3-keys';
 import type { S7State } from '../../clubsite/game/s7-wishes';
 import { type ChoreKind, POST_SCENE, POSTS } from '../../clubsite/game/types';
 import { type Gain, type HudKit, mountKit, type PixelHud } from '../../clubsite/hud';
+import { roundBtn } from '../../clubsite/hud/closeup';
 import { mountKit2 } from '../../clubsite/hud/kit2';
 import { showKit2Gallery } from '../../clubsite/hud/kit2-gallery';
 import type { Hud, Play } from '../../clubsite/play';
 import type { AssetCtx } from '../../clubsite/render/ctx';
+import { mountStage, type StageBackend, type StageMount } from '../../clubsite/stage/stage';
 import { CLUB_ANCHORS } from './anchors';
 import type { GameHost, Presenter, RegionView } from './host';
 import { createAttention } from './integ-attention';
@@ -59,6 +62,10 @@ export interface MountGameOpts {
   save?(): void;
   /** 镜头远近（分图：一屏短边多少米；null = 撤掉 reason 这份）。不给 = 不管（clubwalk 的镜头自己定） */
   camera?(meters: number | null, reason: string): void;
+  /** 专门的一幕的后台（INTEG-4：世界那条像素管线 + 换画面的口子）；不给 = host.stage 直接 { ok: false } */
+  stage?: StageBackend;
+  /** 挂哪些玩法的纯状态（默认 FEATURES：九个；分图把 S6 穿线台换成球员门诊） */
+  features?: readonly FeatureDef[];
 }
 
 export interface GameMount {
@@ -88,7 +95,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     saved = null;
   }
   const seed = Number(params.get('gameseed') ?? 20261126);
-  const game = createGame(seed, FEATURES, saved);
+  const game = createGame(seed, o.features ?? FEATURES, saved);
   // 游戏模式的时间：默认 1 真实秒 = 1 游戏分钟（大脚怪那样：营业 16 小时 ≈ 16 分钟）；?tspeed= 照旧能改
   if (!params.has('tspeed')) day.speed = 60;
   // 读档：日钟对上存档的时刻
@@ -209,6 +216,7 @@ export function mountGame(o: MountGameOpts): GameMount {
       v.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
     kit2.ringClose();
     kit2.closeupClose();
+    stageM?.close();
     o.cast?.close();
     document.body.classList.remove('pxh-map');
     return true;
@@ -220,11 +228,16 @@ export function mountGame(o: MountGameOpts): GameMount {
   // 完成小块（host.done）→ main 的 hud.gain：钱下面一行"岗位图标 + 金币 +n + 小星"，总监头上冒一枚金币（locked 10）。接口不变
   let doneN = 0;
   const doneAt = new THREE.Vector3();
-  function done(name: string, amount: number, d: { progress?: number; stars?: number; icon?: string } = {}) {
+  function done(
+    name: string,
+    amount: number,
+    d: { progress?: number; stars?: number; icon?: string; unit?: string } = {},
+  ) {
     doneN++;
     const items: Gain[] = [];
+    const unit = d.unit ?? 'coin';
     if (d.icon) items.push({ icon: d.icon, text: '' });
-    if (amount) items.push({ icon: 'coin', text: amount > 0 ? `+${amount}` : `${amount}` });
+    if (amount) items.push({ icon: unit, text: amount > 0 ? `+${amount}` : `${amount}` });
     if (d.stars != null) {
       const n = Math.max(0, Math.min(3, Math.round(d.stars)));
       for (let k = 0; k < 3; k++) items.push({ icon: k < n ? 'star' : 'starOff', text: '' });
@@ -232,11 +245,26 @@ export function mountGame(o: MountGameOpts): GameMount {
     if (!items.length) items.push({ icon: 'check', text: '' });
     o.director.getWorldPosition(doneAt);
     doneAt.y += 2.2;
-    o.hud.gain(items, null, amount > 0 ? doneAt : null);
+    o.hud.gain(items, null, amount > 0 && unit === 'coin' ? doneAt : null);
     o.hud.root.querySelector('.pxh-cpop')?.setAttribute('aria-label', `${name} ${amount || ''}`.trim());
   }
 
+  // 第四批（INTEG-4）：专门的一幕（整屏 3D 小场景；世界那条管线的渲染器、同一块画布）
+  let stageM: StageMount | null = null;
+  const stageOf = () => {
+    if (!o.stage) return null;
+    stageM ??= mountStage(o.stage, { button: (kind, fn) => roundBtn(kind, fn) });
+    return stageM;
+  };
+
   const host: GameHost = {
+    stage(spec) {
+      const m = stageOf();
+      if (!m || (hushers.size && !(spec.f && hushers.has(spec.f)))) return Promise.resolve({ ok: false });
+      kit2.ringClose();
+      return m.open(spec);
+    },
+    staged: () => !!stageM?.isOpen(),
     handoff: hand.handoff,
     handTargets: hand.handTargets,
     tap,
@@ -384,6 +412,9 @@ export function mountGame(o: MountGameOpts): GameMount {
       trail: o.play.ui().trail.length,
       goal: !!o.play.ui().goal,
     }),
+    /** 第四批（INTEG-4）：专门的一幕（开着没、名牌、几个能点 / 能拖的、spin 角度、底下那句话）；where(名字) = 里面某个东西在屏幕上哪 */
+    stage: () => stageM?.debug() ?? { open: false },
+    stageWhere: (name: string) => stageM?.where(name) ?? null,
     /** 第二批（INTEG-2）：圆环、顶部窄条现在画的是谁、完成了几块（钱下面那一行） */
     integ2: () => ({
       ring: ring.debug(),
@@ -470,6 +501,7 @@ const ICON_OF: Record<string, string> = {
   s7: 'heart',
   s8: 'sign',
   s9: 'stall',
+  clinic: 'string',
   core: 'note',
 };
 

@@ -275,6 +275,8 @@ export function createVistaGame(o: {
         save: () => saveState(store.state),
         // 镜头远近：分图的 camera（小镇的镜头自己定）
         camera: (m, reason) => v.camera(m, reason),
+        // 专门的一幕（INTEG-4）：借分图那条管线的渲染器，开着时分图不画
+        stage: { pipe: v.pipe, drawOver: (fn) => v.drawOver(fn) },
       });
       return gm;
     },

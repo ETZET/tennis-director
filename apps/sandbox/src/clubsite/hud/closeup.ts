@@ -496,8 +496,9 @@ function knob(
   return el;
 }
 
-/** 右下的圆钮（✕ 奶油、✓ 绿） */
-function roundBtn(kind: 'x' | 'ok', onTap: () => void): HTMLButtonElement {
+/** 右下的圆钮（✕ 奶油、✓ 绿）；专门的一幕（clubsite/stage）也用同一种 */
+export function roundBtn(kind: 'x' | 'ok', onTap: () => void): HTMLButtonElement {
+  injectCss();
   const b = document.createElement('button');
   b.type = 'button';
   b.className = `k2c-${kind}`;

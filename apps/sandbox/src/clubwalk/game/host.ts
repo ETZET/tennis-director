@@ -17,6 +17,7 @@ import type { CloseupResult, CloseupSpec, Kit2, StripSpec } from '../../clubsite
 import type { Anchor, HandTarget, Hud, Play } from '../../clubsite/play';
 import type { Region, RegionJobs } from '../../clubsite/region';
 import type { AssetCtx } from '../../clubsite/render/ctx';
+import type { StageResult, StageSpec } from '../../clubsite/stage/stage';
 import type { HostHandSource } from './integ3';
 
 export interface RegionView {
@@ -101,9 +102,19 @@ export interface GameHost {
   strip(key: string, spec: StripSpec | null, priority?: number): void;
   /**
    * 完成一单（接口名照旧）：第 0 波合 main 以后画成 main 的 hud.gain —— 钱下面一行"岗位图标 + 金币 +n + 小星"，总监头上冒一枚金币
-   * （locked 10，不写字；name 只给读屏）。progress 不再画
+   * （locked 10，不写字；name 只给读屏）。progress 不再画。
+   * unit（INTEG-4）：金额前面画什么（默认 'coin' 金币、飞向钱）；给 'cheque' 之类 = 这笔还不是钱（支票），画那个图标、不飞
    */
-  done(name: string, amount: number, o?: { progress?: number; stars?: number; icon?: string }): void;
+  done(name: string, amount: number, o?: { progress?: number; stars?: number; icon?: string; unit?: string }): void;
+  // ── 第四批（INTEG-4，说明：docs/lab/2026-11-26-stier/integ4.md；用户 2026-11-29"关键的一步切到专门画的一幕"） ──
+  /**
+   * 专门的一幕：整屏换成一个专门画的 3D 小场景（病人的正面全身像、摄像机取景、货架正面、穿线机上的拍子……），同一条像素管线
+   * （纹素对齐、描边、色阶材质）；里面能点、能拖、能转（clubsite/stage 的 StageScene），右下 ✕（+ ✓）。开着时世界照走但不画。
+   * 没有后台（clubwalk）或静场（别的玩法）= 马上 { ok: false }
+   */
+  stage(spec: StageSpec): Promise<StageResult>;
+  /** 现在开着专门的一幕吗 */
+  staged(): boolean;
   /**
    * 人当场说一句（反馈）：他头上白底小气泡 + 表情，直接看得见（用户 2026-11-28 定的 locked 例外；字是 main 的点阵中文字 pxfont）；≤ 12 字（多的截掉，*词* 标红一个关键词），同屏最多 2 句，不打断操作。
    * who = 演员表 id 或场景里的 Object3D；mood = 心情字形 / 图标（'grr' 'heart' 'zzz' '!' '?'…，或 happy / angry / tired / sad）
