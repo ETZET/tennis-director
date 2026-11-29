@@ -7,7 +7,7 @@ import type * as THREE from 'three';
 import type { CastMount } from '../../clubsite/castui';
 import type { Kit2, RingMenuItem } from '../../clubsite/hud/kit2';
 import type { RingItem, RingWho } from './host';
-import { pickRing, RING_TALK } from './integ-logic';
+import { pickRing, RING_MAX, RING_TALK } from './integ-logic';
 
 const TXT = {
   card: '人物卡',
@@ -76,7 +76,8 @@ export function createRing(o: {
           list.push(cardItem(w.id, 'card', 25));
         }
       }
-      const pick = pickRing(list);
+      // 玩法自己给的一圈（host.ring(who, items)）最多 5 个（INTEG-4：门诊的病人 对话 / 看 / 测 / 给 / 让他走，照医生的五个）；默认那一圈照旧 4 个
+      const pick = pickRing(list, items ? Math.min(5, Math.max(RING_MAX, list.length)) : RING_MAX);
       if (!pick.length) return;
       last = pick.map((x) => x.id);
       kit2.ring(w.obj, pick as RingMenuItem[]);

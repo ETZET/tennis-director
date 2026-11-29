@@ -672,6 +672,8 @@ export function mountVista(hooks: VistaHooks = {}) {
   if (look) placeSun(look[0] + cur.ox, look[1]);
 
   const paused = params.get('pause') === '1';
+  /** 换一样东西画（游戏层"专门的一幕"开着时：世界照走、不画，这一帧画那一幕）；返回 false = 照常画世界 */
+  let drawOverFn: ((dt: number) => boolean) | null = null;
   let last = performance.now();
   let acc = 0;
   let lerp: ViewLerp | null = null;
@@ -697,7 +699,7 @@ export function mountVista(hooks: VistaHooks = {}) {
     // 室内图：镜头范围跟着镜头的高度挪（viewOf），每帧对一下
     if (play && innerOf(cur)) play.setView(viewOf(cur));
     day.frame();
-    pipe.render(scene);
+    if (!drawOverFn?.(real)) pipe.render(scene);
     placeLabels();
     play?.hud.frame();
     cast?.frame();
@@ -759,6 +761,13 @@ export function mountVista(hooks: VistaHooks = {}) {
     /** 材质 / 资产的工具（ctxFor、makeAsset、mats） */
     kit,
     scheme,
+    /**
+     * 画面换成别的（游戏层"专门的一幕"，clubsite/stage）：给了 fn 以后每帧先问它，返回 true = 它画了（同一块画布、同一个渲染器），
+     * 世界这一帧不画（模拟照走）；null = 撤掉
+     */
+    drawOver(fn: ((dt: number) => boolean) | null) {
+      drawOverFn = fn;
+    },
     /** 换图时回调（转场黑幕里、新图已经摆好）；返回取消函数 */
     onMap(fn: (id: string) => void) {
       mapFns.add(fn);

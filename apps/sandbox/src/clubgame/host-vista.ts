@@ -14,11 +14,13 @@ import { setClock as setCastClock } from '../clubsite/cast';
 import type { CastStore } from '../clubsite/castui';
 import { saveState } from '../clubsite/castui/save';
 import type { Daylight } from '../clubsite/daylight';
+import { VISTA_FEATURES } from '../clubsite/game';
 import type { ChoreKind } from '../clubsite/game/types';
 import { createDresser } from '../clubsite/people/dress';
 import type { AssetCtx } from '../clubsite/render/ctx';
 import type { VistaApi, VistaHooks } from '../clubvista/world';
 import { type GameMount, mountGame } from '../clubwalk/game/mount';
+import { presentClinic } from './clinic';
 
 /** clubwalk 的老锚点名 → 分图的 '<图>:<站位>'（玩法搬过来以前的对照；搬的时候各自改成图 + 站位） */
 export const ALIAS: Record<string, string> = {
@@ -256,7 +258,8 @@ export function createVistaGame(o: {
         region: () => null,
         regionIds: () => [],
         hasTown: true,
-        presenters: [],
+        // 第 3 波起逐条挂玩法：球员门诊（取代 S6 穿线台，CLINIC-PLAY）
+        presenters: [presentClinic(v)],
         anchor(name) {
           const r = resolve(name);
           return r?.at && r.map === here() ? r.at : null;
@@ -275,6 +278,10 @@ export function createVistaGame(o: {
         save: () => saveState(store.state),
         // 镜头远近：分图的 camera（小镇的镜头自己定）
         camera: (m, reason) => v.camera(m, reason),
+        // 专门的一幕（INTEG-4）：借分图那条管线的渲染器，开着时分图不画
+        stage: { pipe: v.pipe, drawOver: (fn) => v.drawOver(fn) },
+        // 分图里 S6 穿线台换成球员门诊（clubwalk.html 照旧九个）
+        features: VISTA_FEATURES,
       });
       return gm;
     },

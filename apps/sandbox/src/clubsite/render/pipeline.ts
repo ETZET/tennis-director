@@ -230,17 +230,25 @@ export class PixelPipeline {
       dist?: number;
       /** 远裁剪面（米，默认 160） */
       far?: number;
+      /**
+       * 借用别的管线的渲染器（同一块画布、同一个 GL 上下文：着色器程序、几何、贴图都共用，不用再编一遍）。
+       * 游戏层"专门的一幕"（clubsite/stage）用：开着那一幕时世界停画，这条管线画到同一块画布上。不给 = 自己建一个（原来的样子）
+       */
+      renderer?: THREE.WebGLRenderer;
     },
   ) {
     this.dist = opts.dist ?? 80;
     this.far = opts.far ?? 160;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(1);
-    this.renderer.shadowMap.enabled = true;
-    // PCF：材质里再取阈值（圆滑的块状影子 + 竖向笔触毛边），不用 Basic 的锯齿
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    // 颜色管理关掉（main 最先 import ./colors），调色板原值输出
-    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    if (opts.renderer) this.renderer = opts.renderer;
+    else {
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = true;
+      // PCF：材质里再取阈值（圆滑的块状影子 + 竖向笔触毛边），不用 Basic 的锯齿
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      // 颜色管理关掉（main 最先 import ./colors），调色板原值输出
+      this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    }
     this.px = opts.px;
     this.fxLayer = opts.fxLayer;
     this.rig = opts.rig;

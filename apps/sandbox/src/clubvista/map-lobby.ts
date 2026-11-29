@@ -167,6 +167,8 @@ const arcade: Prop[] = [
 
 // ── 东翼 · 球员门诊（CLINIC-SPACE）──
 const clinic: Prop[] = [
+  // 门诊里看病的人（窗口前要东西的、发球区上挥拍的、跑步机上跑的、网前打的、理疗床上坐的）由玩法生成（CLINIC-PLAY：clubgame/clinic）；
+  // 这里只留员工：管器材的（窗口里）、摄像的教练、理疗师。
   // 器材库（"药房"）：北墙 A / B / C 三架货架（每架三层：1 上、2 中、3 下），东墙一只冰柜，中间一张分拣台，西北角一摞箱子；
   // 南墙上的窗口（管器材的人站在窗口里、脸朝街），门口（街上）一本器材手册
   { a: 'clinic-shelf', x: 25.2, z: Z0 + 0.3, v: 0 },
@@ -181,7 +183,6 @@ const clinic: Prop[] = [
   { a: 'umpire', x: EQ_WIN + 0.3, z: ZQ - 0.75, r: 0, pose: 'idle', v: 1 },
   plaque(26.1, ZQ + 0.15, 1),
   { a: 'clinic-manual-stand', x: 25.9, z: ZQ + 1.0 },
-  { a: 'player', x: EQ_WIN - 0.4, z: ZQ + 1.2, r: PI, pose: 'idle', v: 2, prop: 'racket' },
   // 走廊（西边）：靠墙三条长椅（等着进诊室的人），北口一盆龙舌兰；每间门边墙头一块门牌
   { a: 'pot', x: X1 + T + 0.45, z: ZS + 0.7, s: 0.8 },
   { a: 'agave', x: X1 + T + 0.45, z: ZS + 0.7, y: 0.7, s: 0.45, block: false },
@@ -195,7 +196,6 @@ const clinic: Prop[] = [
   // 录像分析室（"X 光"）：中间一块发球区地胶（一个人在上面挥拍），东南一台三脚架摄像机对着他；东北角录像桌 + 两块显示器（朝镜头）；
   // 西北一盏补光灯，西南一筐球
   { a: 'clinic-serve-mat', x: 28.6, z: 18.9, block: false },
-  { a: 'player', x: 28.6, z: 19.6, r: 0, pose: 'ready', prop: 'racket', v: 0 },
   { a: 'clinic-cam-tripod', x: 30.7, z: 19.4, r: -PI / 2 },
   { a: 'coach', x: 30.9, z: 20.5, r: -PI / 2, pose: 'idle', v: 0 },
   { a: 'clinic-video-desk', x: 30.2, z: RZ[0] + TI + 0.4 },
@@ -204,10 +204,8 @@ const clinic: Prop[] = [
   // 体能室（"心电"）：西北一台跑步机（一个人在跑、脸朝镜头）+ 旁边的心率监视器；东北一张击球网，网前一个人，
   // 背后测速雷达（读数朝镜头）；地上一条敏捷梯
   { a: 'house:gym-treadmill', x: 27.1, z: 23.4 },
-  { a: 'player', x: 27.1, z: 23.4, y: 0.28, r: 0, pose: 'walk', v: 1, block: false },
   { a: 'clinic-hr-monitor', x: 28.25, z: 23.1 },
   { a: 'clinic-hit-net', x: 30.3, z: RZ[1] + TI + 0.4 },
-  { a: 'player', x: 30.3, z: 24.6, r: PI, pose: 'ready', prop: 'racket', v: 2 },
   { a: 'clinic-radar', x: 29.6, z: 26.2 },
   // 敏捷梯铺在南边（再往南 1.3 米会被隔墙挡住）
   { a: 'clinic-ladder', x: 27.75, z: 26.0, r: PI / 2, s: 0.8, block: false },
@@ -216,12 +214,13 @@ const clinic: Prop[] = [
   { a: 'clinic-coach-board', x: 27.5, z: RZ[2] + TI + 0.05, y: 0.35, block: false },
   { a: 'clinic-band-hooks', x: 30.1, z: RZ[2] + TI + 0.05, y: 0.3, block: false },
   { a: 'house:physio-table', x: 27.5, z: 31.3 },
-  { a: 'player', x: 27.5, z: 31.7, r: 0, pose: 'sit', seat: [0.75, 0.35], v: 3, block: false },
   { a: 'coach', x: 28.4, z: 31.4, r: -PI / 2, pose: 'idle', v: 2 },
   { a: 'house:physio-table', x: 29.9, z: 31.3 },
   { a: 'house:gym-roller-rack', x: XE - 0.25, z: 30.2, r: -PI / 2 },
   { a: 'clinic-towel-rack', x: XE - 0.25, z: 32.8, r: -PI / 2 },
   { a: 'clinic-supply-cart', x: 28.7, z: 33.0 },
+  // 老教练的第二块平板（CLINIC-PLAY：穿线间柜台上一块、理疗室小推车上一块，"虚拟医生"）
+  { a: 'clinic-tablet', x: 28.7, z: 33.0, y: 0.95, block: false },
   { a: 'clinic-ice-bucket', x: 30.3, z: 33.4 },
   // 候诊（南头）：两排连排椅朝北（对着诊室），北墙一台饮料柜，东墙饮水机，西南一张放杂志的矮桌，东南角一盆树
   { a: 'clinic-wait-chairs', x: 29.2, z: 36.7, r: PI },
@@ -384,8 +383,9 @@ export const lobby: MapDef = {
     ...wallZ('wall-e2', Z0, Z1 + T, XE, T, WALL_H, [[EAST_Z, EAST_W]]),
     ...wallX('wall-s', X0, XE, Z1, T, FOOT_H, [[DOOR_X, DOOR_W]]),
     // 东翼：器材库的南墙（门 + 窗口，窗口里是柜台）、诊室的西墙（每间一道门，开在走廊上）、北墙线（隔墙）
+    // 器材库的门 1.5 米（CLINIC-PLAY：1.2 米时总监斜着进门会卡在门框上，进不去拿货）
     ...wallX('eq-s', X1 + T, XE, ZQ, TI, CUT_H, [
-      [EQ_DOOR, 1.2],
+      [EQ_DOOR, 1.5],
       [EQ_WIN, 3.0],
     ]),
     ...wallZ(
