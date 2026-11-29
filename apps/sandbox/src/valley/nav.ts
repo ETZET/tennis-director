@@ -18,6 +18,8 @@ export interface ValleyNav {
   mode: Mode;
   locked: Set<string>;
   hotel: boolean;
+  /** 俱乐部的大门关着（clubgame 的小镇：门里是别的世界，走到门口转场，不往里走） */
+  gateShut?: boolean;
   /** 白模细节登记的挡路形状（build 完以后 main 填） */
   extra: Shape[];
   surface(x: number, z: number): number | null;
@@ -62,7 +64,8 @@ export function createValleyNav(locked: Set<string>): ValleyNav {
       if (v.hotel) for (const o of HOTEL_BLDGS) out.push({ poly: bldgPoly(o) });
       out.push(...v.extra);
       // 开着车：俱乐部的门不让进
-      if (v.mode !== 'walk') out.push({ a: [GATE.x + 0.6, GATE.z0 - 1], b: [GATE.x + 0.6, GATE.z1 + 1], r: 0.5 });
+      if (v.mode !== 'walk' || v.gateShut)
+        out.push({ a: [GATE.x + 0.6, GATE.z0 - 1], b: [GATE.x + 0.6, GATE.z1 + 1], r: 0.5 });
       return out;
     },
     farPath(nav, ax, az, bx, bz) {

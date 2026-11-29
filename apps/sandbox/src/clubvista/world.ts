@@ -293,7 +293,7 @@ export function mountVista(hooks: VistaHooks = {}) {
       const s = play.state();
       if (landed && Math.hypot(s.x - landed.x, s.z - landed.z) > 3) landed = null;
       for (const ex of cur.def.exits) {
-        if (ex.to === 'club' ? !hooks.outer : !built.some((b) => b.def.id === ex.to)) continue;
+        if (!built.some((b) => b.def.id === ex.to) && !hooks.outer) continue;
         const wx = ex.at[0] + cur.ox;
         if (Math.hypot(s.x - wx, s.z - ex.at[1]) > ex.r + WAY_R) continue;
         if (landed && Math.hypot(landed.x - wx, landed.z - ex.at[1]) < ex.r + WAY_R) continue;

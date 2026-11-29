@@ -1,5 +1,5 @@
 // ════════════════════════════════════════════════════════════════════════════════════════
-// H · 青训场（上课的地方：教练带一群孩子 + 会员约球；死胡同图，只有南口 ← 球场街）
+// H · 青训场（上课的地方：教练带一群孩子 + 会员约球；南口 ← 球场街；第五轮：东南一座步行桥跨过干河床 ← 中心球场）
 //   竖屏一屏（拉远 1.4，≈ 24.5 米宽）从上到下：
 //   北崖（2.8 米）的崖沿弯弯曲曲、有两处凹进去的豁口，顶上成簇的假紫荆 / 烟树 = 画面上沿的框；
 //   左上：青训场（灰沙上一块绿漆硬地）—— 迷你场（11 × 5.6 米，蓝心 + 白线 + 一道矮网）：
@@ -14,7 +14,7 @@
 //   边框：西东两边 1.2 米的种植台（假紫荆、灌木、龙舌兰成簇，不用围网），南边一条灌木带（入口那段空着）。
 //   层：会员场 −0.35 / 地面 0 / 种植台 1.2 / 北崖 2.8。
 // ════════════════════════════════════════════════════════════════════════════════════════
-import { cluster, type MapDef, type Prop, rect, type Strip, stones, trail, type V2 } from './mapdef';
+import { band, cluster, type MapDef, type Prop, rect, type Strip, stones, trail, type V2 } from './mapdef';
 
 const PI = Math.PI;
 
@@ -262,9 +262,25 @@ const frame: Prop[] = [
     [0, 0, 0.8],
     [0.6, 1.4, 0.55],
   ]),
-  ...cluster('creosote', 30, 53, [
+  // 东南：干河床对岸（第五轮，步行桥那头）
+  ...cluster('creosote', 38.4, 61.6, [
     [0, 0, 1],
     [1.6, 1.8, 0.8],
+  ]),
+  ...cluster(
+    'fan-palm',
+    39,
+    51.4,
+    [
+      [0, 0, 1.1],
+      [2.6, 1.8, 0.75],
+    ],
+    { v0: 1 },
+  ),
+  { a: 'smoke-tree', x: 40.4, z: 66, s: 1 },
+  ...cluster('rocks', 29.8, 61.4, [
+    [0, 0, 0.8],
+    [0.8, 0.7, 0.55],
   ]),
   ...cluster('smoke-tree', 38, 25, [
     [0, 0, 1.1],
@@ -398,14 +414,33 @@ export const academy: MapDef = {
       wall: 'bluff',
       smooth: 1.1,
     },
+    // 干河床（中心球场和青训场之间那条）：从东种植台底下流出来往南出图，步行桥跨过去
+    {
+      id: 'wash',
+      pts: band(
+        [
+          [33, 44],
+          [32.8, 56],
+          [33.6, 64],
+          [33, 84],
+        ],
+        [4, 4, 4.2, 4.4],
+      ),
+      h: -0.9,
+      top: 'washBed',
+      el: 'wash',
+      wall: 'bluff',
+      smooth: 1,
+      walk: false,
+      slope: 0.7,
+    },
     {
       id: 'east-terrace',
       pts: [
         [28.4, 2],
         [60, 2],
-        [60, D + 4],
-        [28.8, D + 4],
-        [29.4, 54],
+        [60, 50.4],
+        [29.4, 50],
         [28.6, 38],
         [29.2, 24],
         [28.2, 12],
@@ -459,6 +494,18 @@ export const academy: MapDef = {
       [19.4, 17.8],
       [16.6, 16.2],
     ]),
+    // 去步行桥（→ 中心球场）：主路南段往东
+    trail(
+      'bridge',
+      [
+        [21, 57.4],
+        [26, 58],
+        [29.6, 58],
+        [36.6, 58],
+        [46, 58],
+      ],
+      1.6,
+    ),
     stones('parents', [
       [21.6, 19.2],
       [22.6, 17.4],
@@ -490,6 +537,7 @@ export const academy: MapDef = {
     ]),
   ],
   stairs: [
+    { id: 'bridge', x0: 29.4, x1: 36.8, z0: 56.8, z1: 59.2, axis: 'x', h0: 0.15, h1: 0.15, kind: 'bridge' },
     {
       id: 'court-steps',
       x0: 19.2,
@@ -508,13 +556,20 @@ export const academy: MapDef = {
   noWalk: [
     rect(-30, -20, 60, 0.4),
     rect(-30, -20, -0.6, D + 18),
-    rect(28.4, -20, 60, D + 18),
+    rect(28.4, -20, 60, 50.6),
+    rect(28.4, 50.6, 60, 56.8),
+    rect(28.4, 59.2, 60, D + 18),
     rect(-30, D + 0.6, GATE_X - 2.6, D + 18),
     rect(GATE_X + 3, D + 0.6, 60, D + 18),
   ],
-  exits: [{ to: 'street', entry: 'fromAcademy', at: [GATE_X - 0.4, D + 3], r: 2 }],
+  exits: [
+    { to: 'street', entry: 'fromAcademy', at: [GATE_X - 0.4, D + 3], r: 2 },
+    // 第五轮：东南的步行桥 → 中心球场（和南口都在南头）
+    { to: 'court', entry: 'fromAcademy', at: [41, 58], r: 2 },
+  ],
   entries: {
     fromStreet: { at: [GATE_X + 0.4, D - 1], yaw: PI },
+    fromCourt: { at: [27.2, 58], yaw: -PI / 2 },
   },
   start: { at: [GATE_X + 0.4, D - 1], yaw: PI },
   clouds: [],
@@ -524,10 +579,13 @@ export const academy: MapDef = {
     { name: '南口 → 家长区', from: [GATE_X + 0.4, D - 1], to: [21.4, 15.6] },
     { name: '南口 → 会员场（东沿台阶下去）', from: [GATE_X + 0.4, D - 1], to: [14, 31] },
     { name: '青训场 → 南口（→ 球场街）', from: [16, 14], to: [GATE_X - 0.4, D + 3], expect: 'street' },
+    { name: '桥头 → 青训场（教练）', from: [27.2, 58], to: [8, 14.4] },
+    { name: '南口 → 步行桥（→ 中心球场）', from: [GATE_X + 0.4, D - 1], to: [41, 58], expect: 'court' },
   ],
   // 兴趣点（给"人和活"那条线；画面不读）
   spots: [
     { id: 'door-south', kind: 'door', at: [GATE_X, D + 1], yaw: PI, note: '南口（← 球场街）' },
+    { id: 'door-bridge', kind: 'door', at: [33, 58], yaw: -PI / 2, note: '步行桥（← 中心球场）' },
     { id: 'coach-feed', kind: 'work', at: [MNET - 1.4, MZ + 0.2], yaw: PI / 2, note: '迷你场网西边：教练喂球' },
     { id: 'hopper', kind: 'work', at: [MNET - 2.6, MZ + 1.9], yaw: -PI / 4, note: '捡球篮（加球、收球）' },
     {

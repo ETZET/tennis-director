@@ -5,11 +5,11 @@
 //   墙脚：树池 + 小棕榈、陶罐成对；门前一小块石板前庭；
 //   喷泉（焦点，冷色）：两层碗的棕榈喷泉落在一块浅米石的圆广场正中，池沿南边坐着两个人歇脚，一个孩子在池边伸手玩水、
 //     另一个孩子绕着池子跑，家长站在西边看；西边一棵大烟树下一条长椅，东边总监的保洁车停在棕榈荫里；
-//   东南：餐车集市角（沙色铺地上）—— 一辆薄荷色的圆头咖啡车（不抢喷泉）窗口排着两个人，
-//     东头一辆奶茶三轮；中间两张野餐桌 + 米白伞，有人坐着吃；西沿两根灯柱拉一串灯（夜里亮）。
-//   路：西口（← 到达）进来的灰沙路斜着弯上喷泉广场；广场往东分出去到东口（→ 球场街），往南弯下去到南口（→ 果岭）；
-//     北边石板前庭直通会所正门（→ 大堂）。
-//   边框：西、东两边 1.1 米的棕榈台（三种尺寸成簇，朝镜头的崖是冷暗带），两边各留一个豁口给路；南边一排灌木 + 棕榈，留南口。
+//   东南：歇脚角（沙色铺地上）—— 两张野餐桌 + 米白伞，有人坐着吃；西沿两根灯柱拉一串灯（夜里亮）。
+//     （第五轮：咖啡车、奶茶三轮挪去餐车院子 map-food.ts）
+//   路：广场往东分出去两条 —— 东口（→ 球场街）、东南口（→ 到达，第五轮从西边挪过来）；往南弯下去到南口（→ 果岭）；
+//     北边石板前庭直通会所正门（→ 会所 1F）。
+//   边框：西边 1.1 米的棕榈台一整条（第五轮西口取消），东边棕榈台留两个豁口给路；南边一排灌木 + 棕榈，留南口。
 //   层：地面（草）0 / 广场石板、集市铺地 0.02 / 西东棕榈台 1.1 / 会所 3.3。
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { blob, cluster, type MapDef, type Prop, rect, stones, trail, type V2 } from './mapdef';
@@ -106,17 +106,8 @@ const fountain: Prop[] = [
 ];
 
 const market: Prop[] = [
-  // 薄荷色的圆头咖啡车（第 2 轮：橙色塔可车比喷泉还艳、抢焦点 → 换成冷一点的这辆），服务窗朝镜头；
-  // 窗口一个大人一个孩子排队，车里一个摊主
-  { a: 'kiosk', x: 20, z: 31.6, block: 'box' },
-  { a: 'player', x: 19.7, z: 32.25, y: 0.85, r: 0, pose: 'idle', v: 4, block: false },
-  { a: 'player', x: 19.7, z: 33.7, r: PI, pose: 'idle', v: 1 },
-  { a: 'kid', x: 20.2, z: 34.8, r: PI - 0.3, pose: 'idle', v: 1 },
-  // 刚买好的一个人端着吃的往桌子走
-  { a: 'player', x: 17.6, z: 35.6, r: -0.7, pose: 'walk', v: 2, prop: 'none' },
-  // 奶茶三轮（东头，朝西南）+ 一个人在台面前
-  { a: 'plaza:boba', x: 24.4, z: 38.2, r: -0.5, block: 'box' },
-  { a: 'player', x: 23.4, z: 39.8, r: PI - 0.5, pose: 'idle', v: 3 },
+  // 第五轮：咖啡车、奶茶三轮挪去餐车院子；这里只留歇脚的桌伞。一个端着咖啡往东南口走的人
+  { a: 'player', x: 22.6, z: 33.4, r: 0.9, pose: 'walk', v: 2, prop: 'cup' },
   // 野餐桌两张 + 米白伞（大 / 小）；有人坐着吃
   { a: 'cafe-table', x: 16.4, z: 38.8, block: 'box' },
   { a: 'parasol', x: 16.4, z: 38.8, v: 0, block: false },
@@ -129,8 +120,9 @@ const market: Prop[] = [
   { a: 'plaza-lamp', x: 13.9, z: 42.4 },
   { a: 'plaza-lamp', x: 13.9, z: 37.4 },
   { a: 'plaza:festoon', x: 14.3, z: 42.4, y: 0.1, block: false },
-  // 车后一摞货箱
-  { a: 'supply-stack', x: 24.6, z: 33.2, r: -0.4, block: 'box' },
+  // 东南口两边：陶罐 + 龙舌兰
+  { a: 'pot', x: 25.4, z: 35.2 },
+  { a: 'agave', x: 25.4, z: 35.2, y: 0.85, s: 0.55, block: false },
 ];
 
 const frame: Prop[] = [
@@ -188,6 +180,17 @@ const frame: Prop[] = [
     [0, 0, 0.8],
     [1.2, -0.6, 0.55],
   ]),
+  // 第五轮：西口取消，原来路口那段补一簇
+  ...cluster(
+    'fan-palm',
+    -4.4,
+    30.2,
+    [
+      [0, 0, 1.05],
+      [-2.4, 2, 0.8],
+    ],
+    { v0: 0 },
+  ),
   ...cluster('rocks', -3, 36.4, [
     [0, 0, 1.3],
     [1.6, 1.2, 0.8],
@@ -230,12 +233,11 @@ const frame: Prop[] = [
   ]),
   ...cluster(
     'fan-palm',
-    32,
-    33.6,
+    32.6,
+    31.4,
     [
       [0, 0, 1.2],
-      [-0.4, 3.8, 0.7],
-      [2.6, 1.4, 0.9],
+      [2.6, 1, 0.9],
     ],
     { v0: 0 },
   ),
@@ -244,7 +246,7 @@ const frame: Prop[] = [
     [2, 1.6, 0.8],
     [-1.4, 2.6, 0.7],
   ]),
-  ...cluster('smoke-tree', 38.6, 38, [
+  ...cluster('smoke-tree', 38.6, 43.4, [
     [0, 0, 1.1],
     [-0.6, 5, 0.85],
   ]),
@@ -371,7 +373,7 @@ export const plaza: MapDef = {
       wall: 'none',
       smooth: 1,
     },
-    // 西边棕榈台：北段、南段（中间 z 26…34 给西口的路）
+    // 西边棕榈台：一整条（第五轮：去到达的口挪到东南）
     {
       id: 'west-n',
       pts: [
@@ -379,20 +381,7 @@ export const plaza: MapDef = {
         [-1.4, WALL_Z],
         [-1, 14],
         [-1.6, 24.6],
-        [-6, 26.4],
-        [-30, 26],
-      ],
-      h: 1.1,
-      top: 'turf',
-      el: 'none',
-      wall: 'bluff',
-      smooth: 1.1,
-    },
-    {
-      id: 'west-s',
-      pts: [
-        [-30, 34.4],
-        [-6, 34],
+        [-1.2, 30],
         [-1.6, 35.6],
         [-1.2, 44],
         [-30, 46],
@@ -419,12 +408,27 @@ export const plaza: MapDef = {
       wall: 'bluff',
       smooth: 1.1,
     },
+    // 东边棕榈台南段：中间 z 35…40.6 给东南口（→ 到达）的路
     {
       id: 'east-s',
       pts: [
         [30, 30.6],
         [34, 30],
         [60, 30],
+        [60, 34.8],
+        [30.2, 35],
+      ],
+      h: 1.1,
+      top: 'turf',
+      el: 'none',
+      wall: 'bluff',
+      smooth: 1.1,
+    },
+    {
+      id: 'east-s2',
+      pts: [
+        [29.8, 40.6],
+        [60, 40.4],
         [60, 60],
         [29.6, 46],
       ],
@@ -446,16 +450,17 @@ export const plaza: MapDef = {
     },
   ],
   strips: [
-    // 主路：西口进来，斜着弯上喷泉广场（灰沙）
+    // 主路：东南口（← 到达）进来，斜着弯上喷泉广场（灰沙）
     {
       ...trail(
-        'west',
+        'arrive',
         [
-          [-17, 30],
-          [-8, 30.2],
-          [-2, 29.6],
-          [3, 27.6],
-          [6.4, 24.6],
+          [48, 37.8],
+          [36, 37.8],
+          [29.4, 37.4],
+          [25, 34.4],
+          [21.4, 30.6],
+          [18.6, 27],
         ],
         1.6,
       ),
@@ -496,8 +501,8 @@ export const plaza: MapDef = {
     },
     // 支路（踏脚石）：西口的路 → 西南草地上的树荫长椅；南路 → 南边草地上的灌木丛（绕一圈回来）
     stones('to-bench', [
-      [2.6, 29.4],
-      [3.2, 32],
+      [6, 27],
+      [4.8, 30.2],
       [4.4, 34.8],
     ]),
     stones('lawn-loop', [
@@ -511,23 +516,24 @@ export const plaza: MapDef = {
   props: [...house, ...fountain, ...market, ...frame],
   noWalk: [rect(-30, 46, 11, 68), rect(17, 46, 60, 68), rect(-30, 44.5, -1, 46)],
   exits: [
-    { to: 'arrive', entry: 'fromPlaza', at: [-12, 30], r: 2 },
+    // 第五轮：去到达的口从西边挪到东南（到达在广场东边）
+    { to: 'arrive', entry: 'fromPlaza', at: [40, 37.8], r: 2 },
     { to: 'lobby', entry: 'fromPlaza', at: [FX, WALL_Z + 0.7], r: 0.9 },
     { to: 'street', entry: 'fromPlaza', at: [40, 26], r: 2 },
     { to: 'golf', entry: 'fromPlaza', at: [14, 50.6], r: 2 },
   ],
   entries: {
     // （第四轮：入口往图里挪 8 米 —— 竖屏站在 x = −8 时一屏全是图边的树，看不出到了哪）
-    fromArrive: { at: [0, 30], yaw: PI / 2 },
+    fromArrive: { at: [28, 37.6], yaw: -PI / 2 },
     fromLobby: { at: [FX, WALL_Z + 3.2], yaw: 0 },
     fromStreet: { at: [36, 26], yaw: -PI / 2 },
     fromGolf: { at: [14, 46.6], yaw: PI },
   },
-  start: { at: [0, 30], yaw: PI / 2 },
+  start: { at: [28, 37.6], yaw: -PI / 2 },
   clouds: [],
   shot: { port: [14, 24], land: [14, 24] },
   spots: [
-    { id: 'door-west', kind: 'door', at: [-8, 30], yaw: PI / 2, note: '西口（← 到达）' },
+    { id: 'door-se', kind: 'door', at: [36, 37.8], yaw: -PI / 2, note: '东南口（← 到达）' },
     { id: 'door-north', kind: 'door', at: [FX, WALL_Z + 2.4], yaw: 0, note: '会所正门（→ 大堂）' },
     { id: 'door-east', kind: 'door', at: [36, 26], yaw: -PI / 2, note: '东口（→ 球场街）' },
     { id: 'door-south', kind: 'door', at: [14, 46.4], yaw: PI, note: '南口（→ 果岭）' },
@@ -537,19 +543,16 @@ export const plaza: MapDef = {
     { id: 'leaf-cart', kind: 'work', at: [22.4, 18.6], yaw: PI, note: '保洁车（取捞网、扫帚）' },
     { id: 'bench-w', kind: 'rest', at: [5, 16.6], yaw: PI / 2, seat: 0.46, note: '烟树荫下的长椅' },
     { id: 'drink-fountain', kind: 'queue', at: [4.2, 19.6], yaw: -PI / 2, note: '饮水点' },
-    { id: 'coffee-window', kind: 'queue', at: [19.7, 33.6], yaw: PI, note: '咖啡车窗口排队（往南排）' },
-    { id: 'coffee-vendor', kind: 'work', at: [19.7, 32.25], yaw: 0, note: '咖啡车里的摊主（车地板 0.85）' },
-    { id: 'boba', kind: 'queue', at: [23.2, 39.7], yaw: PI - 0.5, note: '奶茶三轮的台面前' },
     { id: 'table-1', kind: 'rest', at: [16.2, 38.18], yaw: PI, seat: 0.46, note: '野餐桌（大伞）' },
     { id: 'table-2', kind: 'rest', at: [20.6, 42.42], yaw: 0, seat: 0.46, note: '野餐桌（小伞）' },
     { id: 'bench-sw', kind: 'rest', at: [4.6, 36.2], yaw: 0, seat: 0.46, note: '西南草地上树荫里的长椅' },
   ],
   walks: [
-    { name: '西口 → 喷泉', from: [-8, 30], to: [9, 24.4] },
-    { name: '西口 → 咖啡车窗口', from: [-8, 30], to: [18.6, 35.4] },
-    { name: '西口 → 会所正门（→ 大堂）', from: [-8, 30], to: [FX, WALL_Z + 0.6], expect: 'lobby' },
-    { name: '西口 → 东口（→ 球场街）', from: [-8, 30], to: [40.6, 26], expect: 'street' },
+    { name: '东南口 → 喷泉', from: [28, 37.6], to: [9, 24.4] },
+    { name: '东南口 → 野餐桌', from: [28, 37.6], to: [18.6, 40] },
+    { name: '东南口 → 会所正门（→ 会所 1F）', from: [28, 37.6], to: [FX, WALL_Z + 0.6], expect: 'lobby' },
+    { name: '东南口 → 东口（→ 球场街）', from: [28, 37.6], to: [40.6, 26], expect: 'street' },
     { name: '东口 → 南口（→ 果岭）', from: [36, 26], to: [14, 51.2], expect: 'golf' },
-    { name: '南口 → 西口（→ 到达）', from: [14, 46.6], to: [-12.6, 30], expect: 'arrive' },
+    { name: '南口 → 东南口（→ 到达）', from: [14, 46.6], to: [40.6, 37.8], expect: 'arrive' },
   ],
 };

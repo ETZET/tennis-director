@@ -73,6 +73,11 @@ export interface Daylight {
    * 固定的光照（给了就一直用它，不按时刻、天气算；null = 恢复）：室内（valley 的店里）不要日夜和天气。时钟照样走
    */
   override: DayLook | null;
+  /**
+   * 饱和度再乘多少（默认 1 = 不变）：clubgame 的小镇（valley 的午后金光配色，正午整屏饱和 ≈ 0.33）和俱乐部的分图（vista 配色 ≈ 0.40）
+   * 同住一页，进镇不该像换了一款游戏 —— 小镇这边乘一点，两边接得上。室内的固定光（override）不乘
+   */
+  satMul: number;
 }
 
 const DEFAULT_SKY = { top: 0x5fb0e8, horizon: 0xbfe3f2 };
@@ -193,6 +198,8 @@ export function mountDaylight(o: DaylightOpts): Daylight {
 
   /** 固定的光照（api.override）：室内用 */
   let override: DayLook | null = null;
+  /** api.satMul */
+  let satMul = 1;
   function apply() {
     look =
       override ??
@@ -216,7 +223,7 @@ export function mountDaylight(o: DaylightOpts): Daylight {
     const e2 = THREE.MathUtils.degToRad(look.shadeEl);
     day.uDayLift.value = Math.max(0, Math.tan(e2) * Math.cos(e) - Math.sin(e));
     day.uCloudCut.value = look.cloudCut;
-    day.uDaySat.value = look.sat;
+    day.uDaySat.value = override ? look.sat : look.sat * satMul;
     // 投影的毛边：太阳低（影子拉长）时收掉，不然毛边跟着拉成一根根长刺；仰角 ≥ 38° 是 1（正午不变）
     day.uDayFur.value = THREE.MathUtils.smoothstep(look.el, 16, 38);
     day.uWet.value = look.rain;
@@ -267,6 +274,12 @@ export function mountDaylight(o: DaylightOpts): Daylight {
 
   const api: Daylight = {
     panel: hud,
+    get satMul() {
+      return satMul;
+    },
+    set satMul(v: number) {
+      satMul = v;
+    },
     get current() {
       return st.weather === 'auto' ? autoWeather(st.total, seed).to : st.weather;
     },
