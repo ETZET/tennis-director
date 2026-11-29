@@ -3,9 +3,9 @@
 // 别的玩法往圆环里登记（host.ringItem）：巡查的"查平板"、穿线台的"看拍子"、S7 的"陪着 / 请客 / 让他走"……按 priority 补满 4 个。
 // 点屏幕上的人默认走这里（演员表的 onTapPerson）；?gamehud=old 时不接，还是老样子（上方一行字，再点开卡）。
 import type * as THREE from 'three';
+import type { CastMount } from '../../clubsite/castui';
 import type { Kit2, RingMenuItem } from '../../clubsite/hud/kit2';
 import { moodOf } from '../../clubsite/hud/mood';
-import type { CastMount } from '../cast';
 import type { RingItem, RingWho } from './host';
 import { pickRing, RING_TALK } from './integ-logic';
 

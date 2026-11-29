@@ -1,8 +1,8 @@
 // S5 场地巡查：场景里哪几个人是"一组"（按场景演出的槽位名找：clubclay / clubcourts / clubpickle 的 life.ts），谁在排队等这片场。
 // 只读场景：cast.bound() 里对上了的人，obj.name = 'slot:<槽位>'。
 import type * as THREE from 'three';
+import type { CastMount } from '../../clubsite/castui';
 import { COURTS } from '../../clubsite/world';
-import type { CastMount } from '../cast';
 
 export interface GroupSpec {
   /** clubsite/game/s5-patrol.ts 的 PATROL_GROUPS id */

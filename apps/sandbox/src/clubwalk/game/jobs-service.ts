@@ -16,6 +16,7 @@
 //   - 前台第 2 档"叫得出名字"：见过的会员再到柜台时，签到前给两张相近的脸，点对那个他很高兴（cast.nudge，不飘数）。
 // 不用 Math.random（随机只用 game.rng）。
 import * as THREE from 'three';
+import { portraitCanvas } from '../../clubsite/castui/portrait';
 import type { Game } from '../../clubsite/game';
 import {
   fillOnFinish,
@@ -42,7 +43,6 @@ import type { ChoreKind, PostId } from '../../clubsite/game/types';
 import { iconRows, registerActionIcon, registerIcons } from '../../clubsite/hud';
 import type { CloseupItem } from '../../clubsite/hud/kit2';
 import type { Sprite } from '../../clubsite/hud/sprite';
-import { portraitCanvas } from '../cast/portrait';
 import type { GameHost, RegionView } from './host';
 
 /** 演出里的字（以后进 i18n） */

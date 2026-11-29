@@ -8,6 +8,7 @@
 //     图片优先少字、点击区 ≥ 44 px、只用 Pointer Events。文字走 i18n 以后再说（demo 先中文）。
 //   - 随机只用 host.game.rng(流名)。不用 Math.random。
 import type * as THREE from 'three';
+import type { CastMount } from '../../clubsite/castui';
 import type { Daylight } from '../../clubsite/daylight';
 import type { Game } from '../../clubsite/game';
 import type { ChoreKind } from '../../clubsite/game/types';
@@ -16,7 +17,6 @@ import type { CloseupResult, CloseupSpec, Kit2, StripSpec } from '../../clubsite
 import type { Anchor, HandTarget, Hud, Play } from '../../clubsite/play';
 import type { Region, RegionJobs } from '../../clubsite/region';
 import type { AssetCtx } from '../../clubsite/render/ctx';
-import type { CastMount } from '../cast';
 import type { HostHandSource } from './integ3';
 
 export interface RegionView {

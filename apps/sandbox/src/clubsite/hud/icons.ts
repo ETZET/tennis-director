@@ -12,41 +12,39 @@ const STAR_KEYS = { Y: PALE_SUN, y: PAL.dryTuft.ramp[1] };
 
 /** 按钮图标 */
 export const ICONS = {
-  /** 名册：一张工牌（挂绳、蓝色抬头、照片、两行字）—— 场景里的实物，低饱和 */
+  /** 名册：两个人（前面一个、后面一个浅灰的背影）—— "这儿的人"；低饱和 */
   roster: S(
-    '...nn......nn...',
-    '....nn....nn....',
-    '.....nn..nn.....',
-    '......nSSn......',
-    '..bbbbbSSbbbbb..',
-    '..bbbbbbbbbbbb..',
-    '..WWWWWWWWWWWw..',
-    '..WvvvvWWWWWWw..',
-    '..WvddvWssssWw..',
-    '..WddddWWWWWWw..',
-    '..WddddWsssWWw..',
-    '..WWWWWWWWWWWw..',
-    '..WsssssssWWWw..',
-    '..WWWWWWWWWWWw..',
-    '..wwwwwwwwwwww..',
+    '.........SSS....',
+    '........SzzzS...',
+    '...tttt.SzzzS...',
+    '..tttttt.zzz....',
+    '..tFFFFt..zz....',
+    '..FFKFKF.zzzzz..',
+    '..FFFFFF.zzzzzz.',
+    '...FFFF..zzzzzz.',
+    '....ff...zzzzzz.',
+    '.aaaaaaaa.zzzzz.',
+    'aaaaWWaaaa.zzzz.',
+    'aaaaWWaaaac.zzz.',
+    'aaaaaaaaaac.zzz.',
+    'ccccccccccc.zzz.',
   ),
-  /** 地图：三折的米色纸，中间一折在影子里；低饱和的绿地、水，红色虚线路线 + 一个小红点 */
+  /** 地图：三折的纸，一条虚线路 + 一个红点（要去的地方） */
   map: S(
-    'WWWWWW......WWWWWW',
-    'WWWWWWwwwwwwWWWWWW',
-    'WppWWWwwwwwwWWWaaw',
-    'WpppWWwwwwwwWWaaaw',
-    'WWpWrWwwwwwwWWWaaw',
-    'WWWWWrwwwwwwWWWWWw',
-    'WWWWWWrwwwwwWWWWWw',
-    'WWWWWWwwrwwwWWWWWw',
-    'WWWWWWwwwwrwWWWWWw',
-    'WWaaWWwwwwwwrWRRWw',
-    'WaaaWWwwwwwwWWRRWw',
-    'WWaaWWwwwppwWWWWWw',
-    'WWWWWWwwpppwWWWWWw',
-    'wwwwwwwwwwwwwwwwww',
-    '......vvvvvv......',
+    'WWWWW......WWWWW.',
+    'WWWWWwwwwwwWWWWWW',
+    'WWWWWwwwwwwWWrrWW',
+    'WWWWWwwwwwwWWrrWW',
+    'WWaaWwwwwwwWWWWWW',
+    'WaaaWwwwwwdWdWWWW',
+    'WWaaWwwwdwwWWWWWW',
+    'WWWWWwdwwwwWWWWWW',
+    'WWWWdwwwwwwWWppWW',
+    'WWdWWwwwwwwWpppWW',
+    'WWWWWwwwwwwWWppWW',
+    'WWWWWwwwwwwWWWWWW',
+    'WWWWWwwwwwwWWWWWW',
+    '.wwww......wwwww.',
   ),
   /** 说话：奶油色对话框 + 三个点 */
   talk: S(
@@ -98,22 +96,6 @@ export const ICONS = {
     'XXxXxXxx........',
     'XxXxXxx.........',
     '.x.x.x..........',
-  ),
-  /** 水滴（浇水、喝水） */
-  drop: S(
-    '.....AA.....',
-    '.....AA.....',
-    '....AAAa....',
-    '....AAAa....',
-    '...AAAAaa...',
-    '..AWAAAAaa..',
-    '.AWWAAAAaac.',
-    '.AWAAAAAaac.',
-    'AAAAAAAAaacc',
-    'AAAAAAAaaacc',
-    'aAAAAAaaaccc',
-    '.aaaaaaaccc.',
-    '..acccccc...',
   ),
   /** 车钥匙：金色的钥匙 + 蓝色的钥匙牌 */
   key: S(
@@ -184,28 +166,7 @@ export const ICONS = {
     'Ssd.............',
     '.d..............',
   ),
-  /** 球拍（别的活的默认图标） */
-  racket: S(
-    '......BBBBB.....',
-    '....BBWWWWWBb...',
-    '...BWdWdWdWdBb..',
-    '..BWdWdWdWdWdBb.',
-    '..BdWdWdWdWdWdb.',
-    '.BWdWdWdWdWdWdBb',
-    '.BdWdWdWdWdWdWbn',
-    '.BWdWdWdWdWdWdbn',
-    '.bdWdWdWdWdWdWbn',
-    '..bWdWdWdWdWdbn.',
-    '..bbdWdWdWdWbbn.',
-    '...nbbWdWdbbnn..',
-    '....nnbbbbnn....',
-    '.......TT.......',
-    '.......Tt.......',
-    '.......RR.......',
-    '.......Rr.......',
-    '.......rm.......',
-  ),
-  /** 手（拿起 / 放下） */
+  /** 手（动手：挑不出别的图标的活） */
   hand: S(
     '.....FF.........',
     '..FF.FFf.FF.....',
@@ -220,8 +181,23 @@ export const ICONS = {
     '...FFFFFFFFFf...',
     '...fFFFFFFFf....',
     '....fffffff.....',
-    '....BBBBBBBB....',
-    '....bbbbbbbb....',
+    '....nnnnnnnn....',
+    '....dddddddd....',
+  ),
+  /** 浇水：洒水壶（水滴只留给"渴了"） */
+  can: S(
+    '..........ssss..',
+    '.........s....s.',
+    'A.......SSSSSS.s',
+    '.A.....SSSSSSSss',
+    'A.sS..SSSSSSSSs.',
+    '.A.sSSSSSSSSSSs.',
+    'A...sSSSWSSSSSs.',
+    '.....SSSWSSSSSd.',
+    '.....SSSSSSSSSd.',
+    '.....SSSSSSSSsd.',
+    '.....sSSSSSSssd.',
+    '......dddddddd..',
   ),
   /** 金币（右上的钱） */
   coin: {
@@ -711,7 +687,12 @@ export const ICONS = {
 export type IconId = keyof typeof ICONS;
 
 /** 别名：同一个图标的另一个名字（岗位表、各玩法用到的） */
-const ALIAS: Record<string, string> = { 'racket-string': 'string', stethoscope: 'string', drop2: 'water' };
+const ALIAS: Record<string, string> = {
+  'racket-string': 'string',
+  stethoscope: 'string',
+  drop2: 'water',
+  drop: 'water',
+};
 
 /**
  * 小图标（9×9 以内，加描边 11×12）：浮动数字、头顶的进度环、一班的条、结果卡的评分项、结算卡的一行用它，
@@ -817,26 +798,26 @@ export function miniSpriteOf(id: string): Sprite {
 /** 心情泡里的字形（9×9）：提示色用暖红 / 橙 / 金，和奶油泡底拉开 */
 export const MOODS = {
   '!': S(
-    '...RRr...',
-    '...RRr...',
-    '...RRr...',
-    '...RRr...',
-    '...RRr...',
-    '....r....',
+    '...nnd...',
+    '...nnd...',
+    '...nnd...',
+    '...nnd...',
+    '...nnd...',
+    '....d....',
     '.........',
-    '...RRr...',
-    '...rrr...',
+    '...nnd...',
+    '...ddd...',
   ),
   '?': S(
-    '..RRRRr..',
-    '.RRr.RRr.',
-    '.....RRr.',
-    '....RRr..',
-    '...RRr...',
-    '...RRr...',
+    '..nnnnd..',
+    '.nnd.nnd.',
+    '.....nnd.',
+    '....nnd..',
+    '...nnd...',
+    '...nnd...',
     '.........',
-    '...RRr...',
-    '...rrr...',
+    '...nnd...',
+    '...ddd...',
   ),
   '…': S(
     '.........',
@@ -883,16 +864,17 @@ export const MOODS = {
     '....r....',
     '.........',
   ),
+  /** 喊、唱：一个八分音符 */
   note: S(
-    '....nnnnn',
-    '....n...n',
-    '....n...n',
-    '....n...n',
-    '..nnn.nnn',
-    '.nnnnnnnn',
-    '.nnn.nnn.',
-    '.........',
-    '.........',
+    '....nn...',
+    '....nnn..',
+    '....n.nn.',
+    '....n..n.',
+    '....n....',
+    '..nnn....',
+    '.nnnn....',
+    '.nnnn....',
+    '..nn.....',
   ),
   drop: S(
     '....A....',
@@ -927,17 +909,17 @@ export const MOODS = {
     '.rrrrr...',
     '.........',
   ),
-  /** 不耐烦（脏、满、臭）：漫画里的青筋 */
+  /** 不耐烦（脏、满、臭）：一团乱线 */
   grr: S(
-    '.RR...RR.',
-    'RR.....RR',
-    'R.......R',
     '.........',
-    '.........',
-    '.........',
-    'R.......R',
-    'RR.....RR',
-    '.RR...RR.',
+    '..dddd...',
+    '.d....d..',
+    'd..dd..d.',
+    'd.d..d.d.',
+    'd..d.d.d.',
+    '.d..d..d.',
+    '..ddd.d..',
+    '.......d.',
   ),
   /** 等：沙漏 */
   wait: S(
@@ -1045,9 +1027,31 @@ export const WEATHER_ICONS = {
 
 /**
  * 游戏层（大脚怪 S 档）各玩法自己画的图标：在自己的文件里 registerIcons({ id: S(...) })，同 ICONS 的画法和颜色键。
- * 查图标一律 iconSpriteOf(id)：先 ICONS，再登记的，都没有 = 球拍。
+ * 查图标一律 iconSpriteOf(id)：先 ICONS，再登记的，都没有 = 一只手（动手，同 main 的 actionIcon）。
  */
-const EXTRA: Record<string, Sprite> = {};
+const EXTRA: Record<string, Sprite> = {
+  /** 球拍：main 的"一图一义"把它从界面图标里拿掉了（球技 = 卡片的字形）；游戏层"看拍子"（S6 穿线台）还要一把实物球拍 */
+  racket: S(
+    '......BBBBB.....',
+    '....BBWWWWWBb...',
+    '...BWdWdWdWdBb..',
+    '..BWdWdWdWdWdBb.',
+    '..BdWdWdWdWdWdb.',
+    '.BWdWdWdWdWdWdBb',
+    '.BdWdWdWdWdWdWbn',
+    '.BWdWdWdWdWdWdbn',
+    '.bdWdWdWdWdWdWbn',
+    '..bWdWdWdWdWdbn.',
+    '..bbdWdWdWdWbbn.',
+    '...nbbWdWdbbnn..',
+    '....nnbbbbnn....',
+    '.......TT.......',
+    '.......Tt.......',
+    '.......RR.......',
+    '.......Rr.......',
+    '.......rm.......',
+  ),
+};
 const EXTRA_MINI: Record<string, Sprite> = {};
 /** minis：同名的小图标（9×9 以内）；不给就把大图标自动缩一半 */
 export function registerIcons(m: Record<string, Sprite>, minis?: Record<string, Sprite>): void {
@@ -1056,7 +1060,7 @@ export function registerIcons(m: Record<string, Sprite>, minis?: Record<string, 
 }
 export function iconSpriteOf(id: string): Sprite {
   const a = ALIAS[id] ?? id;
-  return (ICONS as Record<string, Sprite>)[a] ?? EXTRA[a] ?? ICONS.racket;
+  return (ICONS as Record<string, Sprite>)[a] ?? EXTRA[a] ?? ICONS.hand;
 }
 export function hasIcon(id: string): boolean {
   const a = ALIAS[id] ?? id;

@@ -1,6 +1,8 @@
 // 游戏层（大脚怪 S 档玩法）接进大世界：建 Game、按日钟推时间、存档、收盘结算卡、日志按钮、调试钩子，再按顺序挂每个玩法的演出模块。
 // walk.ts 在像素界面开着时调 mountGame（?game=0 关）。说明：docs/lab/2026-11-26-stier/README.md。
 import type * as THREE from 'three';
+import type { CastMount } from '../../clubsite/castui';
+import { portraitOf } from '../../clubsite/castui/pxcard';
 import type { Daylight } from '../../clubsite/daylight';
 import { createGame, FEATURES, type Game, type GameState } from '../../clubsite/game';
 import { active as activeShift } from '../../clubsite/game/s1-shift';
@@ -10,8 +12,6 @@ import { mountKit2 } from '../../clubsite/hud/kit2';
 import { showKit2Gallery } from '../../clubsite/hud/kit2-gallery';
 import type { Hud, Play } from '../../clubsite/play';
 import type { AssetCtx } from '../../clubsite/render/ctx';
-import type { CastMount } from '../cast';
-import { portraitOf } from '../cast/pxcard';
 import { CLUB_ANCHORS } from './anchors';
 import type { GameHost, Presenter, RegionView } from './host';
 import { createAttention } from './integ-attention';

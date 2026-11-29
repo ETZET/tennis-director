@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { CAST } from '../../clubsite/cast';
 import type { CastPerson, SceneId } from '../../clubsite/cast/types';
 import { SCENES } from '../../clubsite/cast/types';
+import { headHeight } from '../../clubsite/castui/bind';
 import { OPEN_MIN } from '../../clubsite/game';
 import {
   actOf,
@@ -46,7 +47,6 @@ import {
 import { type KitRow, registerActionIcon } from '../../clubsite/hud';
 import type { BaseCtx } from '../../clubsite/render/ctx';
 import { box } from '../../clubsite/render/geo';
-import { headHeight } from '../cast/bind';
 import type { GameHost } from './host';
 import { createFollow, type Follower, type Spot } from './wishes-follow';
 import { registerWishIcons } from './wishes-icons';

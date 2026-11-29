@@ -5,11 +5,11 @@
 // 手势（工具在地上的按 / 滑 / 画）、点东西直接开始都在 clubsite/play（play.toolGesture / Interactable.tapToUse / onTap / TapRoute.reach）。
 // 示范（?gesture=1）：前台柜台上那叠毛巾按住拖到客人身上 = 递过去（integ3-demo.ts）；红土的三样工具在 clubclay/play.ts。
 import * as THREE from 'three';
+import type { CastMount } from '../../clubsite/castui';
 import { iconSpriteOf } from '../../clubsite/hud/icons';
 import { hudScale } from '../../clubsite/hud/scale';
 import { pixelCanvas, spriteCanvas } from '../../clubsite/hud/sprite';
 import type { HandSource, HandTarget, Play } from '../../clubsite/play';
-import type { CastMount } from '../cast';
 
 /** 游戏层登记的起点：ghost 换成像素图标 */
 export type HostHandSource = Omit<HandSource, 'ghost'> & { icon: string };

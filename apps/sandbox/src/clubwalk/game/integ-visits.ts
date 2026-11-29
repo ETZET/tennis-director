@@ -6,12 +6,12 @@
 // INTEG-2（新界面，?gamehud=old 时照旧）：来访的人头上一律是 "!"，传闻是员工头上的 "?"；传闻一句句从他头上的白气泡说出来（host.say），
 //   不再写到画面上方那行字。
 import * as THREE from 'three';
+import type { CastMount } from '../../clubsite/castui';
 import type { Game } from '../../clubsite/game';
 import { active as activeShift } from '../../clubsite/game/s1-shift';
 import { type PixelHud, registerActionIcon } from '../../clubsite/hud';
 import type { Kit2 } from '../../clubsite/hud/kit2';
 import type { Play } from '../../clubsite/play';
-import type { CastMount } from '../cast';
 import type { Attention, RumorOffer, Rumors, TapRouter, VisitSpec, Visits } from './host';
 import { absMin, endVisit, isSign, pickRumors, SIGNS, stepVisits, type VisitGate, type VisitSlot } from './integ-logic';
 

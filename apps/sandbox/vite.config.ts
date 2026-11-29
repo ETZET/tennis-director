@@ -42,6 +42,7 @@ export default defineConfig({
         cast: resolve(import.meta.dirname, 'cast.html'),
         // 俱乐部所在的小镇和山谷：平面图（Canvas 2D，src/valley/layout.ts 现读）
         valleyplan: resolve(import.meta.dirname, 'valleyplan.html'),
+        clubplan: resolve(import.meta.dirname, 'clubplan.html'),
         // 小镇和山谷：clubwalk 的大世界 + 整座山谷的白模（走路、球车、汽车、分区解锁）
         valley: resolve(import.meta.dirname, 'valley.html'),
         // valley 市中心三栋办事楼的资产画廊（?asset=<id>；不带 = 列表）
