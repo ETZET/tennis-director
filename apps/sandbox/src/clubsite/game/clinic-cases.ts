@@ -343,7 +343,7 @@ export const CASES: readonly CaseDef[] = [
     video: 'ok',
     fit: 'drift',
     racket: FINE,
-    cause: '出汗太多、水和盐没补上',
+    cause: '出汗太多，光喝水补不回来',
     lesson: '大汗、心率一直往上漂：电解质',
   },
   {
@@ -369,7 +369,7 @@ export const CASES: readonly CaseDef[] = [
     fit: 'spike',
     racket: FINE,
     cause: '底子薄，一跑心率就顶上去',
-    lesson: '一跑心率就蹿上去：去上体能课',
+    lesson: '一跑心率就冲上去：去上体能课',
   },
 ];
 

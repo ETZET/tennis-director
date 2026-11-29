@@ -20,6 +20,7 @@ import { createDresser } from '../clubsite/people/dress';
 import type { AssetCtx } from '../clubsite/render/ctx';
 import type { VistaApi, VistaHooks } from '../clubvista/world';
 import { type GameMount, mountGame } from '../clubwalk/game/mount';
+import { presentClinic } from './clinic';
 
 /** clubwalk 的老锚点名 → 分图的 '<图>:<站位>'（玩法搬过来以前的对照；搬的时候各自改成图 + 站位） */
 export const ALIAS: Record<string, string> = {
@@ -257,7 +258,8 @@ export function createVistaGame(o: {
         region: () => null,
         regionIds: () => [],
         hasTown: true,
-        presenters: [],
+        // 第 3 波起逐条挂玩法：球员门诊（取代 S6 穿线台，CLINIC-PLAY）
+        presenters: [presentClinic(v)],
         anchor(name) {
           const r = resolve(name);
           return r?.at && r.map === here() ? r.at : null;

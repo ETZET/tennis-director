@@ -120,6 +120,7 @@ const CSS = `
   font:700 18px/26px "TD Pixel 12","PingFang SC",system-ui,sans-serif;border:3px solid #fff6e6;box-shadow:0 4px 0 rgba(23,18,48,.5);pointer-events:none}
 .stg-line{position:absolute;left:50%;bottom:max(92px,calc(env(safe-area-inset-bottom) + 84px));transform:translateX(-50%);width:min(360px,calc(100vw - 28px));
   background:rgba(23,18,48,.86);color:#fff6e6;padding:22px 16px 12px;font:400 20px/28px "TD Pixel 12","PingFang SC",system-ui,sans-serif;box-shadow:0 4px 0 rgba(23,18,48,.5);pointer-events:none}
+@media (orientation:landscape) and (max-height:520px){.stg-line{left:auto;right:max(84px,env(safe-area-inset-right));bottom:12px;transform:none;width:min(320px,38vw)}}
 .stg-line .who{position:absolute;left:12px;top:-14px;padding:0 8px;background:#fff6e6;color:#171230;font-size:16px;line-height:24px}
 .stg-line b{color:#ff8a6a;font-weight:400}
 .stg-arrow{position:absolute;top:50%;width:56px;height:72px;margin-top:-36px;border:0;padding:0;background:#fff6e6;color:#171230;
@@ -128,7 +129,7 @@ const CSS = `
 .stg-arrow.down{transform:translateY(2px)}
 .stg-btns{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));display:flex;gap:12px}
 body.game-stage #labels,body.game-stage .k2-ring,body.game-stage .k2-say,body.game-stage .pxh-sign,body.game-stage .play-root,
-body.game-stage .kit-mark,body.game-stage .kit-ring,body.game-stage .pxh-edge,body.game-stage .pxh-way,body.game-stage .pxh-dock{visibility:hidden!important}
+body.game-stage .kit-mark,body.game-stage .kit-ring,body.game-stage .pxh-edge,body.game-stage .pxh-way,body.game-stage .pxh-dock,body.game-stage .pxh-mark,body.game-stage .pxh-job{visibility:hidden!important}
 `;
 
 let cssDone = false;
@@ -518,7 +519,9 @@ export function mountStage(
       if (!cur) return null;
       const o = cur.s.root.getObjectByName(name);
       if (!o) return null;
-      return cur.s.project(o.getWorldPosition(new THREE.Vector3()));
+      // 有网格的：包围盒中心（部件的几何常常偏在原点一边）；空的点：它的位置
+      const b = new THREE.Box3().setFromObject(o);
+      return cur.s.project(b.isEmpty() ? o.getWorldPosition(new THREE.Vector3()) : b.getCenter(new THREE.Vector3()));
     },
   };
 }

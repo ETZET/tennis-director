@@ -619,11 +619,11 @@ function settle(g: Game, s: ClinicState) {
     s.wrong += 1;
     const harm = !!c.harm?.includes(o.give);
     learn(g, s, c, o.who);
-    if (o.cheque) g.earn('clinic', 'refund', `${nameOf(o.who)}回来更糟，退支票`, -o.cheque);
+    if (o.cheque) g.earn('clinic', 'refund', `${nameOf(o.who)}回来更厉害了，退支票`, -o.cheque);
     g.earn('clinic', 'cancel', `${nameOf(o.who)}打不了，这几天的场退了`, -CANCEL_FEE);
     if (harm) {
       s.hurt += 1;
-      g.earn('clinic', 'injury', `${nameOf(o.who)}伤得更重了，俱乐部赔的`, -INJURY_FEE);
+      g.earn('clinic', 'injury', `${nameOf(o.who)}伤得更重了，医药费我们出`, -INJURY_FEE);
     }
     g.repDelta(-1);
     const favor = harm ? FAVOR.harm : FAVOR.comeback;
@@ -641,7 +641,7 @@ function settle(g: Game, s: ClinicState) {
     g.log({
       f: 'clinic',
       key: 'comeback',
-      text: `${nameOf(o.who)}回来了：${SYM_TEXT[c.symptom]}更糟了（上回给的"${GIVE_TEXT[o.give]}"，其实是${c.cause}）`,
+      text: `${nameOf(o.who)}回来了：${SYM_TEXT[c.symptom]}更厉害了（上回给的"${GIVE_TEXT[o.give]}"，其实是${c.cause}）`,
       who: o.who,
       favor,
     });
