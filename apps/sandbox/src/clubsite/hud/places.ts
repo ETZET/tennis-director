@@ -210,6 +210,7 @@ PLACES.plaza = PLACES.clubplaza;
 PLACES.street = PLACES.clubclay;
 PLACES.academy = PLACES.clubcourts;
 PLACES.golf = PLACES.clubgolf;
+PLACES.food = PLACES.clubfood;
 
 /** 没画过剪影的地方：一块围着矮墙的小院子 */
 const GENERIC = S(

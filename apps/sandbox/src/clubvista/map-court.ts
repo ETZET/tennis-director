@@ -6,11 +6,12 @@
 //   南边 = 2 级小看台背对镜头（白灰泥后墙 = 画面下沿的暗框），正中 4.4 米的进场口。
 //   场边：西边网柱外的裁判椅、两条球员长椅 + 伞 + 球拍包；四个角的司线员；网柱和底线角的球童；四根灯杆。
 //   观众两种状态：坐满 / 空场（?crowd=empty 或右上角的按钮；空场 = 一排排深青绿的空座，整座球场安静下来）。
-//   路：南边广场进场口进来（← 到达）；东边看台背后的廊道往北弯到东口（→ 歇脚）；西北角一道石阶上台地（→ 练习场）。
+//   路：南边广场进场口进来（← 到达）；西看台背后、西棕榈台的豁口（球员通道）→ 餐车院子；西南角一座步行桥跨过干河床 → 青训场；
+//     西北角一道石阶上台地（→ 练习场）。东边看台背后的廊道只到长椅和水站（第五轮：东口去歇脚取消，常走的口都在南半）。
 //   层：球场 / 廊道 0 / 看台 0.45…2.7 / 北台地 2.7 / 西东两边的棕榈台 1.2。
 //   竖屏镜头拉远到 1.4（一屏 ≈ 24.5 米宽：场 + 两边各一截看台），见 clubvista.md「第二轮」。
 // ════════════════════════════════════════════════════════════════════════════════════════
-import { cluster, type MapDef, type Prop, rect, stones, trail } from './mapdef';
+import { band, cluster, type MapDef, type Prop, rect, stones, trail } from './mapdef';
 
 const PI = Math.PI;
 /** 场（外圈）和网 */
@@ -104,13 +105,12 @@ const frame: Prop[] = [
   ),
   ...cluster(
     'fan-palm',
-    -3.6,
-    45,
+    -4.4,
+    39.6,
     [
       [0, 0, 0.85],
       [-2.6, 1.6, 1.15],
       [1.8, 3.4, 0.6],
-      [-1, 5.4, 0.75],
     ],
     { v0: 2 },
   ),
@@ -123,7 +123,7 @@ const frame: Prop[] = [
     [1.6, 1.4, 0.9],
     [-1.4, 2.2, 1.1],
   ]),
-  ...cluster('creosote', -11, 50, [
+  ...cluster('creosote', -11, 53.4, [
     [0, 0],
     [2.2, 1.6, 0.8],
     [-1.6, 2.4, 0.7],
@@ -217,14 +217,23 @@ const frame: Prop[] = [
   ]),
   ...cluster(
     'fan-palm',
-    -1,
-    60,
+    1.4,
+    64.2,
     [
       [0, 0, 1.1],
-      [2.4, 1.8, 0.7],
+      [2.4, 1.2, 0.7],
     ],
     { v0: 1 },
   ),
+  // 干河床西岸（桥那头）：一簇石头、仙人掌
+  ...cluster('rocks', -12.4, 63.4, [
+    [0, 0, 1.1],
+    [1.4, 1, 0.7],
+  ]),
+  ...cluster('cholla', -12.6, 55.2, [
+    [0, 0, 0.9],
+    [1.2, 0.6, 0.65],
+  ]),
   ...cluster(
     'fan-palm',
     29,
@@ -275,6 +284,27 @@ export const court: MapDef = {
       smooth: 0.8,
     },
     // 西边、东边的棕榈台（左右的框，1.2 米高，朝镜头的崖是暗带）
+    // 西南角的干河床（中心球场和青训场之间那条，步行桥跨过去）：从西棕榈台底下流出来往南出图
+    {
+      id: 'wash',
+      pts: band(
+        [
+          [-9.2, 52.6],
+          [-7.4, 58],
+          [-6.4, 66],
+          [-6.8, 80],
+        ],
+        [4.4, 4, 4.2, 4.4],
+      ),
+      h: -0.9,
+      top: 'washBed',
+      el: 'wash',
+      wall: 'bluff',
+      smooth: 1,
+      walk: false,
+      slope: 0.7,
+    },
+    // 西棕榈台：北段、南段（中间 z 46.2…51.8 的豁口 = 球员通道 → 餐车院子）
     {
       id: 'west-terrace',
       pts: [
@@ -282,7 +312,20 @@ export const court: MapDef = {
         [-2.2, 8],
         [-2.6, 20],
         [-1.8, 34],
-        [-2.8, 46],
+        [-2.6, 46.2],
+        [-30, 46.2],
+      ],
+      h: 1.2,
+      top: 'turf',
+      el: 'none',
+      wall: 'bluff',
+      smooth: 1.1,
+    },
+    {
+      id: 'west-terrace-s',
+      pts: [
+        [-30, 51.8],
+        [-2.4, 51.8],
         [-2.2, 55],
         [-30, 56],
       ],
@@ -292,29 +335,17 @@ export const court: MapDef = {
       wall: 'bluff',
       smooth: 1.1,
     },
+    // 东棕榈台（一整块：第五轮东口取消）
     {
-      id: 'east-terrace-n',
+      id: 'east-terrace',
       pts: [
         [30.2, 8],
         [60, 8],
-        [60, 33.4],
-        [30.6, 33.6],
-        [30.2, 22],
-      ],
-      h: 1.2,
-      top: 'turf',
-      el: 'none',
-      wall: 'bluff',
-      smooth: 1.1,
-    },
-    {
-      id: 'east-terrace-s',
-      pts: [
-        [30.6, 40.8],
-        [60, 40.6],
         [60, 58],
         [30.4, 57],
         [30.8, 48],
+        [30.6, 37],
+        [30.2, 22],
       ],
       h: 1.2,
       top: 'turf',
@@ -355,7 +386,7 @@ export const court: MapDef = {
       ],
       2.2,
     ),
-    // 去东口（→ 歇脚）：广场往东、绕过东南角的灯杆，顺东看台背后的廊道往北
+    // 东廊：广场往东、绕过东南角的灯杆，顺东看台背后到长椅和水站（第五轮：不再出图）
     trail(
       'east',
       [
@@ -363,12 +394,34 @@ export const court: MapDef = {
         [22, 58.6],
         [27.4, 55.4],
         [28.6, 48],
-        [28.4, 40],
-        [33, 37.2],
-        [44, 37.2],
-        [60, 37.2],
+        [28.6, 40.6],
       ],
       1.8,
+    ),
+    // 球员通道（→ 餐车院子）：南广场往西北、穿过西棕榈台的豁口
+    trail(
+      'food',
+      [
+        [13, 58.8],
+        [6, 57.4],
+        [1.4, 53],
+        [-1, 49],
+        [-6, 49],
+        [-20, 49],
+      ],
+      2,
+    ),
+    // 去步行桥（→ 青训场）：南广场西头往西，过桥
+    trail(
+      'bridge',
+      [
+        [6.4, 60.6],
+        [1, 60],
+        [-3.6, 59.8],
+        [-10.4, 59.8],
+        [-20, 59.8],
+      ],
+      1.6,
     ),
     // 去西北石阶（→ 练习场）：西看台背后的踏脚石
     stones('west', [
@@ -390,6 +443,8 @@ export const court: MapDef = {
     ),
   ],
   stairs: [
+    // 西南角的步行桥（过干河床 → 青训场）
+    { id: 'bridge', x0: -10.6, x1: -3.4, z0: 58.6, z1: 61, axis: 'x', h0: 0.15, h1: 0.15, kind: 'bridge' },
     {
       id: 'nw-steps',
       x0: -1.2,
@@ -407,9 +462,12 @@ export const court: MapDef = {
   props: [...stands, ...match, ...frame],
   noWalk: [
     // 东西两边的台地（坐的人、树）不让走：只走廊道和场里
-    rect(-30, 8.6, -2, 56),
-    rect(30.4, 8.6, 60, 33.6),
-    rect(30.4, 40.6, 60, 58),
+    rect(-30, 8.6, -2, 46.2),
+    rect(-30, 51.8, -2, 56),
+    rect(30.4, 8.6, 60, 58),
+    // 干河床西岸：只留过桥那一条
+    rect(-30, 51.8, -10.4, 58.6),
+    rect(-30, 61, -10.4, 62),
     // 南边广场以外
     [
       [-30, 62],
@@ -427,12 +485,15 @@ export const court: MapDef = {
   exits: [
     { to: 'arrive', entry: 'fromCourt', at: [11.2, 65.8], r: 2 },
     { to: 'practice', entry: 'fromCourt', at: [0, -3], r: 2 },
-    { to: 'oasis', entry: 'fromCourt', at: [40, 37.2], r: 2.2 },
+    // 第五轮：西边两个口都在南半（离南口近）—— 球员通道 → 餐车院子、步行桥 → 青训场
+    { to: 'food', entry: 'fromCourt', at: [-12, 49], r: 2 },
+    { to: 'academy', entry: 'fromCourt', at: [-14, 59.8], r: 2 },
   ],
   entries: {
     fromArrive: { at: [13.2, 61.6], yaw: PI },
     fromPractice: { at: [0, 1.4], yaw: 0 },
-    fromOasis: { at: [35.4, 37.2], yaw: -PI / 2 },
+    fromFood: { at: [0.4, 49], yaw: PI / 2 },
+    fromAcademy: { at: [-2.4, 59.8], yaw: PI / 2 },
   },
   start: { at: [14, 56.4], yaw: PI },
   clouds: [[42, 16, 5, 3]],
@@ -440,7 +501,8 @@ export const court: MapDef = {
   // 兴趣点（给"人和活"那条线；画面不读）
   spots: [
     { id: 'door-south', kind: 'door', at: [12.4, 63.6], yaw: PI, note: '南口（← 到达）' },
-    { id: 'door-east', kind: 'door', at: [37.6, 37.2], yaw: -PI / 2, note: '东口（← 歇脚）' },
+    { id: 'door-food', kind: 'door', at: [-6, 49], yaw: PI / 2, note: '西棕榈台的豁口（← 餐车院子）' },
+    { id: 'door-bridge', kind: 'door', at: [-8, 59.8], yaw: PI / 2, note: '步行桥（← 青训场）' },
     { id: 'door-north', kind: 'door', at: [0, -0.4], yaw: 0, note: '西北石阶（← 练习场）' },
     { id: 'gate', kind: 'watch', at: [CX, FRONT_S + 2.4], yaw: PI, note: '进场口外，站着往场里看' },
     { id: 'gate-queue', kind: 'queue', at: [CX, FRONT_S + 4], yaw: PI, note: '进场排队的队头，往南排' },
@@ -452,5 +514,10 @@ export const court: MapDef = {
     { id: 'tunnel', kind: 'door', at: [CX, C.z0 + 1.2], yaw: 0, note: '球员通道口（球员从这里出来）' },
     { id: 'baseline-sweep', kind: 'work', at: [CX + 4, BASE_S + 2.4], yaw: PI, note: '南底线后（总监：刷线、拖场）' },
     { id: 'east-walk', kind: 'watch', at: [28.6, 44], yaw: -PI / 2, note: '东廊（看台背后）' },
+  ],
+  walks: [
+    { name: '南口 → 西口（→ 餐车院子）', from: [13.2, 61.6], to: [-12, 49], expect: 'food' },
+    { name: '南口 → 步行桥（→ 青训场）', from: [13.2, 61.6], to: [-14, 59.8], expect: 'academy' },
+    { name: '西口 → 东廊长椅', from: [0.4, 49], to: [28.4, 42] },
   ],
 };

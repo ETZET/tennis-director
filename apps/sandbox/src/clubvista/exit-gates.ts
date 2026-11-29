@@ -66,6 +66,13 @@ const TEASE: Record<string, Tease[]> = {
     { a: 'tease-court', x: 6.2, z: 3.6, abs: true },
     { a: 'ball-machine', x: 3.4, z: 2 },
   ],
+  // 餐车院子（第五轮）：一辆吉事果小推车（芥末黄小篷 + 两个木轮）
+  food: [{ a: 'food:churros', x: 3.6, z: 2.4, r: -0.4 }],
+  // 会所 1F（第五轮，从餐车院子的拱廊过去）：会所墙脚那种陶罐、一丛三角梅
+  lobby: [
+    { a: 'pot', x: 3.2, z: 1.6 },
+    { a: 'bougainvillea', x: -3.4, z: 2.2 },
+  ],
   // 歇脚（泳池）：两张泳池躺椅 + 遮阳伞
   oasis: [
     { a: 'lounger', x: 3.2, z: 1.6 },
@@ -77,11 +84,25 @@ const TEASE: Record<string, Tease[]> = {
 const TUNE: Record<string, Tune> = {
   // 练习场的南口在画面右下（右下三个按钮那儿）：门往图里多挪，落到按钮上面
   'practice>court': { d: 9 },
+  // 练习场东桥（第五轮）：门放到桥东头外面的地上（默认的 3 米正好落在桥头，柱子把桥口堵窄）
+  'practice>arrive': { d: 1.4 },
+  // 餐车院子（第五轮评判：竖屏里看不到两头的木架廊）：架廊挪进院子的东西两沿（东 x 25、西 x 3.6，间距 21.4 米，竖屏一屏装得下）
+  // 东口外是中心球场：两面看台顶上那种小旗插在路两边的棕榈台上（原来的"球场一角"落在台上像一块浮着的蓝牌子）
+  'food>court': {
+    d: 15,
+    tease: [
+      { a: 'flag', x: 2.6, z: 2.4 },
+      { a: 'flag', x: -2.6, z: 3.2 },
+    ],
+  },
+  'food>lobby': { d: 15.6 },
   // 建筑的门：门本身就是出口（会所的拱门、更衣棚的门、大堂的两道门）
   'plaza>lobby': { kind: 'none' },
   'oasis>lobby': { kind: 'none' },
   'lobby>plaza': { kind: 'none' },
   'lobby>oasis': { kind: 'none' },
+  // 到达去小镇（第五轮）：公交站、马路路口本身就是"出去的路"，不加门
+  'arrive>town': { kind: 'none' },
 };
 
 /** 出口 → 门、预告的摆件（本图坐标） */

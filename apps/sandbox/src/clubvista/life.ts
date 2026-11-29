@@ -68,6 +68,10 @@ const DONE_ICON: Partial<Record<LifeTextKey, Gain['icon']>> = {
   cupDone: 'cup',
   luggageDone: 'box',
   greetDone: 'talk',
+  binDone: 'broom',
+  trayDone: 'cup',
+  stockDone: 'box',
+  tacoDone: 'hand',
 };
 
 /** 本地偏移按摆件的朝向转到图上（rotation.y = r：本地 +z → (sin r, cos r)） */
@@ -94,6 +98,21 @@ function hintOf(
   if (kind === 'coach' && near('front-desk', 2.5)) return 'desk-clerk';
   if (kind === 'player' && (near('bus-shelter', 3.2) || near('stop-pole', 3.5)))
     return used.has('bus-1') ? 'bus-2' : 'bus-1';
+  if (scene === 'clubfood' && kind === 'player') {
+    // 餐车院子：车里（站在车地板上）、小推车边上的人 = 那一家的摊主
+    const V: [string, string, boolean][] = [
+      ['food:coffee', 'vendor-coffee', true],
+      ['food:taco', 'vendor-taco', true],
+      ['food:pizza', 'vendor-pizza', true],
+      ['food:burger', 'vendor-burger', true],
+      ['food:agua', 'vendor-agua', false],
+      ['food:paletas', 'vendor-paleta', false],
+      ['food:boba', 'vendor-boba', false],
+      ['food:churros', 'vendor-churro', false],
+    ];
+    for (const [a, slot, inside] of V)
+      if (!used.has(slot) && (inside ? (pr.y ?? 0) > 0.5 && near(a, 2.6) : near(a, 1.3))) return slot;
+  }
   if (scene === 'clubstadium') {
     if (kind === 'umpire' && (pr.seat?.[0] ?? 0) > 1) return 'umpire';
     if (kind === 'player' && pr.prop === 'racket' && (pr.pose === 'serve' || pr.pose === 'ready'))

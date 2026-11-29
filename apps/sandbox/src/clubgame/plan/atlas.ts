@@ -5,9 +5,21 @@
 // 大门和前台在东边、车道往东出山口去小镇；高尔夫是南边一长条；四周是棕榈泉的沙漠和山。
 // 分图的出口方向和这张图对不上的，页面下方自动列出来（main.ts 的 exitChecks）。
 // ?v=now 画现在 main 上的连法；默认画方案。
+// 第五轮（2026-11-28）：方案批准、照着做了 —— 餐车院子是真的分图了（food），NOW_* 跟着改成新连法（加了主代理追加的两条：
+// 中心球场 ↔ 青训场的步行桥、练习场 ↔ 到达）；会所 1F / 2F / B1 在地图上还是一栋楼 + 楼层小牌（2F、B1 只和 1F 连）。
 
-export type MapId = 'arrive' | 'court' | 'practice' | 'oasis' | 'lobby' | 'plaza' | 'street' | 'academy' | 'golf';
-export type BlockId = 'food' | 'house' | 'town';
+export type MapId =
+  | 'arrive'
+  | 'court'
+  | 'practice'
+  | 'oasis'
+  | 'lobby'
+  | 'plaza'
+  | 'street'
+  | 'academy'
+  | 'golf'
+  | 'food';
+export type BlockId = 'house' | 'town';
 export type NodeId = MapId | BlockId;
 
 /** 大地图画布（逻辑像素） */
@@ -54,10 +66,10 @@ export const SPOTS: Partial<Record<NodeId, Spot>> = {
   golf: { x: 262, y: 764, r: 60, name: '果岭', tier: 2, icon: 'golf', ground: 'none', label: [-6, 44] },
 };
 
-/** 现在 main 上：没有餐车院子、会所三层、小镇；会所的位置是会所大堂 */
+/** 现在 main 上（第五轮）：餐车院子是分图了；会所那块是会所 1F（id 还是 lobby，2F、B1 只和它连） */
 export const NOW_SPOTS: Partial<Record<NodeId, Spot>> = {
-  ...Object.fromEntries(Object.entries(SPOTS).filter(([k]) => k !== 'food' && k !== 'house')),
-  lobby: { x: 250, y: 238, r: 62, name: '会所大堂', tier: 1, icon: 'lobby', ground: 'paving', label: [0, 68] },
+  ...Object.fromEntries(Object.entries(SPOTS).filter(([k]) => k !== 'house')),
+  lobby: { x: 250, y: 238, r: 84, name: '会所', tier: 1, icon: 'house', ground: 'paving', label: [0, 84] },
 };
 
 /** 会所三层（地图上只画一栋楼 + 旁边一张楼层小牌） */
@@ -96,9 +108,12 @@ export const PLAN_LINKS: Link[] = [
   { a: 'plaza', b: 'house', how: '会所正门', status: 'moved' },
   { a: 'house', b: 'oasis', how: '后门 → 泳池', status: 'moved' },
   { a: 'arrive', b: 'town', how: '公交 / 开车', status: 'new' },
+  // 主代理追加（减少来回跑）
+  { a: 'court', b: 'academy', how: '步行桥', status: 'new' },
+  { a: 'practice', b: 'arrive', how: '小木桥', status: 'new' },
 ];
 
-/** 现在 main 上的连法（对照用） */
+/** 现在 main 上的连法（第五轮：照批准的方案 + 主代理追加的两条） */
 export const NOW_LINKS: Link[] = [
   { a: 'arrive', b: 'court', how: '走路', status: 'same' },
   { a: 'court', b: 'practice', how: '走路', status: 'same' },
@@ -106,9 +121,13 @@ export const NOW_LINKS: Link[] = [
   { a: 'plaza', b: 'street', how: '走路', status: 'same' },
   { a: 'street', b: 'academy', how: '走路', status: 'same' },
   { a: 'plaza', b: 'golf', how: '走路', status: 'same' },
-  { a: 'court', b: 'oasis', how: '走路', status: 'same' },
-  { a: 'oasis', b: 'lobby', how: '走路', status: 'same' },
-  { a: 'plaza', b: 'lobby', how: '走路', status: 'same' },
+  { a: 'court', b: 'food', how: '球员通道', status: 'new' },
+  { a: 'food', b: 'lobby', how: '会所拱廊', status: 'new' },
+  { a: 'plaza', b: 'lobby', how: '会所正门', status: 'same' },
+  { a: 'lobby', b: 'oasis', how: '后门 → 泳池', status: 'same' },
+  { a: 'arrive', b: 'town', how: '公交 / 开车', status: 'new' },
+  { a: 'court', b: 'academy', how: '步行桥', status: 'new' },
+  { a: 'practice', b: 'arrive', how: '小木桥', status: 'new' },
 ];
 
 /**
@@ -138,14 +157,27 @@ export const ROUTES: Record<string, [number, number][]> = {
     [930, 652],
     [1010, 652],
   ],
-  // 现在 main 上：中心球场东口 → 歇脚（地图上在西南，路得绕过长廊）
-  'court-oasis': [
-    [590, 404],
-    [420, 420],
-    [240, 410],
-    [170, 430],
+  // 第五轮新加：中心球场西南角的步行桥跨过干河床 → 青训场（先往西出去，再往南过河）
+  'court-academy': [
+    [598, 322],
+    [566, 392],
+    [596, 452],
+    [640, 492],
   ],
-  'oasis-lobby': [[150, 350]],
+  // 练习场东边过桥 → 绕过中心球场东边 → 到达前台东边（先往东出去）
+  'practice-arrive': [
+    [778, 172],
+    [818, 236],
+    [820, 330],
+    [900, 420],
+  ],
+  // 现在 main 上（键和 NOW_LINKS 同向）
+  'food-lobby': [],
+  // 会所 1F 的后门在西墙（先往西出去，再往南到泳池）
+  'lobby-oasis': [
+    [168, 262],
+    [140, 350],
+  ],
   'plaza-lobby': [[282, 380]],
 };
 
@@ -162,9 +194,9 @@ export const OFFMAP: Partial<Record<NodeId, { x: number; y: number; name: string
  * 中心球场原来去"歇脚"的东口改去餐车院子；喷泉广场、歇脚原来去大堂的门改去会所。
  */
 export const EXIT_ALIAS: Partial<Record<NodeId, Partial<Record<NodeId, string>>>> = {
-  court: { food: 'oasis' },
   plaza: { house: 'lobby' },
   oasis: { house: 'lobby' },
+  food: { house: 'lobby' },
 };
 
 /** 干河床（灰蓝卵石）：从北边山里下来，绕过中心球场西南，贴着到达的台地往东出图（到达分图里就是这条） */
@@ -210,6 +242,8 @@ export const CHANGES: { id: NodeId; text: string }[] = [
   { id: 'lobby', text: '并进会所 1F（大堂往里接商店街，加楼梯 / 电梯）' },
   { id: 'plaza', text: '北边正门改通会所 1F；那辆餐车和奶茶亭挪去餐车院子' },
   { id: 'arrive', text: '南边马路加去小镇的路口（公交站已有）' },
+  { id: 'academy', text: '东南加一座步行桥过干河床 → 中心球场（主代理追加）' },
+  { id: 'practice', text: '东边加一座小木桥 → 到达（主代理追加）' },
 ];
 
 /** 要用户定的 */
@@ -230,7 +264,7 @@ export const NODE_NAME: Record<NodeId, string> = {
   street: '球场街',
   academy: '青训场',
   golf: '果岭',
-  food: '餐车院子（新）',
+  food: '餐车院子',
   house: '会所三层（新）',
   town: '小镇和山谷',
 };
