@@ -50,6 +50,8 @@ export interface Kit2 {
   done(name: string, amount: number, o?: { progress?: number; stars?: number; icon?: string }): void;
   /** mood：表情（心情字形 '!' '?' 'grr' 'heart' 'zzz' 'wait'…，或 happy / angry / tired / sad 这几个别名，或任何图标 id） */
   say(at: Anchor, text: string, mood?: string, o?: { sec?: number; max?: number; dy?: number }): void;
+  /** 这个人（点）头上现在有没有一句还挂着（点人时的那句闲话别顶掉玩法刚说的话） */
+  saying(at: Anchor): boolean;
   ring(at: Anchor, items: RingMenuItem[], o?: { onClose?(): void; dy?: number }): void;
   ringClose(): void;
   ringOpen(): boolean;
@@ -504,6 +506,7 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
     },
     ringClose: closeRing,
     ringOpen: () => !!ringV,
+    saying: (at) => says.some((x) => x.at === at && x.until > performance.now()),
     closeup: (spec) => openCloseup(spec),
     closeupClose: closeAllCloseups,
     closeupOpen,

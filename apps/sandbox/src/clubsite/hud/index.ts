@@ -454,6 +454,9 @@ const SIGN_ROWS: Record<string, string[]> = {
 };
 function signBubble(icon: string): HTMLCanvasElement {
   const n = 15;
+  // "!"（有人找你）：墨色的 "!"、泡的边是草帽色（用户 2026-11-28 定的小默认；草帽色在边上，字是墨的，远看也是"找你"）
+  const call = icon === '!';
+  const RIM = call ? STRAW : INK;
   const c = document.createElement('canvas');
   c.width = n;
   c.height = n + 4;
@@ -466,12 +469,12 @@ function signBubble(icon: string): HTMLCanvasElement {
     for (let x = 0; x < n; x++) {
       const corner = (x === 0 || x === n - 1) && (y === 0 || y === n - 1);
       if (corner) continue;
-      put1(x, y, x === 0 || y === 0 || x === n - 1 || y === n - 1 ? INK : CREAM);
+      put1(x, y, x === 0 || y === 0 || x === n - 1 || y === n - 1 ? RIM : CREAM);
     }
   const m = Math.floor(n / 2);
   for (let k = 0; k < 3; k++)
-    for (let x = m - 2 + k; x <= m + 2 - k; x++) put1(x, n - 1 + k, x === m - 2 + k || x === m + 2 - k ? INK : CREAM);
-  put1(m, n + 2, INK);
+    for (let x = m - 2 + k; x <= m + 2 - k; x++) put1(x, n - 1 + k, x === m - 2 + k || x === m + 2 - k ? RIM : CREAM);
+  put1(m, n + 2, RIM);
   put1(m, n + 3, INK_SHADOW);
   const own = SIGN_ROWS[icon];
   const sp = own ? null : miniSpriteOf(icon);
@@ -483,7 +486,7 @@ function signBubble(icon: string): HTMLCanvasElement {
     for (let x = 0; x < row.length; x++) {
       const ch = row[x];
       if (ch === '.') continue;
-      const col = own ? (ch === 'X' ? STRAW : INK) : (sp?.keys?.[ch] ?? KEYS[ch]);
+      const col = own ? (ch === 'X' && !call ? STRAW : INK) : (sp?.keys?.[ch] ?? KEYS[ch]);
       if (col === undefined) continue;
       put1(x + ox, y + oy, own ? col : tameColor(col));
     }
