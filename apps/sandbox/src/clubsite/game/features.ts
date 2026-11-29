@@ -1,4 +1,6 @@
 // 九个玩法按这个顺序注册（事件按这个顺序先给各玩法的 on）。加玩法 = 这里加一行（lead 改）。
+
+import { CLINIC } from './clinic';
 import type { FeatureDef } from './core';
 import { S1 } from './s1-shift';
 import { S2 } from './s2-mastery';
@@ -11,3 +13,16 @@ import { S8 } from './s8-rally';
 import { S9 } from './s9-stalls';
 
 export const FEATURES: readonly FeatureDef[] = [S1, S2, S3, S4, S5, S6, S7, S8, S9] as unknown as FeatureDef[];
+
+/** 整个游戏（clubvista 的分图）：S6 穿线台换成球员门诊（CLINIC-PLAY 2026-11-29，用户定）；clubwalk.html 照旧是上面九个 */
+export const VISTA_FEATURES: readonly FeatureDef[] = [
+  S1,
+  S2,
+  S3,
+  S4,
+  S5,
+  CLINIC,
+  S7,
+  S8,
+  S9,
+] as unknown as FeatureDef[];

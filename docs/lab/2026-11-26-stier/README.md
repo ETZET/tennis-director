@@ -45,7 +45,8 @@ clubsite/hud/icons.ts 图标；各玩法自己的图标用 registerIcons 在自�
 | 查询 `s3.has(key)`；事件 `s3/key { key, why }` | S3 | |
 | 事件 `s4/announce`、`s4/start`、`s4/end { grade, lines }`；查询 `s4.today()` | S4 | |
 | 事件 `s5/ticket { who, violation, fair, fee }`、`s5/reprimand` | S5 | |
-| 事件 `s6/advice { who, case, right }`、`s6/comeback { who }`、`s6/fix { thing, right }` | S6 | |
+| 事件 `s6/advice { who, case, right }`、`s6/comeback { who }`、`s6/fix { thing, right }` | S6 | 只在 clubwalk.html（`FEATURES`） |
+| 事件 `clinic/arrive { n, who, case, repeat, queued, call }`、`clinic/give { who, case, give, right, cheque }`、`clinic/better`、`clinic/comeback { who, case, harm }`、`clinic/urgent`、`clinic/deposit { n, amount }`……；查询 `clinic.visit()`、`clinic.urgent()` | 球员门诊（`FeatureId` 'clinic'，CLINIC-PLAY 2026-11-29） | 分图 clubvista 里取代 S6（`VISTA_FEATURES`）；全表见 [clinic-play.md](clinic-play.md) |
 | 查询 `s7.away(personId)`；事件 `s7/called { who }`、`s7/wish-done { who, wish }`、`s7/full { who }` | S7 | 被叫走的人的岗位 / 摊位那段时间关门 |
 | 事件 `s8/start`、`s8/progress { task, n, of }`、`s8/hearing { result, supporters }`；查询 `s8.lightsUntil()` | S8 | |
 | 查询 `s9.open(stallId)`；事件 `s9/invest { stall, tier }`、`s9/collect { stall, coins }`、`s9/full { stall }` | S9 | |

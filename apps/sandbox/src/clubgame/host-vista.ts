@@ -14,6 +14,7 @@ import { setClock as setCastClock } from '../clubsite/cast';
 import type { CastStore } from '../clubsite/castui';
 import { saveState } from '../clubsite/castui/save';
 import type { Daylight } from '../clubsite/daylight';
+import { VISTA_FEATURES } from '../clubsite/game';
 import type { ChoreKind } from '../clubsite/game/types';
 import { createDresser } from '../clubsite/people/dress';
 import type { AssetCtx } from '../clubsite/render/ctx';
@@ -277,6 +278,8 @@ export function createVistaGame(o: {
         camera: (m, reason) => v.camera(m, reason),
         // 专门的一幕（INTEG-4）：借分图那条管线的渲染器，开着时分图不画
         stage: { pipe: v.pipe, drawOver: (fn) => v.drawOver(fn) },
+        // 分图里 S6 穿线台换成球员门诊（clubwalk.html 照旧九个）
+        features: VISTA_FEATURES,
       });
       return gm;
     },

@@ -18,8 +18,8 @@ export const POST_SCENE: Record<PostId, string> = {
   food: 'clubfood',
 };
 
-/** S1–S9 */
-export type FeatureId = 's1' | 's2' | 's3' | 's4' | 's5' | 's6' | 's7' | 's8' | 's9';
+/** S1–S9；'clinic' = 球员门诊（分图里取代 S6 穿线台，CLINIC-PLAY 2026-11-29） */
+export type FeatureId = 's1' | 's2' | 's3' | 's4' | 's5' | 's6' | 's7' | 's8' | 's9' | 'clinic';
 
 /**
  * 活的计数单位（S2 熟练按它数）。场景每干完一个单位报一次（host.chore）。
