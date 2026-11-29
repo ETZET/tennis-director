@@ -125,11 +125,12 @@ describe('门诊 平板（老教练的"虚拟医生"）', () => {
     probe(g, 'look');
     const a = enter(g);
     expect(a?.next).toBe('check');
-    expect(a?.verdict).toBeNull();
+    expect(a?.settled).toBe(false);
     probe(g, 'check');
     const b = enter(g);
     expect(b?.next).toBeNull();
-    expect(b?.verdict?.give).toBe('physio');
+    expect(b?.settled).toBe(true);
+    expect(JSON.stringify(b)).not.toMatch(/physio|cause|give/); // 平板不说答案
   });
   it('只输进去的才算：查了没输，平板还是说下一步查那个', () => {
     const { g } = mk();
@@ -138,14 +139,14 @@ describe('门诊 平板（老教练的"虚拟医生"）', () => {
     probe(g, 'look');
     probe(g, 'video');
     expect(enter(g, ['talk', 'look'])?.next).toBe('video');
-    expect(enter(g, ['video'])?.verdict?.give).toBe('lesson');
+    expect(enter(g, ['video'])?.settled).toBe(true);
   });
-  it('出底线不用走：对话 + 看平板就给答案', () => {
+  it('出底线不用走：对话 + 看就查够了（平板只说该你拿主意了）', () => {
     const { g } = mk();
     spawnVisit(g, { who: 'harold', case: 'long-soft' });
     probe(g, 'talk');
     probe(g, 'look');
-    expect(enter(g)?.verdict?.give).toBe('poly');
+    expect(enter(g)?.settled).toBe(true);
   });
 });
 

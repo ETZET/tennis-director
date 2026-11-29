@@ -271,7 +271,7 @@ export default async ({ page, shot, game, log, sleep }) => {
   await shot('tablet-verdict');
   const verdict = await page.evaluate(() => document.querySelector('.k2c-shade')?.textContent ?? '');
   log('平板说', verdict);
-  check(verdict.includes('避震器'), '平板最后说是什么问题、给什么', verdict);
+  check(verdict.includes('拿主意') && !verdict.includes('避震器') && !verdict.includes('给他'), '平板查够了只说该你拿主意了、不说答案（用户 2026-11-29 定）', verdict);
   await xCloseup();
   // 器材库：窗口 → 手册 → A 架
   // 走到器材库门口（点地面，不计数）：管器材的人自己招呼一句"去拿你要的"

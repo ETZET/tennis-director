@@ -127,6 +127,9 @@ export function tabletNext(p: Probe): string {
   return t[p];
 }
 
+/** 查够了：平板只说这一句，不说是什么、给什么（用户 2026-11-29 定） */
+export const TABLET_SETTLED = '查得差不多了，该你拿主意了';
+
 export const GIVE_NAME: Record<Give, string> = {
   lower: '降磅',
   raise: '加磅',

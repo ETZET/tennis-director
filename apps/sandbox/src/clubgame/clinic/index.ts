@@ -20,7 +20,7 @@ import type { GameHost, Presenter, RingItem } from '../../clubwalk/game/host';
 import { DATA_ICON, GIVE_ICON, ITEM_ICON, registerClinicPlayIcons } from './icons';
 import { itemMesh } from './props';
 import { checkStage, fitStage, portraitStage, type StageDeps, shelfStage, stringerStage, videoStage } from './stages';
-import { GIVE_NAME, ITEM_NAME, PROBE_NAME, RING, TEST_NAME, TXT, tabletNext, talkLine } from './text';
+import { GIVE_NAME, ITEM_NAME, PROBE_NAME, RING, TABLET_SETTLED, TEST_NAME, TXT, tabletNext, talkLine } from './text';
 
 type V2 = [number, number];
 type Mode = 'walk' | 'sit' | 'stand';
@@ -552,11 +552,8 @@ function mountClinic(host: GameHost, vista: VistaApi) {
       a = CL.enter(g, []) ?? a;
     }
     const lines: { kind: 'row'; icon: string; text: string; bad?: boolean }[] = [];
-    if (a.verdict)
-      lines.push(
-        { kind: 'row', icon: 's6-eye', text: a.verdict.cause },
-        { kind: 'row', icon: GIVE_ICON[a.verdict.give], text: `给他：${GIVE_NAME[a.verdict.give]}` },
-      );
+    // 平板只说下一步；查够了只说"该你拿主意了"，不说是什么、给什么（用户 2026-11-29 定）
+    if (a.settled) lines.push({ kind: 'row', icon: 'cl-test', text: TABLET_SETTLED });
     else if (a.next) lines.push({ kind: 'row', icon: 'cl-test', text: tabletNext(a.next).replaceAll('*', '') });
     await host.closeup({
       f: 'clinic',

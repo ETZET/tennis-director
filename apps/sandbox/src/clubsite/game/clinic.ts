@@ -5,7 +5,7 @@
 // 说明：docs/lab/2026-11-26-stier/clinic-play.md。病例表 clinic-cases.ts。
 //
 // 好感在演员表里（不在游戏状态里）：这里只把"该变多少"放进事件的 data.favor，演出层收到事件调 cast.nudge。
-// 事件（f 'clinic'）：arrive { n, who, case, repeat, call } · queue { who, call } · probe { who, probe } · enter { who, next, verdict? }
+// 事件（f 'clinic'）：arrive { n, who, case, repeat, call } · queue { who, call } · probe { who, probe } · enter { who, next, settled }
 //   · give { who, case, give, right, cheque } · home { who } · left { who, queued? } · better { who, case } · comeback { who, case, harm, giveUp? }
 //   · lesson { case, who } · tier { tier } · urgent { n, who, kind } · aid { who, item, done } · urgent-done { who, cheque } · urgent-lost { who }
 //   · offer { n }（老教练问要不要接手）· handover { n, cheque } · deposit { n, amount } · told
@@ -247,22 +247,24 @@ export function candidates(v: Visit): CaseDef[] {
 }
 
 /**
- * 老教练的平板（"虚拟医生"）：按输进去的东西，只说下一步；剩一种可能了说是什么问题 + 给什么。不改状态。
- *   next = 'talk'（先问问他）/ 'look'（看看他）/ 一个房间 / null（剩一种了：verdict）
+ * 老教练的平板（"虚拟医生"）：按输进去的东西，**只说下一步，永远不说是什么问题、给什么**（用户 2026-11-29 定：
+ * 说出答案就违反"别把答案写出来"）。剩一种可能了 = settled：平板只说"该你拿主意了"，给什么玩家自己定。不改状态。
+ *   next = 'talk'（先问问他）/ 'look'（看看他）/ 一个房间 / null（settled：查够了）
  */
 export interface Advice {
   next: Probe | null;
-  verdict: { cause: string; give: Give } | null;
+  /** 输进去的东西已经够分出是哪一种了（平板只说"该你拿主意了"） */
+  settled: boolean;
   /** 有查过、还没输进去的 */
   fresh: Probe[];
 }
 export function advise(v: Visit): Advice {
   const c = caseOf(v);
   const fresh = v.seen.filter((p) => !v.entered.includes(p));
-  if (!v.entered.includes('talk')) return { next: 'talk', verdict: null, fresh };
+  if (!v.entered.includes('talk')) return { next: 'talk', settled: false, fresh };
   const left = candidatesBy(c, v.entered);
-  if (left.length <= 1) return { next: null, verdict: { cause: c.cause, give: c.cure }, fresh };
-  if (!v.entered.includes('look')) return { next: 'look', verdict: null, fresh };
+  if (left.length <= 1) return { next: null, settled: true, fresh };
+  if (!v.entered.includes('look')) return { next: 'look', settled: false, fresh };
   // 第一个能把剩下的分开的房间（分得最开的先）
   let best: Test | null = null;
   let bestN = 0;
@@ -274,9 +276,9 @@ export function advise(v: Visit): Advice {
       bestN = n;
     }
   }
-  if (best && bestN > 1) return { next: best, verdict: null, fresh };
-  // 都查过了还分不开（表里不会有）：照真的说
-  return { next: null, verdict: { cause: c.cause, give: c.cure }, fresh };
+  if (best && bestN > 1) return { next: best, settled: false, fresh };
+  // 都查过了还分不开（表里不会有）：也只说该你拿主意了
+  return { next: null, settled: true, fresh };
 }
 
 // ── 病人从哪来 ────────────────────────────────────────────────────────────────
@@ -419,7 +421,7 @@ export function enter(g: Game, items?: readonly Probe[]): Advice | null {
   if (!v) return null;
   for (const p of items ?? v.seen) if (v.seen.includes(p) && !v.entered.includes(p)) v.entered.push(p);
   const a = advise(v);
-  g.emit({ f: 'clinic', type: 'enter', data: { who: v.who, next: a.next, verdict: a.verdict?.give ?? null } });
+  g.emit({ f: 'clinic', type: 'enter', data: { who: v.who, next: a.next, settled: a.settled } });
   return a;
 }
 
