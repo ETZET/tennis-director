@@ -24,5 +24,11 @@ export const NIGHT_PROPS: Record<string, Prop[]> = {
     { a: 'path-lamp', x: 12.2, z: 26.6, block: 0.25 },
     { a: 'path-lamp', x: 17.6, z: 38.4, block: 0.25 },
   ],
+  // 餐车院子（第五轮）：球员通道两头、野餐桌边各一盏路灯（凉棚、串灯、咖啡车自己有灯）
+  food: [
+    { a: 'path-lamp', x: 11.4, z: 23, block: 0.25 },
+    { a: 'path-lamp', x: 22.4, z: 22.8, block: 0.25 },
+    { a: 'path-lamp', x: 12.2, z: 31.6, block: 0.25 },
+  ],
   // 练习场：world 第 2 轮的新练习场自己摆了两根灯杆（墙坑、发球机道），这里不再加
 };

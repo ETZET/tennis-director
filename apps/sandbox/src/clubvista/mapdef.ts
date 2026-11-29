@@ -16,6 +16,11 @@ export type ElKey =
   | 'flag'
   | 'courtWear'
   | 'lot'
+  | 'oak'
+  | 'plank'
+  | 'tile'
+  | 'tileCool'
+  | 'concrete'
   | 'none';
 
 /**
@@ -72,6 +77,8 @@ export interface Stair {
   h1: number;
   /** 踏面的材质（默认台地的 mesa；下到场里的台阶用 stepStone 灰石） */
   tread?: keyof Pal;
+  /** 台阶块（朝镜头的立面）的材质（默认崖的 bluff 石头；室内的楼梯用陶砖 floorTile） */
+  riser?: keyof Pal;
   /** stairs = 一级级的台阶；bridge = 平的木桥（带两侧栏杆的矮边） */
   kind: 'stairs' | 'bridge';
 }
