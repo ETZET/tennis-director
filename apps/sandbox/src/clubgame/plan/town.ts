@@ -45,6 +45,18 @@ const OY = (TOWN.h - (B.z1 - B.z0) * K) / 2;
 const tx = (x: number) => OX + (x - B.x0) * K;
 const ty = (z: number) => OY + (z - B.z0) * K;
 const T = (p: readonly [number, number]): P => [tx(p[0]), ty(p[1])];
+/** 山谷的世界坐标（米）→ 这张图的逻辑像素（clubgame 的小镇小地图在上面标"你在这"） */
+export const townXY = (x: number, z: number): P => [tx(x), ty(z)];
+/** 平地（FLOOR）在这张图上的外框（逻辑像素） */
+export function townFloorBox(): { x0: number; y0: number; x1: number; y1: number } {
+  const ps = FLOOR.map(T);
+  return {
+    x0: Math.min(...ps.map((p) => p[0])),
+    y0: Math.min(...ps.map((p) => p[1])),
+    x1: Math.max(...ps.map((p) => p[0])),
+    y1: Math.max(...ps.map((p) => p[1])),
+  };
+}
 
 const POI_GLYPH: Record<Poi['kind'], { fill: string; glyph: string }> = {
   errand: { fill: '#3172c4', glyph: '办' },
@@ -118,7 +130,9 @@ function centroid(pts: readonly (readonly [number, number])[]): P {
   return [x / pts.length, y / pts.length];
 }
 
-export function drawTown(g: G) {
+/** labels = false：不写字、不插针、不画指北针和画框（clubgame 小镇的像素小地图：缩下来字都糊了，地名在卡底下那一行） */
+export function drawTown(g: G, o: { labels?: boolean } = {}) {
+  const labels = o.labels ?? true;
   // 山脚的底色
   g.fillStyle = C.cliff;
   g.fillRect(0, 0, TOWN.w, TOWN.h);
@@ -156,14 +170,16 @@ export function drawTown(g: G) {
   g.strokeStyle = C.clay;
   g.lineWidth = 6;
   g.stroke();
-  // 俱乐部那块：南边高尔夫长条的草
-  g.fillStyle = C.turf;
-  g.strokeStyle = C.ink;
-  g.lineWidth = 2;
-  g.beginPath();
-  g.roundRect(tx(-64), ty(53), (92 + 64) * K, 21 * K, 8);
-  g.fill();
-  g.stroke();
+  // 俱乐部那块：南边高尔夫长条的草（像素小地图不画：缩下来只是一条不明的绿条）
+  if (labels) {
+    g.fillStyle = C.turf;
+    g.strokeStyle = C.ink;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.roundRect(tx(-64), ty(53), (92 + 64) * K, 21 * K, 8);
+    g.fill();
+    g.stroke();
+  }
   // 以后的酒店地块
   g.setLineDash([6, 5]);
   g.strokeStyle = C.inkSoft;
@@ -220,7 +236,8 @@ export function drawTown(g: G) {
       g.fill();
     }
   }
-  // 俱乐部（缩小的会所 + 中心球场）
+  // 俱乐部（缩小的会所 + 中心球场）；像素小地图不画（缩下来认不出，小地图自己在大门那儿画一个门）
+  if (!labels) return;
   g.save();
   const st = COURTS.find((c) => c.kind === 'stadium');
   g.translate(tx(st?.x ?? 0), ty(st?.z ?? -21));

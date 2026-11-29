@@ -202,6 +202,18 @@ export const PLACES: Record<string, Sprite> = {
     'TTTTTTTTTTTTT',
     '.u.........u.',
   ),
+  /** 小镇（clubgame 的第二个世界）：主街上两间店（红、蓝雨棚）、中间一棵棕榈，门前一条有虚线的马路 */
+  town: S(
+    '......P......',
+    '.RRRR.PP.BBBB',
+    '.rrrr.t..bbbb',
+    '.WWWW.t..WWWW',
+    '.WnWW.t..WnWW',
+    '.WnWW.t..WnWW',
+    'SSSSSSSSSSSSS',
+    'ddddddddddddd',
+    'dWWddWWddWWdd',
+  ),
 };
 
 // 同一块地的别名：分图的中心球场就是内场的中心球场；world 代理的新图按 clubvista/text.ts 的 CAST_SCENE 对上
