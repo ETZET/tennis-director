@@ -29,6 +29,8 @@ const XT = 8.5;
 const XS = 14;
 /** 上楼的一跑（往北走上到 1F） */
 const UP = flight('stair-up', 21.3, 22.8, 21.6, 24.8, 'up');
+/** 上楼的触发点：楼梯脚（台阶下端，地面高度）。梯只有 1.5 米宽，导航不总能走上平台，所以走到梯脚就换层（同 2F 的下楼） */
+const UP_FOOT: V2 = [22.05, 25.3];
 const LIFT: [number, number] = [15.4, 20.0];
 const CARGO: [number, number] = [20.75, 5.0];
 
@@ -192,7 +194,7 @@ export const houseb1: MapDef = {
   props: [...back, ...weights, ...lobbyB1, ...west, ...lockers, ...cardio],
   noWalk: [],
   exits: [
-    { to: 'lobby', entry: 'fromDown', at: UP.top, r: 0.6 },
+    { to: 'lobby', entry: 'fromDown', at: UP_FOOT, r: 0.7 },
     { to: 'lobby', entry: 'fromLift', at: [LIFT[0], LIFT[1] + 1.05], r: 0.5 },
     { to: 'lobby', entry: 'fromCargo', at: [CARGO[0], CARGO[1] + 1.05], r: 0.5 },
   ],
@@ -227,7 +229,7 @@ export const houseb1: MapDef = {
     { name: '楼梯口 → 拳击角', from: [22.0, 26.4], to: [11.25, 39.6] },
     { name: '楼梯口 → 洗衣房', from: [22.0, 26.4], to: [6.4, 6.2] },
     { name: '楼梯口 → 草道南头', from: [22.0, 26.4], to: [6.75, 40.8] },
-    { name: '上楼', from: [18, 24], to: UP.top, expect: 'lobby' },
+    { name: '上楼', from: [18, 24], to: UP_FOOT, expect: 'lobby' },
     { name: '坐电梯上楼', from: [18, 24], to: [LIFT[0], LIFT[1] + 1.05], expect: 'lobby' },
   ],
 };
