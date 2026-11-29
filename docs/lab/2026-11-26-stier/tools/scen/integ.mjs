@@ -65,8 +65,9 @@ export default async ({ page, shot, game, log, sleep }) => {
     const vis = (e) => !e.hidden && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none';
     const W = (window.__integ = { maxHead: 0, maxEdge: 0, worst: null, cardOpens: 0, samples: 0, cardWas: false });
     setInterval(() => {
-      const head = [...document.querySelectorAll('.kit-mark')].filter((e) => vis(e) && !e.classList.contains('edge'));
-      const edge = [...document.querySelectorAll('.kit-mark.edge')].filter(vis);
+      // 第 0 波合 main：头顶标记画在像素界面的泡里（.pxh-job、在找你的 .pxh-seekdot），画面外的是屏幕边指示（.pxh-edge）
+      const head = [...document.querySelectorAll('.pxh-job, .pxh-seekdot, .kit-mark:not(.edge)')].filter(vis);
+      const edge = [...document.querySelectorAll('.pxh-edge, .kit-mark.edge')].filter(vis);
       const bubs = [...document.querySelectorAll('.s9-bub')].filter(vis);
       const n = head.length + bubs.length;
       W.samples++;

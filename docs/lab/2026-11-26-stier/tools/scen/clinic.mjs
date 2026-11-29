@@ -355,6 +355,8 @@ export default async ({ page, shot, game, step, log, sleep, W, H }) => {
   await shot('counter');
   let misOpen = 0;
   let ours = 0;
+  // 连按的 30 下不算进"一单几下"（第 0 波合 main 以后空着的动作键也留着位置，按得到，会被 tapSel 数进去）
+  const tapsBeforeMash = taps;
   for (let i = 0; i < 30; i++) {
     const lb = await label();
     if (lb) ours++;
@@ -368,6 +370,7 @@ export default async ({ page, shot, game, step, log, sleep, W, H }) => {
     if (await closeupOpen()) await game((G) => G.host.kit2.closeupClose());
     await game((G) => G.host.kit2.ringClose());
   }
+  taps = tapsBeforeMash;
   log(`门槛③ 走进穿线间（点地面 ${nWalk} 下）柜台边连按动作键 30 下：误开人物卡 ${misOpen} 次（其中 ${ours} 次动作键上有字）`);
 
   // 场边看挥拍（远路传送），然后当场说：去看理疗

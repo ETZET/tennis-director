@@ -1,6 +1,7 @@
-// 第二批公共设施（INTEG-2）的试玩脚本：新 HUD（背包、钱和日钟只在变的时候冒）、点人出圆环、按住看名字、对话 → 人物卡、背包、
-// 手的特写（圆环里的"查平板" → 夹板纸：勾两项、手指签名、✓；抽屉里把钱袋拖进口袋）、顶部窄条三种、完成小块、收盘发票（第一次出现的行亮）、
-// 人当场说一句、世界符号（! ? $）；最后对比 ?gamehud=old、横屏 844×390、组件画廊的几格。
+// 第二批公共设施（INTEG-2）的试玩脚本。第 0 波合 main 以后（界面以 main 的 locked 为准）：右下三键 [名册][地图][动作键]、日钟和钱常驻、
+// 点人 = main 的那一行（小人头 + 名字 + 一句）+ 圆环（第一格人物卡）、按住看名字、名册看板第一格是总监（进度本 / 日志）、
+// 手的特写（圆环里的"查平板" → 夹板纸：勾两项、手指签名、✓；抽屉里把钱袋拖进口袋）、顶部窄条三种、完成一单（钱下面一行）、收盘发票（第一次出现的行亮）、
+// 人当场说一句、世界符号（! ? $，画在 main 的泡里）；最后横屏 844×390、组件画廊的几格。
 // 点按用 playwright 的 touchscreen.tap；按住、拖用 CDP 的 Input.dispatchTouchEvent（真触摸）。跳时间用调试钩子。
 // 跑：PORT=5313 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/integ2.mjs ~/workspace/tennis-director-refs/stier/integ2/round-1
 export default async ({ page, shot, game, log, sleep }) => {
@@ -74,7 +75,7 @@ export default async ({ page, shot, game, log, sleep }) => {
     }, 100);
   });
 
-  // ── 1. 开局：新 HUD（右下只有背包；钱、日钟藏着） ──
+  // ── 1. 开局：右下三键 [名册][地图][动作键]；钱、日钟常驻 ──
   const hudNow = () =>
     page.evaluate(() => {
       const op = (sel) => {
@@ -83,6 +84,12 @@ export default async ({ page, shot, game, log, sleep }) => {
       };
       return {
         dockButtons: [...document.querySelectorAll('.pxh-dock .pxh-fixed')].map((b) => b.dataset.id),
+        useSlot: !!document.querySelector('.pxh-dock .pxh-use'),
+        minBtn: Math.min(
+          ...[...document.querySelectorAll('.pxh-dock .pxh-fixed, .pxh-dock .pxh-use')].map((b) =>
+            Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height),
+          ),
+        ),
         clock: op('.pxh-clock'),
         money: op('.pxh-money'),
       };
@@ -91,7 +98,7 @@ export default async ({ page, shot, game, log, sleep }) => {
   log('开局的 HUD', nums.start);
   await shot('new-hud');
 
-  // ── 2. 点一个人 → 圆环（只有"对话"） ──
+  // ── 2. 点一个人 → main 的那一行（小人头 + 名字 + 一句）+ 圆环（第一格人物卡） ──
   const nearest = () =>
     game((G) => {
       const d = G.host.director.position;
@@ -126,9 +133,16 @@ export default async ({ page, shot, game, log, sleep }) => {
   const who = await nearest();
   log('点的人', who);
   const ok1 = who ? await tapPerson(who.id) : false;
-  nums.ring1 = { ok: ok1, ...(await i2()).ring };
-  log('点人出圆环（默认）', nums.ring1);
-  await shot('ring-talk-only');
+  nums.ring1 = {
+    ok: ok1,
+    ...(await i2()).ring,
+    line: await page.evaluate(() => {
+      const e = document.querySelector('.pxh-toast');
+      return e && !e.classList.contains('gone') ? e.textContent : null;
+    }),
+  };
+  log('点人：那一行 + 圆环（默认）', nums.ring1);
+  await shot('ring-card-only');
 
   // ── 3. 玩法往圆环里登记（钩子替巡查、穿线台、S7 登记 4 项；加上对话一共 5 项，只放 4 个） ──
   await game((G) => {
@@ -168,7 +182,7 @@ export default async ({ page, shot, game, log, sleep }) => {
   await sleep(300);
   const ok2 = who ? await tapPerson(who.id) : false;
   nums.ring4 = { ok: ok2, ...(await i2()).ring };
-  log('登记了 4 项 + 对话 → 圆环里放了', nums.ring4);
+  log('登记了 4 项 + 人物卡 → 圆环里放了', nums.ring4);
   await shot('ring-4');
 
   // ── 4. 按住"查平板"那一格：冒名字（截图），在它上面松手 = 选 → 夹板纸特写 ──
@@ -210,24 +224,14 @@ export default async ({ page, shot, game, log, sleep }) => {
   nums.paper = await page.evaluate(() => window.__i2closeup ?? null);
   log('夹板纸的结果', nums.paper);
 
-  // ── 5. 对话 → 他当场说一句；那一格换成人物卡 → 再点 = 开人物卡 ──
+  // ── 5. 点人 → 圆环第一格"人物卡" → 开人物卡（点人 1 下出那一行 + 圆环，2 下开卡） ──
   const whoT = (await nearest()) ?? who;
   const ok3 = whoT ? await tapPerson(whoT.id) : false;
-  const talk = await optAt('talk');
-  if (talk) await tapAt(talk.x, talk.y);
-  await sleep(500);
-  nums.talk = {
-    ok: ok3,
-    say: await page.evaluate(() => document.querySelector('.k2-root .k2-say')?.textContent ?? null),
-    swapped: !!(await optAt('card')),
-  };
-  log('对话：他说的、那一格换成人物卡', nums.talk);
-  await shot('talk-say');
-  const cardOpt = await optAt('card');
+  const cardOpt = await optAt('talk');
   if (cardOpt) await tapAt(cardOpt.x, cardOpt.y);
   await sleep(700);
-  nums.cardAfterTalk = await page.evaluate(() => window.__i2.cardOpens);
-  log('再点人物卡：人物卡开了几次', nums.cardAfterTalk);
+  nums.talk = { ok: ok3, cardOpens: await page.evaluate(() => window.__i2.cardOpens) };
+  log('圆环第一格 = 人物卡：开了几次', nums.talk);
   await shot('person-card');
   await game((G) => G.host.cast.close());
   await sleep(400);
@@ -252,29 +256,33 @@ export default async ({ page, shot, game, log, sleep }) => {
   log('玩法自己开人物卡：平时出圆环、一班里不开', nums.guard);
   await game((G) => G.host.kit2.ringClose());
 
-  // ── 6. 背包：一排书；钱和日钟这时看得见 ──
-  const bagBtn = await rect('.pxh-dock .pxh-fixed[data-id="__bag"]');
-  if (bagBtn) await tapAt(bagBtn.x, bagBtn.y);
+  // ── 6. 背包的书搬家：名册键 = 人物簿（看板第一格是总监：进度本 / 日志）；地图键 = 地图（钥匙串在它下面一排，keys.mjs 验） ──
+  const rosterBtn = await rect('.pxh-dock .pxh-fixed[data-id="roster"]');
+  if (rosterBtn) await tapAt(rosterBtn.x, rosterBtn.y);
+  await sleep(700);
+  const meTile = await rect('.pxb-tile[data-id="__self"]');
+  nums.books = { board: !!(await rect('.pxs-board')), selfTile: !!meTile, hud: await hudNow() };
+  await shot('roster');
+  if (meTile) await tapAt(meTile.x, meTile.y);
   await sleep(600);
-  nums.bag = {
-    open: (await i2()).bag,
-    books: await page.evaluate(() => [...document.querySelectorAll('.pxh-bag .book')].map((b) => b.dataset.id)),
-    hud: await hudNow(),
-  };
-  log('背包', nums.bag);
-  await shot('bag');
-  // 按住一本书：冒名字
-  const book = await rect('.pxh-bag .book[data-id="log"]');
-  if (book) await holdAt(book.x, book.y, 600, () => shot('bag-hold-book'));
-  await sleep(200);
-  // 点日志那本：背包收起、日志打开
-  const book2 = await rect('.pxh-bag .book[data-id="log"]');
-  if (book2) await tapAt(book2.x, book2.y);
-  await sleep(600);
-  nums.bagLog = { bag: (await i2()).bag, log: !!(await rect('.pxs-kitlog')) };
-  log('点日志那本', nums.bagLog);
-  await tapAt(200, 300);
+  nums.books.progressRows = await page.evaluate(() => document.querySelectorAll('.pxs-self .pxf-row').length);
+  await shot('self-progress');
+  const fold = await rect('.pxs-self .pxf-fold');
+  if (fold) await tapAt(fold.x, fold.y);
   await sleep(500);
+  nums.books.logLayer = !!(await rect('.pxs-self .pxf-log'));
+  await shot('self-log');
+  await tapAt(200, 200);
+  await sleep(400);
+  const mapBtn = await rect('.pxh-dock .pxh-fixed[data-id="map"]');
+  if (mapBtn) await tapAt(mapBtn.x, mapBtn.y);
+  await sleep(500);
+  nums.books.map = await page.evaluate(() => document.body.classList.contains('pxh-map'));
+  await shot('map');
+  const mm = await rect('#minimap');
+  if (mm) await tapAt(mm.x, mm.y);
+  await sleep(300);
+  log('名册 / 总监的卡 / 地图', nums.books);
 
   // ── 7. 抽屉特写：钱袋一袋袋拖进口袋（auto：拿完自己收） ──
   await game((G) => {
@@ -368,17 +376,20 @@ export default async ({ page, shot, game, log, sleep }) => {
   nums.stripMax = await page.evaluate(() => window.__i2.maxStrip);
   await game((G) => G.host.strip('demo:low', null));
 
-  // ── 10. 完成小块：名字 + 金额 → 金币飞到右上（钱这时冒出来） ──
+  // ── 10. 完成一单（host.done → main 的 hud.gain）：钱下面一行"图标 + 金币 +34 + 小星"，总监头上冒一枚金币 ──
   await game((G) => {
     G.game.earn('core', 'demo.done', '红土 · 开场前', 34);
     G.host.done('红土 · 开场前', 34, { stars: 2, icon: 'drag' });
   });
   await sleep(450);
-  nums.doneHud = await hudNow();
+  nums.doneRow = await page.evaluate(() => {
+    const e = document.querySelector('.pxh-cpop');
+    return e ? { shown: !e.classList.contains('gone'), cells: e.querySelectorAll('.pxh-gcell').length } : null;
+  });
   await shot('done');
-  await sleep(1600);
-  nums.doneGone = await page.evaluate(() => !document.querySelector('.k2-root .k2-done'));
-  log('完成小块：钱冒出来、1.6 秒后收', { hud: nums.doneHud, gone: nums.doneGone });
+  await sleep(2800);
+  nums.doneGone = await page.evaluate(() => !!document.querySelector('.pxh-cpop.gone'));
+  log('完成一单：钱下面那一行、过一会儿收', { row: nums.doneRow, gone: nums.doneGone });
 
   // ── 11. 人当场说一句（三个人说，同屏只留 2 句） ──
   const people = await game((G) => {
@@ -538,30 +549,15 @@ export default async ({ page, shot, game, log, sleep }) => {
   nums.sampler = await page.evaluate(() => window.__i2);
   log('采样', nums.sampler);
 
-  // ── 16. 对比：?gamehud=old（老 HUD）；组件画廊的几格 ──
+  // ── 16. 组件画廊的几格 ──
   const base = page.url().split('?')[0];
-  await page.goto(`${base}?gamereset=1&gamehud=old`);
-  await page.waitForFunction(() => !!window.__game, null, { timeout: 60000 });
-  await sleep(6000);
-  nums.old = await hudNow();
-  log('老 HUD', nums.old);
-  await shot('old-hud');
-  // 老 HUD 里点人：还是上方那行字（不出圆环）
-  const w3 = await nearest();
-  if (w3) {
-    const p = await headOf(w3.id);
-    if (p) await tapAt(p.x, p.y);
-    await sleep(400);
-    nums.oldTap = await game((G) => G.integ2().ring.open);
-    log('老 HUD 点人出没出圆环', nums.oldTap);
-  }
   await page.setViewportSize({ width: 390, height: 2600 });
   await page.goto(`${base}?gamereset=1&kitsheet=1`);
   await page.waitForFunction(() => !!window.__game, null, { timeout: 60000 });
   await sleep(3500);
   await shot('gallery-top');
   const out = process.argv[3];
-  for (const id of ['signs', 'ring2', 'strip', 'done', 'say', 'closeup', 'bag', 'sheet']) {
+  for (const id of ['signs', 'ring2', 'strip', 'done', 'say', 'closeup', 'sheet']) {
     const loc = page.locator(`#kit-s-${id}`);
     if ((await loc.count()) === 0) continue;
     await loc.scrollIntoViewIfNeeded();

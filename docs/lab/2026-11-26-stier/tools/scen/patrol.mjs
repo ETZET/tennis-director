@@ -259,13 +259,11 @@ export default async ({ page, shot, step, game, log, sleep, W, H }) => {
     await shot('ticket-said');
     await sleep(1800);
 
-    // 5. 平板从背包里拿出来（手里的工具）；走到下一组（点地面 / 点画面边的指针，不传送），点组里的人 = 直接查（不出圆环）
-    await tapEl('.pxh-btn[data-id="__bag"]');
-    await sleep(500);
-    await shot('bag');
-    await tapEl('.pxh-bag .book[data-id="s5:tablet"]');
+    // 5. 平板从拿 / 放格里拿出来（手里的东西，叠在动作键上面；第 0 波合 main 以后没有背包）；走到下一组（点地面 / 点画面边的指针，不传送），点组里的人 = 直接查（不出圆环）
+    await shot('tablet-slot');
+    await tapEl('.pxh-dock .pxh-pick');
     await sleep(600);
-    log('tablet out from bag', await P(() => window.__patrol.out()));
+    log('tablet out from hand slot', await P(() => window.__patrol.out()));
     await shot('tablet-in-hand-pointers');
     let there = null;
     for (let k = 0; k < 40 && !there; k++) {
@@ -353,9 +351,7 @@ export default async ({ page, shot, step, game, log, sleep, W, H }) => {
     await sleep(1500);
     await shot('ticket2-said');
     // 收起平板
-    await tapEl('.pxh-btn[data-id="__bag"]');
-    await sleep(400);
-    await tapEl('.pxh-bag .book[data-id="s5:tablet"]');
+    await tapEl('.pxh-dock .pxh-pick');
     await sleep(400);
   } else {
     await P((G) => {

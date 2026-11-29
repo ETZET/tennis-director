@@ -204,11 +204,15 @@ export default async (api) => {
   await page.evaluate(() => {
     window.__jgSeen = [];
     new MutationObserver((ms) => {
-      for (const m of ms)
+      for (const m of ms) {
+        // 完成一单（第 0 波合 main：host.done 画成钱下面那一行 .pxh-cpop，名字在 aria-label 里）
+        const al = m.type === 'attributes' && m.target.classList?.contains('pxh-cpop') ? m.target.getAttribute('aria-label') : '';
+        if (al && /[\u4e00-\u9fff]/.test(al)) window.__jgSeen.push(`小块：${al}`);
         for (const n of m.addedNodes)
           if (n.classList?.contains('k2-done') || n.classList?.contains('k2-say'))
             window.__jgSeen.push(`${n.classList.contains('k2-done') ? '小块' : '说'}：${n.textContent.trim()}`);
-    }).observe(document.body, { childList: true, subtree: true });
+      }
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] });
   });
   const seen = () => page.evaluate(() => window.__jgSeen.splice(0));
 

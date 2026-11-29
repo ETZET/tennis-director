@@ -3,7 +3,7 @@
 //      连按动作键 30 下：人物卡开了几次（要 0），门口的人说了几次挡你的话
 //   1. 点东西直接动手：10 米外点门口的人 → 总监自己走过去 → 他说"这块牌子归*报社*管"（不出卡、不画锁）
 //   2. "做过什么"的钥匙不预告门槛：走过门童身边，他随口一句"前台顺了，才好办*会员日*"
-//   3. 背包里的钥匙串：一把没有 = 一个空环（不写 0/8、不写去哪拿）
+//   3. 地图卡底下的钥匙串：一把没有 = 那一排不出（不写 0/8、不写去哪拿）
 //   4. 清晨的长椅：戴尔（好感用钩子调到 8）→ 按住走过去 → 动作键"陪戴尔坐坐" → 6 秒 → 钥匙到手：戴尔当面说"老*记分牌*，你来揭吧"
 //      → 当天一个会员来访（"!"）：点他 →"带我看看*老记分牌*？"
 //   5. 钥匙串里只有这一把；6. 横屏一张
@@ -91,21 +91,23 @@ export default async (api) => {
     await shot('hint-memberday');
   }
 
-  // ── 3. 背包里的钥匙串：一把没有 ──
+  // ── 3. 钥匙串 = 地图卡底下一排（第 0 波合 main：没有背包）：一把没有 = 这一排不出 ──
   const openKeys = async () => {
-    const bag = await T.rect('.pxh-dock .pxh-fixed[data-id="__bag"]');
-    if (bag) await page.touchscreen.tap(bag.x, bag.y);
-    await sleep(500);
-    const book = await T.rect('.pxh-bag .book[data-id="s3:keys"]');
-    if (book) await page.touchscreen.tap(book.x, book.y);
-    await sleep(500);
+    const map = await T.rect('.pxh-dock .pxh-fixed[data-id="map"]');
+    if (map) await page.touchscreen.tap(map.x, map.y);
+    await sleep(600);
     return page.evaluate(() => {
       const b = document.querySelector('.s3-board');
-      return b ? { text: b.innerText, tiles: b.querySelectorAll('.s3-tile').length, hook: !!b.querySelector('.s3-hook') } : null;
+      return {
+        map: document.body.classList.contains('pxh-map'),
+        row: b && !b.hidden ? { text: b.innerText, tiles: b.querySelectorAll('.s3-tile').length } : null,
+      };
     });
   };
   const closeKeys = async () => {
-    await page.touchscreen.tap(195, 140);
+    // 点小地图本身 = 收起（同 walk.ts）
+    const mm = await T.rect('#minimap');
+    if (mm) await page.touchscreen.tap(mm.x, mm.y);
     await sleep(400);
   };
   log('钥匙串（还没有）', await openKeys());
