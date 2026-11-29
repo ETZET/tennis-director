@@ -143,7 +143,7 @@ const outside: Prop[] = [
 
 const lobbyHall: Prop[] = [
   // 大堂北沿一道墙（拱廊在墙后）：西段壁炉（这一屏最暖的焦点）| 正中前台的会徽屏墙 | 东段奖杯柜
-  { a: 'lobby:fireplace', x: 9.0, z: ZC + 0.75, s: 1.3, v: 0 },
+  { a: 'lobby:fireplace', x: 9.0, z: ZC + 0.8, s: 1.5, v: 0 },
   { a: 'lobby:club-sign', x: DOOR_X, z: ZC + 0.62, y: 1.25, s: 0.75, block: false },
   { a: 'lobby:trophy-case', x: 19.0, z: ZC + 0.6, s: 1.0 },
   // 前台：两张台子拼一条，前台员工在台后，一个会员在台前问事
@@ -152,7 +152,7 @@ const lobbyHall: Prop[] = [
   { a: 'coach', x: DOOR_X - 0.6, z: 27.3, r: 0, pose: 'idle', v: 1 },
   { a: 'player', x: DOOR_X + 0.7, z: 29.4, r: PI, pose: 'idle', v: 2, prop: 'racket' },
   // 壁炉前：红地毯 + 茶几 + 两张对着的沙发（侧对镜头）
-  { a: 'lobby:rug', x: 9.0, z: 30.0, y: 0.02, s: 0.8, block: false },
+  { a: 'lobby:rug', x: 9.0, z: 30.4, y: 0.02, s: 0.6, block: false },
   { a: 'lobby:coffee-table', x: 9.0, z: 30.0 },
   { a: 'lobby:sofa', x: 6.9, z: 30.0, r: PI / 2 },
   { a: 'lobby:sofa', x: 11.1, z: 30.0, r: -PI / 2 },
@@ -229,10 +229,10 @@ export const lobby: MapDef = {
     // 大堂：灰青水磨石（冷一档，和商店街的暖石板、拱廊的陶砖分开）
     { id: 'f-lobby', pts: rect(X0, ZC + 0.3, X1, Z1), h: 0.01, top: 'lobbyLime', el: 'flag', wall: 'none', smooth: 0 },
     // 壁炉前地上一块火光（这一屏唯一最暖的点）
-    floor('fire-glow', rect(7.4, ZC + 1.15, 10.6, ZC + 1.75), 'fireGlow', 0.015),
+    floor('fire-glow', rect(7.2, ZC + 1.4, 10.8, ZC + 2.4), 'fireGlow', 0.015),
     // 东门、后门里面地上一块照进来的亮光（门外是室外）
-    floor('sun-e', rect(X1 - 2.6, EAST_Z - 0.9, X1 - 1.1, EAST_Z + 0.9), 'curb', 0.015),
-    floor('sun-w', rect(X0 + 1.0, BACK_Z - 0.7, X0 + 2.4, BACK_Z + 0.7), 'curb', 0.015),
+    floor('sun-e', rect(X1 - 4.1, EAST_Z - 1.1, X1 - 1.1, EAST_Z + 1.1), 'curb', 0.015),
+    floor('sun-w', rect(X0 + 1.0, BACK_Z - 0.75, X0 + 3.4, BACK_Z + 0.75), 'curb', 0.015),
     // 东门、后门里面一块门垫（同正门外那块）
     floor('mat-e', rect(X1 - 1.1, EAST_Z - 0.9, X1, EAST_Z + 0.9), 'rubber', 0.02),
     floor('mat-w', rect(X0, BACK_Z - 0.7, X0 + 1.0, BACK_Z + 0.7), 'rubber', 0.02),

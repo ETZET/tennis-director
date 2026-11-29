@@ -151,7 +151,7 @@ export const houseb1: MapDef = {
     // 重量、器械、前台、理疗、拳击、有氧都是同一块蓝胶垫（安静的冷色大面）；例外只有：草道（绿）、团课房（橡木）、更衣室（陶砖）
     floor('f-turf', rect(X0, ZW, XT, Z1), 'practiceIn'),
     floor('f-studio', rect(XT, ZW, XS, 26), 'floorOak'),
-    floor('f-lockers', rect(XS, ZL, X1, ZC), 'floorTile'),
+    floor('f-lockers', rect(XS, ZL, X1, ZC), 'poolStone'),
     // 区和区之间一条浅色地线（重量 | 器械、重量/器械 | 南半、有氧的北沿）
     floor('ln-1', rect(XS - 0.06, ZK, XS + 0.06, ZW), 'floorLine', 0.015),
     floor('ln-2', rect(X0, ZW - 0.06, X1, ZW + 0.06), 'floorLine', 0.015),

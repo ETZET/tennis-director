@@ -28,7 +28,7 @@ const DOWN = flight('stair-down', 17.5, 19, 17.6, 20.8, 'down');
 const LIFT: [number, number] = [21.3, 25.6];
 const CARGO: [number, number] = [22.1, 9.3];
 /** 中心球场（往下 4.5 米，露台外面） */
-const COURT_H = -2.2;
+const COURT_H = -1.2;
 
 const office: Prop[] = [
   // 北墙：两扇拱窗夹着监控墙；西北角保险柜；办公桌朝南（总监的位子在桌北边），桌上一摞钱袋；一个文件柜
@@ -127,9 +127,9 @@ const terrace: Prop[] = [
   { a: 'house:up-planter', x: 7.4, z: ZT + 0.2, y: 1.0, block: false },
   { a: 'house:up-planter', x: 20.6, z: ZT + 0.2, y: 1.0, block: false },
   // 楼下中心球场那一角：网 + 两个人在打
-  { a: 'net', x: 14, z: 46.7, y: COURT_H, r: PI / 2, block: false },
-  { a: 'player', x: 6.5, z: 45.2, y: COURT_H, r: PI / 2, pose: 'ready', prop: 'racket', v: 0, block: false },
-  { a: 'player', x: 22.5, z: 48.2, y: COURT_H, r: -PI / 2, pose: 'ready', prop: 'racket', v: 1, block: false },
+  { a: 'net', x: 14, z: 44.6, y: COURT_H, r: PI / 2, block: false },
+  { a: 'player', x: 6.5, z: 43.1, y: COURT_H, r: PI / 2, pose: 'ready', prop: 'racket', v: 0, block: false },
+  { a: 'player', x: 22.5, z: 46.1, y: COURT_H, r: -PI / 2, pose: 'ready', prop: 'racket', v: 1, block: false },
 ];
 
 export const house2f: MapDef = {
@@ -204,7 +204,7 @@ export const house2f: MapDef = {
   strips: [],
   stairs: [DOWN.stair],
   courts: [
-    { id: 'center', x0: -4.3, x1: 32.3, z0: ZT + 0.9, z1: ZT + 19.2, h: COURT_H + 0.01, axis: 'x', look: 'center' },
+    { id: 'center', x0: -4.3, x1: 32.3, z0: ZT - 1.2, z1: ZT + 17.1, h: COURT_H + 0.01, axis: 'x', look: 'center' },
   ],
   props: [...office, ...banquet, ...kitchen, ...lounge, ...bar, ...corners, ...terrace],
   noWalk: [],
