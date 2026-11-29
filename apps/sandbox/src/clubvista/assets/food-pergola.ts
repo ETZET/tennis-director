@@ -1,7 +1,7 @@
 // food-pergola：餐车院子正中的木凉棚（第五轮第 2 轮：照 clubfood 的 pergola 改，复制到这里重写，不改那边）。
 // 第 1 轮评判：原来的 8 根柱 + 6 根板条 + 两道之字串灯在竖屏里读成一副格栅 / 脚手架，焦点最吵。改成"一块实心的暖顶 + 底下一块冷阴影"：
-// - 顶（第 3 轮评判：平的木板顶读成码头 / 货盘）：三块顶，每块沿南北向屋脊做 12° 的浅双坡（东坡受光、西坡背光 = 读成屋顶），
-//   木色压暗一档（timber，和沙拉开）；两条 1.2 米的缝（长桌和坐着的人成排露出来）；顶整块往北收 0.5 米（柱影落回棚下）；
+// - 顶（第 3 轮评判：平的木板顶读成码头 / 货盘）：三块顶，每块沿南北向屋脊做 20° 的双坡（东坡受光、西坡背光 = 读成屋顶），
+//   木色用晒旧的灰褐木（woodWeathered，低彩：一屏最艳的暖色只给塔可车）；两条 1.2 米的缝（长桌和坐着的人成排露出来）；顶整块往北收 0.5 米（柱影落回棚下）；
 //   顶的南北两边一圈 2 纹素的檐板；
 // - 柱：只留四角 + 两侧正中（6 根，x ±4.92 / 0、z ±4.85），4 纹素见方，柱脚一圈 cap 矮墩；顶 3.4 米；
 // - 两根东西向的主梁（北、南）托着顶；
@@ -19,7 +19,7 @@ const TOP = 3.4;
 /** 顶整块往北收（南边的柱影落回棚下，不在南边甩出梳齿） */
 const ROOF_DZ = -0.5;
 /** 每块顶沿南北向屋脊的浅双坡（东坡受光、西坡背光：读成屋顶，不是平放的木台） */
-const PITCH = (12 * Math.PI) / 180;
+const PITCH = (20 * Math.PI) / 180;
 const ROOF_H = 2 * T;
 const BEAM_H = 4 * T;
 const BEAM_D = 3 * T;
@@ -97,11 +97,9 @@ export function build(ctx: AssetCtx): THREE.Object3D {
   ) as THREE.BufferGeometry;
   const roof = new THREE.Mesh(
     roofGeo,
-    // 第 3 轮：木色压暗一档（timber，和沙拉开）
-    ctx.mat('timber', {
-      lightUp: 0.55,
-      bands: [-0.45, 0.35],
-      convex: 0.2,
+    // 第 3 轮评判后：晒旧的灰褐木（woodWeathered，同出口门的木头；timber 的橙和塔可车并成一团），不加 lightUp —— 两坡落两档
+    ctx.mat('woodWeathered', {
+      convex: 0,
       elem: { kind: 'planks', space: 'local', seam: 0.4, hi: 0.4, p: [1, 0, 0, 0.45], q: [1, 0, 0, 0] },
     }),
   );

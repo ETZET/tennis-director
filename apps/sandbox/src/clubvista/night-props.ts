@@ -26,7 +26,7 @@ export const NIGHT_PROPS: Record<string, Prop[]> = {
   ],
   // 餐车院子（第五轮）：球员通道两头、野餐桌边各一盏路灯（凉棚、串灯、咖啡车自己有灯）
   food: [
-    { a: 'path-lamp', x: 6.6, z: 22.8, block: 0.25 },
+    { a: 'path-lamp', x: 11.4, z: 23, block: 0.25 },
     { a: 'path-lamp', x: 22.4, z: 22.8, block: 0.25 },
     { a: 'path-lamp', x: 13.6, z: 31.4, block: 0.25 },
   ],

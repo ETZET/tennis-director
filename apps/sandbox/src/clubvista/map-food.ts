@@ -47,7 +47,8 @@ const TACO = {
   dx1: TT.x - 1.6,
 };
 /** 凉棚（中心、半宽、半深；第 2 轮换成实心木顶的 assets/food-pergola.ts，柱子在 x 0 / ±4.92、z ±4.85）+ 三排长桌 × 两张 */
-const PG = { x: 14.5, z: 16.2, hx: 5.1, hz: 5.2 };
+// 第 3 轮评判后往南挪 1 米：车前留出排队的空地
+const PG = { x: 14.5, z: 17.2, hx: 5.1, hz: 5.2 };
 const ROWS = [PG.z - 3, PG.z, PG.z + 3];
 const TXS = [PG.x - 2.6, PG.x + 2.6];
 const BENCH = 0.65;
@@ -115,9 +116,9 @@ const trucks: Prop[] = [
   },
   // 塔可和披萨之间一摞箱子（咖啡和塔可之间空着 = 去后巷的小道）
   { a: 'food:supply', x: 17.9, z: 4.2, v: 2, s: 0.8 },
-  // 串灯：凉棚北梁（y 2.82）往北拉到车顶前沿（默认往 −z 4.5 米，缩到 0.92 倍）
+  // 串灯：凉棚北梁（y 2.82）往北拉到车顶前沿（默认往 −z 4.5 米，放到 1.15 倍：凉棚南挪了 1 米）
   ...[11.2, 13.65, 17.7].map(
-    (x): Prop => ({ a: 'food:festoon', x, z: PG.z - PG.hz + 0.2, y: 0.32, s: 0.92, block: false, noCast: true }),
+    (x): Prop => ({ a: 'food:festoon', x, z: PG.z - PG.hz + 0.2, y: 0.32, s: 1.15, block: false, noCast: true }),
   ),
   // 排队：塔可车窗口两个、咖啡车一个（斜着往西南排）
   { a: 'player', x: 14.7, z: 7.3, r: PI + 0.2, pose: 'idle', v: 1 },
@@ -149,7 +150,7 @@ const westCol: Prop[] = [
   { a: 'food:trash-bag', x: 2.0, z: 18.5, r: -0.6, s: 0.9 },
   { a: 'food:trash-bag', x: 1.5, z: 18.9, r: 1.3, s: 0.8 },
   // 球员通道北沿：三色回收站
-  { a: 'food:bins', x: 9.6, z: 22.5 },
+  { a: 'food:bins', x: 6.8, z: 22.6 },
 ];
 
 const eastCol: Prop[] = [
@@ -759,7 +760,7 @@ export const food: MapDef = {
     { id: 'lawn-watch', kind: 'watch', at: [LAWN.x0 - 0.4, LAWN_C[1] - 0.6], yaw: PI / 2, note: '草皮角西沿站着看' },
     { id: 'spine-watch', kind: 'watch', at: [22.4, SPINE_Z + 1.6], yaw: -PI / 2, note: '通道边看球员出场' },
     // 总监的活（chores.ts 认 id 的前缀）
-    { id: 'bins', kind: 'work', at: [9.6, SPINE_Z - 1.3], yaw: PI, note: '回收站前（倒垃圾：换袋子）' },
+    { id: 'bins', kind: 'work', at: [6.8, SPINE_Z - 1.2], yaw: PI, note: '回收站前（倒垃圾：换袋子）' },
     { id: 'trash-drop', kind: 'work', at: [2.0, 19.6], yaw: PI, note: '会所东南角墙脚的垃圾袋堆（扔垃圾）' },
     {
       id: 'tray-return',
