@@ -261,7 +261,7 @@ export const arrive: MapDef = {
     },
     {
       id: 'drive',
-      pts: rect(25, 37.8, 29.4, ROAD_Z + 0.2),
+      pts: rect(25, LOT.z1, 29.4, ROAD_Z + 0.2),
       h: 0.03,
       top: 'lotAsphalt',
       el: 'lot',
