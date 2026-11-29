@@ -19,7 +19,18 @@ import type { FeatureDef, Game } from './core';
 import { fitOf, WISHES, type WishDef, wishById } from './s7-catalog';
 import { CLOSE_MIN, OPEN_MIN } from './types';
 
-export { reasonOf, taOf, WISHES, type WishDef, type WishKind, waitingWord, wishById } from './s7-catalog';
+export {
+  actOf,
+  markWish,
+  reasonOf,
+  taOf,
+  WISHES,
+  type WishDef,
+  type WishKind,
+  waitingWord,
+  wishById,
+  wishKey,
+} from './s7-catalog';
 
 /** 最多几个人跟着 */
 export const PARTY_MAX = 3;
@@ -81,6 +92,10 @@ export interface S7State {
   grumble: Record<string, number>;
   /** 上一次收盘关门的几行（结算卡按它把那一行画成声望） */
   lastClosed: { text: string; rep: number; lost: number; money: number }[];
+  /** 陪成过的事（最近的在后，最多 8 条）：别的会员认出总监时说"你就是陪 X …的？" */
+  helped?: { who: string; wish: string; day: number }[];
+  /** 路上认出总监：哪天、今天几次、今天谁认过 */
+  recog?: { day: number; n: number; who: string[] };
 }
 
 export interface WishView {
@@ -119,6 +134,8 @@ const st = (g: Game) => {
   s.snubbed ??= {};
   s.grumble ??= {};
   s.lastClosed ??= [];
+  s.helped ??= [];
+  s.recog ??= { day: 0, n: 0, who: [] };
   return s;
 };
 const nameOf = (id: string) => CAST.get(id)?.nameZh ?? id;
@@ -296,6 +313,9 @@ function complete(g: Game, id: string, f: Friend, favorNow: number): WishDone {
   f.last = f.wish;
   f.wish = null;
   f.prog = 0;
+  const hp = s.helped as NonNullable<S7State['helped']>;
+  hp.push({ who: id, wish: wish.id, day: g.s.clock.day });
+  if (hp.length > 8) hp.splice(0, hp.length - 8);
   const full = f.done >= f.goal;
   if (full) f.full = true;
   const tired = !full && f.today >= f.cap;
@@ -448,6 +468,38 @@ export function reloadParty(g: Game): void {
   for (const id of Object.keys(s.away)) settleAway(g, id);
 }
 
+/** 陪成几件以后别的会员会在路上认出总监（review-3 S7："好感攒多了"） */
+export const RECOG_AFTER = 2;
+/** 一天最多几个人认出总监 */
+export const RECOG_PER_DAY = 2;
+
+/**
+ * 路上的会员认出总监：陪成过 RECOG_AFTER 件以上、他不是被陪的那个、今天还没认过、今天还没满 RECOG_PER_DAY 个。
+ * 认了就记下，返回他要说的那件事（最近一件别人的）；不认 = null
+ */
+export function recognize(g: Game, passer: string): { who: string; wish: WishDef } | null {
+  const s = st(g);
+  const hp = s.helped ?? [];
+  if (hp.length < RECOG_AFTER || s.party.includes(passer)) return null;
+  const r = s.recog as NonNullable<S7State['recog']>;
+  const day = g.s.clock.day;
+  if (r.day !== day) {
+    r.day = day;
+    r.n = 0;
+    r.who = [];
+  }
+  if (r.n >= RECOG_PER_DAY || r.who.includes(passer)) return null;
+  for (let i = hp.length - 1; i >= 0; i--) {
+    const h = hp[i];
+    const w = wishById(h.wish);
+    if (h.who === passer || !w) continue;
+    r.n += 1;
+    r.who.push(passer);
+    return { who: h.who, wish: w };
+  }
+  return null;
+}
+
 export const away = (g: Game, id: string): boolean => !!st(g).away[id];
 export const party = (g: Game): readonly string[] => st(g).party;
 
@@ -466,7 +518,17 @@ export const S7: FeatureDef<S7State> = {
   id: 's7',
   init(g) {
     provideS7(g);
-    return { people: {}, party: [], away: {}, closed: {}, snubbed: {}, grumble: {}, lastClosed: [] };
+    return {
+      people: {},
+      party: [],
+      away: {},
+      closed: {},
+      snubbed: {},
+      grumble: {},
+      lastClosed: [],
+      helped: [],
+      recog: { day: 0, n: 0, who: [] },
+    };
   },
   close(g, s) {
     // 招待：同一个人的几份并成一行（结算卡上一人一行）

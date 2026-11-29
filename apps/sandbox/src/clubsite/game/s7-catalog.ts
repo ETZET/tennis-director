@@ -355,3 +355,45 @@ export function reasonOf(p: CastPerson, w: WishDef, minute: number): string {
   if (w.kind === 'see') return `听说今天热闹，想${verb}`;
   return minute < 12 * 60 ? `趁早上凉快，想${verb}` : `天这么好，想${verb}`;
 }
+
+/** 他说想做的事时标红的那个词（review-3 第二节：一句话亮一个关键词）；每道题的 text 里都有它（单测查） */
+const WISH_KEY: Record<string, string> = {
+  pool: '泳池',
+  lawn: '大树',
+  golf: '高尔夫',
+  stadium: '中心球场',
+  birds: '鸟',
+  clay: '红土场',
+  pickle: '匹克球',
+  taco: '鱼塔可',
+  pizza: '窑烤披萨',
+  burger: '汉堡',
+  churro: '吉事果',
+  paleta: '芒果冰棍',
+  agua: '洛神花冰水',
+  boba: '珍珠奶茶',
+  coffee: '手冲咖啡',
+  lemonade: '冰柠檬水',
+  'meet-jess': '杰丝',
+  'meet-walt': '沃尔特',
+  'meet-dale': '戴尔',
+  'meet-nadia': '娜佳',
+};
+export const wishKey = (w: WishDef): string | null => WISH_KEY[w.id] ?? null;
+
+/** 他头上冒的那句（≤ 12 字）：题本身，关键词用 *词* 标红（"想喝*冰柠檬水*"） */
+export function markWish(w: WishDef): string {
+  const k = wishKey(w);
+  return k && w.text.includes(k) ? w.text.replace(k, `*${k}*`) : w.text;
+}
+
+/** 别人认出总监时说的"陪 X 干了什么"（≤ 3 个字） */
+export function actOf(w: WishDef): string {
+  if (w.kind === 'eat') return w.pose === 'sip' ? '喝东西' : '吃东西';
+  if (w.kind === 'meet') return '见人';
+  if (w.place === 'fountain') return '看鸟';
+  if (w.kind === 'see') return '看球';
+  if (w.place === 'pool') return '去泳池';
+  if (w.place === 'golf') return '去果岭';
+  return '乘凉';
+}

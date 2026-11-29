@@ -1,282 +1,268 @@
-// S7 试玩脚本（最终版）：
-//   1. 点会员 → 人物卡上一行"他为什么想做什么" → 陪他去（吃喝：从远处点地面走到摊前 5 米，摊主递、他接，圈涨）→ 做成（心）
-//   2. 远远叫温德尔：13 米外点他一下 = 直接开人物卡（总监不动）→ 叫他过来（举手、"收摊！"、盖布、拦路架，他走着过来）
-//   3. 带两个人：两个暖黄进度环、两块引路牌
-//   4. 陪温德尔待着：他坐上长椅；他回头看你（头上一颗心）时点他 = 一起鼓掌，圈涨一截；摊前等不到的人走开
-//   5. 收盘结算卡（声望一行 + 少做的生意一行）→ 第二天：温德尔念叨、好朋友走过来打招呼、日志
-//   PORT=5305 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/wishes.mjs ~/workspace/tennis-director-refs/stier/wishes/round-3
-// 点人、点卡上的按钮都是真的点（触屏）；走路用点地面（play.walkTo），等的时间是真实时间（1 秒 = 1 游戏分钟）。
-export default async ({ page, shot, tap, game, step, log, sleep }) => {
-  const ev = (fn, arg) => page.evaluate(fn, arg);
-  const screenOf = (id) =>
-    ev((id) => {
-      const G = window.__game;
-      const c = G.host.cast;
-      const o = c.objOf(id) ?? window.__s7.follow.get(id)?.obj;
-      if (!o) return null;
-      const v = o.getWorldPosition(o.position.clone());
-      v.y += 1.2;
-      const s = G.host.play.project(v, innerWidth, innerHeight);
-      return { x: Math.round(s.x), y: Math.round(s.y) };
-    }, id);
-  const tapPerson = async (id) => {
-    const s = await screenOf(id);
-    if (!s) throw new Error(`看不见 ${id}`);
-    await tap(s.x, s.y);
+// S7 试玩脚本（review-3 第三轮：点人 = 圆环，想做的事是他头上的一句）：
+//   0. 手指门槛：从开局点一个会员（总监自己走过去）→ 秒数；走开 3 米再按住走回来、按动作键 10 次出他的圆环（有"陪着"）几次；
+//      在他跟前连按动作键 30 下，人物卡开了几次（要 0：动作键 = 圆环，人物卡只在圆环里）
+//   1. 陪一个人：点她（圆环 + 头上"想看*匹克球*双打"）→ 点"陪着" → 按住走到匹克球场边 → 待着（他回头看你时点他）→ 头上的金环满 →"正想要这个！"
+//      数从看见到做完点了几下（要 ≤ 4）
+//   2. 点跟着的人 → 圆环里有"让他走"；3. 请客（圆环里）；4. 陪成两件以后，路上的会员认出总监；5. 横屏一张
+//   PORT=5325 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/wishes.mjs ~/workspace/tennis-director-refs/stier/people-r3/wishes
+// 点按 = playwright touchscreen.tap，按住走 = CDP 真触摸，不传送。跳时间、换题（让脚本稳定地走喷泉那道题）用调试钩子。
+import { touchKit } from './_touch.mjs';
+
+export default async (api) => {
+  const { page, shot, game, log, sleep } = api;
+  const T = touchKit(api);
+  await T.sampler();
+  const nums = {};
+  await game((G) => G.hour(9));
+  await sleep(1500);
+  await shot('start');
+
+  /** 画面里、离总监近的有名字的会员（能有想做的事的）；still = 站着不动的（排队、坐着：1 秒里挪了不到 0.3 米） */
+  const pickMember = async (ex = [], still = false, noDesk = false) => {
+    const a = (await pickAll(ex)).filter((x) => !noDesk || x.scene !== 'clubdesk');
+    if (!still) return a[0] ?? null;
+    await sleep(1000);
+    const b = (await pickAll(ex)).filter((x) => !noDesk || x.scene !== 'clubdesk');
+    const st = b.filter((x) => a.some((y) => y.id === x.id && Math.hypot(y.x - x.x, y.z - x.z) < 0.3));
+    // 站得到他 1.3 米内的（排在柜台后面、坐在喷泉沿上的不挑）
+    for (const x of st) if (await T.standNear(x.x, x.z, [0.9, 1.3])) return x;
+    return st[0] ?? b[0] ?? null;
   };
-  const dirPos = () => ev(() => window.__game.host.director.position.toArray().map((v) => +v.toFixed(2)));
+  const pickAll = (ex = []) =>
+    game((G, ex) => {
+      const H = G.host;
+      const d = H.director.position;
+      const party = window.__s7.party();
+      const out = [];
+      for (const b of H.cast.bound()) {
+        const p = H.cast.person(b.id);
+        if (!p || p.tier === 'crowd' || !['member', 'guest', 'parent', 'pro'].includes(p.role) || p.age < 13) continue;
+        if (ex.includes(b.id) || party.includes(b.id)) continue;
+        const q = b.obj.getWorldPosition(new d.constructor());
+        const dd = Math.hypot(q.x - d.x, q.z - d.z);
+        q.y += 1.3;
+        const s = H.play.project(q, innerWidth, innerHeight);
+        if (s.x < 40 || s.x > innerWidth - 40 || s.y < 130 || s.y > innerHeight - 170) continue;
+        out.push({ id: b.id, d: dd, x: q.x, z: q.z, scene: b.scene });
+      }
+      return out.sort((x, y) => x.d - y.d);
+    }, ex);
+  const tapPerson = async (id, what = 'tap-person') => {
+    const h = await T.headOf(id);
+    if (!h) return false;
+    await T.tapAt(h.x, h.y, what);
+    await sleep(450);
+    return (await T.ring()).open;
+  };
   const posOf = (id) =>
-    ev((id) => {
-      const o = window.__game.host.cast.objOf(id);
+    game((G, id) => {
+      const o = G.host.cast.objOf(id) ?? window.__s7.follow.get(id)?.obj;
       if (!o) return null;
-      const v = o.getWorldPosition(o.position.clone());
+      const v = o.getWorldPosition(G.host.director.position.clone());
       return [v.x, v.z];
     }, id);
-  /** 点地面走过去（找一个能站的点） */
-  const walkTo = (x, z) =>
-    ev(
-      ([x, z]) => {
-        const p = window.__game.host.play;
-        for (const r of [0, 1, 2, 3]) {
-          for (let k = 0; k < 8; k++) {
-            const a = (k / 8) * Math.PI * 2;
-            if (p.walkTo(x + Math.cos(a) * r, z + Math.sin(a) * r)) return true;
-          }
-        }
-        return false;
-      },
-      [x, z],
-    );
-  const arrive = () => until(() => !window.__game.host.play.pathLeft(), null, 60);
-  const until = async (fn, arg, sec, every = 0.5) => {
-    for (let t = 0; t < sec; t += every) {
-      const v = await ev(fn, arg);
-      if (v) return v;
-      await sleep(every * 1000);
-    }
-    return null;
+  const dist = async (id) => {
+    const a = await posOf(id);
+    const b = await T.pos();
+    return a ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 99;
   };
-  /** 人物卡上 S7 那一行（cast.cardRow）的字；没开卡 = null */
-  const card = () =>
-    ev(() => [...document.querySelectorAll('.pxc-game')].find((e) => e.offsetParent !== null)?.innerText ?? null);
-  const pressBtn = async (sel) => {
-    const b = page.locator(sel).first();
-    await b.waitFor({ timeout: 5000 });
-    const bb = await b.boundingBox();
-    await tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
-  };
-  /** S7 那一行的按钮（陪他去 / 叫他过来 / 让他回去） */
-  const rowBtn = () => pressBtn('.pxc-game .pxs-big:visible');
-  /** 开他的人物卡：点他；第一下是上方那行字（总监走过去），再点一下开卡 */
-  const openCard = async (id) => {
-    for (let k = 0; k < 4; k++) {
-      if (await card()) return true;
-      await tapPerson(id);
-      await sleep(900);
-    }
-    return !!(await card());
-  };
-  const s7 = () => ev(() => JSON.parse(JSON.stringify(window.__s7.state())));
-  const prog = (id) => ev((id) => window.__s7.state().people[id]?.prog ?? 0, id);
 
-  await shot('start');
-  await game((G) => G.hour(9));
-  await step(1.5);
-
-  // ── 1. 点一个会员：人物卡上一行"他为什么想做什么" + 陪他去 ──
-  const who = await ev(() => {
-    const G = window.__game;
-    const c = G.host.cast;
-    // 开局前台排队的安东尼奥（reg:84）最稳：在画面里、离得近；不在再挑别人
-    const near = window.__s7.near().sort((a, b) => (b.id === 'reg:84') - (a.id === 'reg:84'));
-    for (const n of near) {
-      const p = c.person(n.id);
-      if (!n.el || !['member', 'parent', 'guest'].includes(p?.role) || n.d > 24) continue;
-      const o = c.objOf(n.id);
-      const v = o.getWorldPosition(o.position.clone());
-      v.y += 1.2;
-      const s = G.host.play.project(v, innerWidth, innerHeight);
-      if (s.x > 30 && s.x < innerWidth - 30 && s.y > 160 && s.y < innerHeight - 220) return n.id;
-    }
-    return null;
+  // ── 0. 手指门槛 ──
+  // 广场上坐着的琳（有名字的家长，开局 18 米、在空地上，站着不动）；不在就挑画面里站着不动的会员
+  const linh = await game((G) => {
+    const o = G.host.cast.objOf('linh');
+    if (!o) return null;
+    const v = o.getWorldPosition(G.host.director.position.clone());
+    return { id: 'linh', x: v.x, z: v.z };
   });
-  log('会员', who);
-  await tapPerson(who);
-  await sleep(1200);
-  await shot('peek');
-  // 演示吃喝：把他的题换成冰柠檬水（温德尔的饮料车）
-  await ev((id) => {
+  const m0 = linh ?? (await pickMember([], true));
+  // 门槛（入口 10 次、连按 30 下）挑开局附近站着不动的会员（琳坐在喷泉沿上，总监站不到 2 米内）；他走开了就换一个
+  // 前台排队的人挤在柜台和栏杆之间，脚本按住走挤不进 2 米内：门槛挑前台以外的
+  let g0 = (await pickMember(['linh'], true, true)) ?? (await pickMember(['linh'], true));
+  log('会员', m0, '门槛', g0);
+  // 从开局按住走到她旁边（路线拐点从导航读，手指一段段按住走；不传送）
+  const t0 = Date.now();
+  const st0 = (await T.standNear(g0.x, g0.z)) ?? [g0.x, g0.z + 1.5];
+  const walked = await T.holdPath(st0[0], st0[1], { tol: 1, maxMs: 60000 });
+  nums.gateSec = +((Date.now() - t0) / 1000).toFixed(1);
+  const okRing = await tapPerson(g0.id);
+  g0 = { ...g0, ...(await posOf(g0.id).then((p) => (p ? { x: p[0], z: p[1] } : {}))) };
+  log('开局按住走到他跟前 → 点他', { sec: nums.gateSec, walked, ring: okRing, last: (await T.ring()).last });
+  await shot('ring-first');
+
+  // 点人 10 次（主路：点他 = 圆环）：圆环里有"陪着"几次
+  let tapRing = 0;
+  for (let i = 0; i < 10; i++) {
+    const g = (await pickMember(['linh'])) ?? g0;
+    await sleep(800);
+    const ok = (await tapPerson(g.id)) && (await T.ring()).last.some((x) => x === 's7:with' || x === 's7:back');
+    if (ok) tapRing++;
+    log(`点人 ${i + 1}`, { who: g.id, ring: (await T.ring()).last, says: await T.says() });
+  }
+  nums.tapRing = `${tapRing}/10`;
+
+  // 走开 4 米、按住走回来、按动作键（备用）：出她的圆环（对话 + 陪着 / 叫过来）几次
+  let entry = 0;
+  for (let i = 0; i < 10; i++) {
+    let him = await posOf(g0.id);
+    if (!him || Math.hypot(him[0] - g0.x, him[1] - g0.z) > 2.5) {
+      g0 = (await pickMember(['linh'], true, true)) ?? g0;
+      him = [g0.x, g0.z];
+    }
+    const away = await T.standNear(him[0], him[1], [4, 5]);
+    if (away) await T.holdPath(away[0], away[1], { tol: 1.2, maxMs: 12000 });
+    const back = (await T.standNear(him[0], him[1], [0.9, 1.2, 1.5])) ?? him;
+    await T.holdPath(back[0], back[1], { tol: 0.8, maxMs: 12000 });
+    await sleep(400);
+    const k = await T.useKey();
+    const lb = await T.useLabel();
+    if (k) {
+      await T.tapAt(k.x, k.y);
+      await sleep(400);
+    }
+    const r = await T.ring();
+    const ok = r.open && r.last.some((x) => x === 's7:with' || x === 's7:back') && r.last.includes('talk');
+    if (ok) entry++;
+    log(`入口 ${i + 1}`, { who: g0.id, label: lb, ring: r.last, ok, d: +(await dist(g0.id)).toFixed(1) });
+    if (i === 0) await shot('entry-actionkey-ring');
+  }
+  nums.entry = `${entry}/10`;
+  // 连按动作键 30 下：人物卡开了几次
+  const c0 = await T.cardOpens();
+  let presses = 0;
+  for (let i = 0; i < 200 && presses < 30; i++) {
+    const k = await T.useKey();
+    if (k) {
+      await T.tapAt(k.x, k.y);
+      presses++;
+    }
+    await sleep(220);
+  }
+  nums.mashCard = (await T.cardOpens()) - c0;
+  nums.mashPresses = presses;
+  log('连按动作键 30 下', { cardOpens: nums.mashCard, label: await T.useLabel() });
+
+  // 去广场找琳（按住走）
+  {
+    const st = (await T.standNear(m0.x, m0.z)) ?? [m0.x, m0.z + 1.5];
+    await T.holdPath(st[0], st[1], { tol: 1, maxMs: 60000 });
+  }
+
+  // ── 1. 陪一个人：点他 → 圆环 + 他头上的一句 → 陪着 → 走到那个地方 → 待着 → 金环满 →"正想要这个！" ──
+  // 让她想的是"看匹克球双打"（调试钩子换题：脚本才走得稳；平时题按她的性子挑）
+  const who = m0.id;
+  await game((G, id) => {
     const s = window.__s7.state().people[id];
     if (s) {
-      s.wish = 'lemonade';
+      s.wish = 'pickle';
       s.prog = 0;
+      s.today = 0;
+      s.cap = 3;
     }
   }, who);
-  await openCard(who);
-  log('卡', await card());
-  await shot('card-row');
-  await rowBtn();
-  await sleep(1500);
-  log('跟着', (await s7()).party);
-  await shot('following');
+  // 先等别人的圆环自己收起（10 秒没碰就收），免得点她的时候点在别人圆环的盘上
+  await T.until(async () => !(await T.ring()).open, 12, 0.5);
+  await sleep(500);
+  T.taps.begin('陪一个人');
+  const r1 = await tapPerson(who);
+  await sleep(300);
+  const wishLine = (await T.says()).join(' | ');
+  log('点他', { ring: (await T.ring()).last, says: wishLine, ok: r1 });
+  await shot('ring-wish-bubble');
+  const w = await T.ringOpt('s7:with');
+  if (w) await T.tapAt(w.x, w.y, 'ring:陪着');
+  await sleep(1200);
+  log('跟着', await game(() => window.__s7.party()));
+  await shot('following-goldring');
+  // 按住走到匹克球场边（她那件事的地方），站着等
+  const tg = await game((G, id) => window.__s7.target(id), who);
+  log('那件事在哪', tg);
+  if (tg?.to) await T.holdPath(tg.to[0], tg.to[1], { tol: 1.2, maxMs: 60000 });
+  await sleep(2500);
+  await shot("at-place");
+  let moments = 0;
+  const doneAt = await T.until(async () => {
+    const m = await game(() => window.__s7.moment());
+    if (m && m.id === who && moments < 1) {
+      const h = await T.headOf(who);
+      if (h) {
+        await shot('moment-heart');
+        await T.tapAt(h.x, h.y, 'tap:回头看你');
+        moments++;
+      }
+    }
+    const s = await game((G, id) => window.__s7.state().people[id], who);
+    return s && s.done >= 1 ? s : null;
+  }, 120, 0.4);
+  await sleep(300);
+  await shot('done-want-this');
+  const t1 = T.taps.end();
+  nums.withTaps = t1.taps;
+  log('做成', { done: doneAt?.done, said: (await T.said()).filter((x) => /正想要|够了|想/.test(x)) });
 
-  // 从远处点地面走到饮料车前 5 米停下（不走到摊主跟前：喝了他递的东西就算见过面）
-  const wp = (await posOf('wendell')) ?? [47.2, -33.45];
-  await walkTo(46, -14);
-  await arrive();
-  await until(() => !!window.__game.host.cast.objOf('wendell'), null, 30);
-  const wp2 = (await posOf('wendell')) ?? wp;
-  log('温德尔', wp2);
-  await walkTo(wp2[0] - 0.5, wp2[1] + 5.2);
-  await arrive();
-  await step(2);
-  await shot('at-stall');
-  await until((id) => (window.__s7.state().people[id]?.prog ?? 0) > 0, who, 20);
-  await step(1.2);
-  await shot('handout');
-  log('吃喝的圈', await prog(who));
-  const done = await until(
-    (id) => {
-      const s = window.__s7.state().people[id];
-      return s && s.done > 0 ? s : null;
+  // ── 2. 跟着的人：圆环里"让他走" ──
+  const inParty = (await game(() => window.__s7.party())).includes(who);
+  if (inParty) {
+    await sleep(3000);
+    await tapPerson(who);
+    log('点跟着的人', (await T.ring()).last);
+    await shot('follower-ring-back');
+    const b = await T.ringOpt('s7:back');
+    if (b) await T.tapAt(b.x, b.y);
+    await sleep(800);
+    log('让他走以后', { party: await game(() => window.__s7.party()), says: await T.says() });
+  } else log('他做完就回去了（今天够了）', await T.says());
+
+  // ── 3. 请客（圆环里） ──
+  const m2 = await pickMember([who]);
+  if (m2) {
+    await sleep(4200);
+    T.taps.begin('请客');
+    await tapPerson(m2.id);
+    const tr = await T.ringOpt('s7:treat');
+    if (tr) await T.tapAt(tr.x, tr.y, 'ring:请客');
+    await T.until(async () => (await T.says()).length > 0 && (await dist(m2.id)) < 3.2, 15);
+    await sleep(500);
+    T.taps.end();
+    log('请客', { who: m2.id, says: await T.says() });
+    await shot('treat');
+  }
+
+  // ── 4. 陪成两件以后：路上的会员认出总监（第二件用钩子记一笔，省一分钟） ──
+  await game(
+    (G, id) => {
+      const s = window.__s7.state();
+      s.helped = s.helped ?? [];
+      if (s.helped.length < 2) s.helped.unshift({ who: 'hector', wish: 'stadium', day: G.s().clock.day });
     },
     who,
-    40,
   );
-  log('做成', done, '好感', await ev((id) => window.__game.host.cast.favor(id), who));
-  await sleep(200);
-  await shot('wish-done');
-  log('喝了他递的就算见过面', (await s7()).people.wendell?.met);
-
-  // ── 2. 远远叫温德尔：走到 13 米外，点他一下 = 直接开卡（总监不动） ──
-  await walkTo(wp2[0] - 3, wp2[1] + 13);
-  await arrive();
-  await step(1);
-  const before = await dirPos();
-  await tapPerson('wendell');
-  await sleep(1200);
-  const after = await dirPos();
-  log('点了以后总监动了吗', before, after);
-  log('叫他的卡', await card());
-  await shot('call-card');
-  await rowBtn();
-  await step(0.6);
-  await shot('calling');
-  await step(3);
-  await shot('coming-stall-empty');
-  log('关门', await ev(() => ({ away: window.__game.game.query('s7.away')('wendell'), signs: window.__s7.signs() })));
-  await step(4);
-  await shot('walking-over');
-
-  // ── 3. 再带一个广场上的人：两个暖黄的环、两块引路牌 ──
-  const second = await ev(() => {
-    const G = window.__game;
-    const c = G.host.cast;
-    for (const n of window.__s7.near()) {
-      if (n.id === 'wendell' || !n.el || n.d > 24) continue;
-      const st = window.__s7.state().people[n.id];
-      if (st && (st.full || st.today >= st.cap)) continue;
-      const p = c.person(n.id);
-      if (!['member', 'parent', 'guest'].includes(p?.role)) continue;
-      const o = c.objOf(n.id);
-      const v = o.getWorldPosition(o.position.clone());
-      v.y += 1.2;
-      const s = G.host.play.project(v, innerWidth, innerHeight);
-      if (s.x > 30 && s.x < innerWidth - 30 && s.y > 160 && s.y < innerHeight - 260) return n.id;
-    }
-    return null;
-  });
-  log('第二个', second);
-  if (second) {
-    await openCard(second);
-    log('第二个的卡', await card());
-    if (await page.locator('.pxc-game .pxs-big:visible').count()) await rowBtn();
-    await until((id) => window.__s7.party().includes(id), second, 35);
-    await step(4);
+  const desk = await game((G) => G.host.anchor('desk'));
+  let recog = null;
+  for (const [x, z] of [
+    [desk[0] + 6, desk[1] + 1],
+    [desk[0] + 2, desk[1] + 4],
+    [44, -13],
+    [44, 4],
+  ]) {
+    await T.holdPath(x, z, { tol: 1.5, maxMs: 25000 });
+    recog = await T.until(async () => (await T.said()).find((t) => /你就是陪/.test(t)), 8);
+    if (recog) break;
   }
-  log('队伍', (await s7()).party, await ev(() => window.__s7.party().map((id) => window.__s7.target(id)?.to)));
-  await shot('two-followers');
+  log('路上认出总监', recog);
+  await shot('recognized');
 
-  // ── 4. 陪温德尔：去他想去的地方，他坐下；他回头看你（头上一颗心）时点他 = 一起鼓掌 ──
-  const tw = await ev(() => window.__s7.target('wendell'));
-  log('温德尔想去', tw);
-  if (tw?.to) {
-    await walkTo(tw.to[0], tw.to[1]);
-    await arrive();
+  // ── 5. 横屏一张：点一个人，圆环 + 他头上的一句 ──
+  await page.setViewportSize({ width: 844, height: 390 });
+  await sleep(1500);
+  const m3 = await pickMember([who]);
+  if (m3) {
+    await sleep(4200);
+    await tapPerson(m3.id);
+    await sleep(300);
+    log('横屏', { ring: (await T.ring()).last, says: await T.says() });
   }
-  await until(() => window.__s7.follow.get('wendell')?.settled, null, 25);
-  await step(1.5);
-  await shot('settled');
-  for (let k = 0; k < 2; k++) {
-    const m = await until(() => window.__s7.moment(), null, 16, 0.25);
-    if (!m) break;
-    const p0 = await prog(m.id);
-    await shot(`moment-${k + 1}`);
-    await tapPerson(m.id);
-    await sleep(500);
-    const p1 = await prog(m.id);
-    log('回头看你，点了涨了', m.id, +(p1 - p0).toFixed(3));
-    await shot(`together-${k + 1}`);
-  }
-  await until(() => (window.__s7.state().people.wendell?.done ?? 0) > 0, null, 60);
-  log('温德尔做成', (await s7()).people.wendell);
-  await shot('wendell-done');
+  await shot('landscape-ring');
 
-  // 温德尔还要跟（今天还没累）：点他 → 人物卡那一行"让他回去"，看他走回饮料车、拦路架和布收掉
-  await step(2);
-  if (await ev(() => window.__s7.party().includes('wendell'))) {
-    await tapPerson('wendell');
-    await sleep(900);
-    log('跟着的卡', await card());
-    await shot('follower-card');
-    await rowBtn();
-  }
-  await until(() => !window.__s7.follow.has('wendell'), null, 60);
-  log('回到岗位', await ev(() => ({ away: window.__game.game.query('s7.away')('wendell'), signs: window.__s7.signs() })));
-
-  // ── 5. 收盘 ──
-  await step(3);
-  await game((G) => G.hour(21.95));
-  await step(4);
-  log('收盘', await game((G) => G.s().lastClose));
-  log('声望', await game((G) => G.s().rep));
-  await shot('settle');
-  await tap(195, 422);
-  await sleep(500);
-
-  // ── 6. 第二天：温德尔念叨；好朋友走过来打招呼（把会员的好感先记满，演示用）；日志 ──
-  await ev(() => {
-    const d = window.__game.host.day;
-    d.total = Math.floor(d.total / 24) * 24 + 24 + 8.5;
-  });
-  await step(3);
-  await ev((id) => {
-    const s = window.__s7.state().people[id];
-    s.full = true;
-    s.done = s.goal;
-    s.wish = null;
-    s.greet = 0;
-  }, who);
-  await walkTo(46, -14);
-  await arrive();
-  await until(() => !!window.__game.host.cast.objOf('wendell'), null, 20);
-  const wp3 = (await posOf('wendell')) ?? wp2;
-  await walkTo(wp3[0] - 1, wp3[1] + 6);
-  const gr = await until(() => /昨天/.test(document.querySelector('.pxh-toast')?.innerText ?? ''), null, 30, 0.25);
-  log('念叨', gr);
-  await sleep(400);
-  await shot('next-day-grumble');
-  log('念叨过', (await s7()).grumble);
-  const met2 = await posOf(who);
-  if (met2) {
-    await walkTo(met2[0] + 6, met2[1]);
-    const g2 = await until(() => window.__s7.follow.list().some((f) => f.mode === 'visit'), null, 30);
-    log('打招呼', g2);
-    await step(0.8);
-    await shot('friend-greets');
-  } else log('他今天不在');
-  await page.locator('.pxh-btn[data-id="log"]').first().tap().catch(() => {});
-  await sleep(600);
-  await shot('log');
-  log('日志', await game((G) => G.s().log.filter((l) => l.f === 's7').map((l) => `${l.day} ${l.text}`)));
+  log('总结', { ...nums, said: await T.said() });
 };

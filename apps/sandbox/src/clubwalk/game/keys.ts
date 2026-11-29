@@ -13,6 +13,7 @@ import {
   dawnWithDale,
   deployMachine,
   fetch,
+  grant,
   has,
   holdMemberDay,
   hostMemberDay,
@@ -37,7 +38,6 @@ import {
 } from '../../clubsite/game/s3-keys';
 import type { GameHost } from './host';
 import './keys-icons';
-import { KIND_ICON } from './keys-icons';
 import {
   ballMachine,
   bar,
@@ -56,7 +56,7 @@ import { mountRing } from './keys-ring';
 import { mountTown } from './keys-town';
 
 const TXT = {
-  look: '要钥匙',
+  look: '看看',
   ad: '登广告',
   memberDay: '办会员日',
   got: (n: string) => `钥匙 · ${n}`,
@@ -67,10 +67,9 @@ const TXT = {
   town: '要去镇上',
   days: (n: number) => `${n} 天`,
   photo: '拍照',
-  photoDone: '拍好了 · 带给总编',
-  photoWhen: '要黄昏的喷泉',
+  photoDone: '拍到了*喷泉*',
+  photoWhen: '这光不对……',
   dale: '陪戴尔坐坐',
-  daleSat: '戴尔讲了 1994 年那场球',
   /** 好感还不够时走近长椅：戴尔只点个头 */
   daleNod: '早。你忙你的吧',
   barOff: '今晚吧台不开',
@@ -79,6 +78,36 @@ const TXT = {
   hosted: '主持完了',
   machine: '放发球机',
   machineDone: '会员排着队练',
+};
+/**
+ * 钥匙到手（review-3 S3）：给钥匙的人当面说两句（能开什么，关键词标红），当天再有一个会员来请你用它。
+ * who = 演员表 id（不在附近就走来访队列等他）；null = 当时就在跟前的那个人（长椅上的戴尔、镇上的总编 / 教练 / 窗口、公园的孩子）
+ */
+const GIVE: Record<KeyId, { who: string | null; lines: [string, string]; ask: string }> = {
+  grounds: { who: 'ray', lines: ['器材间*钥匙*归你了', '发球机在最里面'], ask: '能借*发球机*练练吗？' },
+  memberday: { who: 'lily', lines: ['*帐篷*交给你了', '挑个上午办会员日'], ask: '哪天办*会员日*呀？' },
+  dale: { who: null, lines: ['老*记分牌*，你来揭吧', '它等了三十年'], ask: '带我看看*老记分牌*？' },
+  editor: { who: null, lines: ['广场那块*广告牌*归你用', '想登就来找我'], ask: '你不登个*广告*吗？' },
+  coach: { who: null, lines: ['*青训角*的孩子交给你', '工作日下午我带来'], ask: '我家孩子能去*青训*吗？' },
+  kid: { who: null, lines: ['我能去你那面*墙*打吗？', '傍晚我就来'], ask: '傍晚那面*墙*有人打？' },
+  liquor: { who: null, lines: ['*酒牌*办好了', '日落吧晚上能开了'], ask: '今晚*日落吧*开吗？' },
+  referee: { who: null, lines: ['*裁判证*在这儿', '赛事台能开了'], ask: '赛事台能*报名*了吗？' },
+};
+/** 门口的人看你没有某样东西，说一句挡你的话（不画锁、不写条件） */
+const GATE: Record<KeyId, string> = {
+  grounds: '钥匙在*场地主管*手上',
+  memberday: '会员日得先过*前台*那关',
+  liquor: '没*酒牌*可不能卖酒',
+  referee: '没*裁判*坐镇不收报名',
+  editor: '这块牌子归*报社*管',
+  coach: '没*教练*，孩子没法练',
+  dale: '这是*戴尔*的老宝贝',
+  kid: '这墙就缺个打*球*的孩子',
+};
+/** "做过什么"那类钥匙不预告门槛：前任 / 主管随口一句（走近他一天一次） */
+const HINT: Partial<Record<KeyId, { who: string; line: string }>> = {
+  grounds: { who: 'ray', line: '真想有人能接*场地主管*……' },
+  memberday: { who: 'samuel', line: '前台顺了，才好办*会员日*' },
 };
 const fmt = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
@@ -151,14 +180,16 @@ export function presentKeys(host: GameHost): void {
 
   const favorOf = (who: string) => host.cast?.favor(who) ?? 0;
 
-  // ── 锁着的东西：点它 = 一张卡讲要哪种钥匙、它打开什么（一句人话，不写数、不写进度：review-2 第 0 条）──
-  const lockCard = (def: KeyDef) => {
-    const rows = [
-      { icon: KIND_ICON[def.kind], text: def.how },
-      { icon: 's3-gain', text: def.gain },
-      ...(def.town && !host.hasTown ? [{ icon: 's3-town', text: TXT.town }] : []),
-    ];
-    void kit.card({ icon: 's3-lock', title: def.lock, rows, sec: 4 });
+  // ── 锁着的东西：走近 / 点它 = 门口的人说一句挡你的话（review-3 S3：不出卡、不画锁、不写条件）──
+  const gate = (def: KeyDef) => {
+    const f = fac[def.id];
+    host.say(f.keeper, GATE[def.id], 'wait', { sec: 3.2 });
+  };
+  /** 点它 / 按动作键：锁着 = 挡你的话；开着 = 广告牌登广告、帐篷办会员日 */
+  const useFac = (def: KeyDef) => {
+    if (!has(g, def.id)) return gate(def);
+    if (def.id === 'editor' && !adRunning(g)) void adFlow();
+    else if (def.id === 'memberday' && !memberDayToday(g)) void memberFlow();
   };
 
   for (const def of KEYS) {
@@ -169,7 +200,7 @@ export function presentKeys(host: GameHost): void {
       at: () => at,
       stand: () => f.stand,
       radius: 3.4,
-      priority: 1,
+      priority: 3,
       label: () => {
         if (!has(g, def.id)) return TXT.look;
         if (def.id === 'editor' && !adRunning(g)) return TXT.ad;
@@ -177,13 +208,47 @@ export function presentKeys(host: GameHost): void {
         return '';
       },
       autoUse: true,
-      onUse: () => {
-        if (!has(g, def.id)) return lockCard(def);
-        if (def.id === 'editor') void adFlow();
-        else if (def.id === 'memberday') void memberFlow();
-      },
+      onUse: () => useFac(def),
     });
   }
+
+  // ── 点东西直接动手（review-3 第二节第 10 条）：点锁着的东西 / 门口的人、点开着的广告牌 / 帐篷 = 走过去做；动作键是备用 ──
+  let goAfter: { x: number; z: number; fn: () => void; t: number } | null = null;
+  const goDo = (stand: [number, number], fn: () => void) => {
+    const dp = host.director.position;
+    if (Math.hypot(dp.x - stand[0], dp.z - stand[1]) < 1.4) {
+      fn();
+      return;
+    }
+    goAfter = { x: stand[0], z: stand[1], fn, t: 0 };
+    if (!play.walkTo(stand[0], stand[1])) goAfter = null;
+  };
+  const tapV = new THREE.Vector3();
+  host.tap.register({
+    id: 's3:fac',
+    priority: 12,
+    hit(x, y, w, h) {
+      if (play.isBusy()) return null;
+      const dp = host.director.position;
+      for (const def of KEYS) {
+        const f = fac[def.id];
+        if (Math.hypot(f.x - dp.x, f.z - dp.z) > 45) continue;
+        const locked = !has(g, def.id);
+        const acts = locked || (def.id === 'editor' && !adRunning(g)) || (def.id === 'memberday' && !memberDayToday(g));
+        if (!acts) continue;
+        const a = play.project(tapV.set(f.at.x, 1.0, f.at.z), w, h);
+        let hitIt = Math.hypot(a.x - x, a.y - y) < 44;
+        if (!hitIt && locked) {
+          f.keeper.getWorldPosition(tapV);
+          tapV.y += 1.3;
+          const k = play.project(tapV, w, h);
+          hitIt = Math.hypot(k.x - x, k.y - y) < 36;
+        }
+        if (hitIt) return () => goDo(f.stand, () => useFac(def));
+      }
+      return null;
+    },
+  });
 
   // ── 黄昏给总编拍喷泉 ──
   const photoAt = new THREE.Vector3(PHOTO[0], 1, PHOTO[1]);
@@ -191,18 +256,19 @@ export function presentKeys(host: GameHost): void {
     id: 's3:photo',
     at: () => photoAt,
     radius: 3,
-    priority: 5,
+    priority: 3,
     label: () => (wanted(g, 'photo') ? TXT.photo : ''),
     autoUse: true,
     onUse: () => {
+      // 光不对：总监自己嘀咕一句（不写几点才行）
       if (!photoNow(g)) {
-        hud.pop(TXT.photoWhen, null, 2.6);
+        host.say(host.director, TXT.photoWhen, '?');
         return;
       }
       if (!fetch(g, 'photo')) return;
       play.busy({ dur: 0.8, pose: 'idle' });
-      kit.float(photoAt.clone().setY(2.4), '📷', 'gain', 's3-camera');
-      hud.pop(TXT.photoDone, null, 2.4);
+      kit.float(photoAt.clone().setY(2.4), '', 'gain', 's3-camera');
+      host.say(host.director, TXT.photoDone, 's3-camera');
     },
   });
 
@@ -224,7 +290,7 @@ export function presentKeys(host: GameHost): void {
     at: () => daleHead.set(DALE_BENCH[0], 1, DALE_BENCH[1]),
     stand: () => DALE_STAND,
     radius: 3.6,
-    priority: 5,
+    priority: 3,
     label: () =>
       !has(g, 'dale') && sitting < 0 && daleSeated() && favorOf('dale') >= (KEY_OF.dale.favor?.at ?? 8) ? TXT.dale : '',
     autoUse: true,
@@ -320,7 +386,8 @@ export function presentKeys(host: GameHost): void {
       id: `s3:machine:${court}`,
       at: () => at,
       radius: 2.6,
-      priority: 6,
+      // 手里推着发球机时的下一步（integ2 第 10 节：只有"手里正在做的事的下一步"用 4，accepts 只在推着时为真）
+      priority: 4,
       accepts: (item) => item.id === 's3-machine',
       putLabel: TXT.machine,
       onPutDown: (item) => {
@@ -345,40 +412,76 @@ export function presentKeys(host: GameHost): void {
     } else if (has(g, 'grounds')) spawnMachine();
   };
 
-  // ── 钥匙串 ──
-  //    "去哪拿"的箭头只给明说过的事（证书的窗口、托付的事、俱乐部里锁着的东西）；该靠发现的（清晨长椅上的戴尔、公园对墙的孩子）
-  //    不给箭头，只有传闻（review-2 第 0 条"探索不给箭头"）
-  const ring = mountRing(host, {
-    favor: favorOf,
-    whereToGet(def) {
-      if (def.id === 'dale' || def.id === 'kid') return null;
-      const town = TOWN_SPOT[def.id];
-      if (def.id === 'editor' && wanted(g, 'photo')) return PHOTO; // 下一步：黄昏去喷泉边拍照
-      if (town)
-        return host.hasTown
-          ? def.id === 'coach' && wanted(g, 'balls')
-            ? (host.anchor('town.sports') ?? host.anchor(town))
-            : host.anchor(town)
-          : null;
-      return fac[def.id].stand;
-    },
-  });
+  // ── 钥匙串（背包里的书）：只放拿到的；不写还差几把、不写去哪拿、不画箭头（review-3 S3）──
+  const ring = mountRing(host);
 
-  // ── 拿到钥匙：盖章 + 那样东西弹开；不在画面里就有箭头指过去 ──
+  // ── 拿到钥匙：那样东西弹开；给钥匙的人当面说两句能开什么（关键词标红），当天再有一个会员来请你用它 ──
   let defer = false;
   const queued: KeyId[] = [];
+  /** 镇上 / 长椅上给钥匙的人站的地方（说话的气泡挂在这儿；镇上的 NPC 是山谷场景自己的人） */
+  const spot = new Map<KeyId, THREE.Object3D>();
+  const speakerAt = (key: KeyId, xz: [number, number] | null) => {
+    if (!xz) return null;
+    let o = spot.get(key);
+    if (!o) {
+      o = new THREE.Object3D();
+      o.name = `s3:speaker:${key}`;
+      host.scene.add(o);
+      spot.set(key, o);
+    }
+    o.position.set(xz[0], play.nav.height(xz[0], xz[1]) ?? 0, xz[1]);
+    return o;
+  };
+  const speakerOf = (key: KeyId): THREE.Object3D | null => {
+    const who = GIVE[key].who;
+    if (who) return host.cast?.objOf(who) ?? null;
+    if (key === 'dale') return bench.root.visible ? bench.dale : (host.cast?.objOf('dale') ?? null);
+    if (key === 'kid') {
+      const k = host.anchor('town.kid');
+      return speakerAt(key, k ? [k[0] - 1.8, k[1] + 2.5] : null);
+    }
+    if (key === 'editor')
+      return speakerAt(key, host.anchor('town.paper.talk0') ?? (host.anchor('town.paper.in') ? [3015.8, 6.4] : null));
+    const town = TOWN_SPOT[key];
+    return town ? speakerAt(key, host.anchor(`${town}.talk1`) ?? host.anchor(town)) : null;
+  };
+  const near = (o: THREE.Object3D, r: number) => {
+    const p = o.getWorldPosition(tapV);
+    return Math.hypot(p.x - host.director.position.x, p.z - host.director.position.z) < r;
+  };
+  /** 他说两句：第一句能开什么（关键词标红），隔 3 秒第二句 */
+  const tell = (o: THREE.Object3D, key: KeyId) => {
+    const [a, b] = GIVE[key].lines;
+    host.say(o, a, KEY_OF[key].icon, { sec: 3.2 });
+    later.push({ t: 3.1, o, text: b, mood: 'happy' });
+    asks.add(key);
+  };
+  const later: { t: number; o: THREE.Object3D; text: string; mood?: string }[] = [];
+  /** 钥匙到手、还没人来请你用它的 */
+  const asks = new Set<KeyId>();
   const celebrate = (key: KeyId) => {
-    const def = KEY_OF[key];
     const f = fac[key];
     f.setOpen(true);
     f.pop();
-    kit.stamp(def.icon, TXT.got(def.name));
-    kit.float(f.at.clone().setY(2.6), '🔑', 'gain', 's3-ring');
-    const p = play.project(f.at, window.innerWidth, window.innerHeight);
-    const onScreen = p.x > 0 && p.x < window.innerWidth && p.y > 0 && p.y < window.innerHeight;
-    const far = Math.hypot(host.director.position.x - f.x, host.director.position.z - f.z);
-    if (!onScreen && far < 120) ring.point(f.stand[0], f.stand[1], def.icon);
     if (key === 'grounds') spawnMachine();
+    const o = speakerOf(key);
+    const who = GIVE[key].who;
+    if (o && near(o, 25)) tell(o, key);
+    else if (who)
+      // 他不在跟前：走来访队列（他头上一个 "!"，点他 = 他当面交代）
+      host.visits.push({
+        id: `s3:give:${key}`,
+        who,
+        f: 's3',
+        icon: '!',
+        expires: 900,
+        open: () => {
+          const w = host.cast?.objOf(who);
+          if (w) tell(w, key);
+          else asks.add(key);
+        },
+      });
+    else asks.add(key);
   };
   g.on('s3/key', (ev) => {
     const key = ev.data?.key as KeyId;
@@ -388,7 +491,6 @@ export function presentKeys(host: GameHost): void {
   });
 
   mountTown(host, {
-    ring,
     deferStamp(on) {
       defer = on;
       if (!on) while (queued.length) celebrate(queued.shift() as KeyId);
@@ -398,7 +500,25 @@ export function presentKeys(host: GameHost): void {
   // ── 每步：主持会员日、陪戴尔；每半秒：到点有人用、锁着的有人张望 ──
   let acc = 0;
   let lastMin = g.s.clock.minute;
+  const hinted = new Set<string>();
+  const inClub = (x: number, z: number) => x > -85 && x < 125 && z > -65 && z < 95;
   host.onStep((dt) => {
+    for (let i = later.length - 1; i >= 0; i--) {
+      const l = later[i];
+      l.t -= dt;
+      if (l.t > 0) continue;
+      later.splice(i, 1);
+      host.say(l.o, l.text, l.mood);
+    }
+    if (goAfter) {
+      goAfter.t += dt;
+      const dp = host.director.position;
+      if (Math.hypot(dp.x - goAfter.x, dp.z - goAfter.z) < 1.4 && !play.pathLeft()) {
+        const fn = goAfter.fn;
+        goAfter = null;
+        fn();
+      } else if (goAfter.t > 30 || (!play.pathLeft() && play.state().speed < 0.05 && goAfter.t > 0.5)) goAfter = null;
+    }
     const m = g.s.clock.minute;
     const dm = Math.max(0, Math.min(5, m - lastMin));
     lastMin = m;
@@ -433,15 +553,55 @@ export function presentKeys(host: GameHost): void {
         kit.ring('s3:dale:a', null);
         kit.ring('s3:dale:b', null);
         const r = dawnWithDale(g, favorOf('dale'));
-        if (r.ok) {
-          hud.pop(TXT.daleSat, null, 2.4);
-          host.cast?.learn('dale', 'bench', '天刚亮爱在长椅上坐着');
-        }
+        if (r.ok) host.cast?.learn('dale', 'bench', '天刚亮爱在长椅上坐着');
       }
     }
     acc += dt;
     if (acc < 0.5) return;
     acc = 0;
+    // 钥匙到手当天：一个会员来请你用它（来访；在俱乐部里、他就在附近才放行）
+    const dp = host.director.position;
+    if (asks.size && inClub(dp.x, dp.z) && host.cast) {
+      const q = host.visits.queued();
+      for (const key of [...asks]) {
+        const vid = `s3:ask:${key}`;
+        if (q.includes(vid)) continue;
+        let pick: { id: string; d: number } | null = null;
+        for (const b of host.cast.bound()) {
+          const p = host.cast.person(b.id);
+          if (!p || p.tier === 'crowd' || !['member', 'parent', 'pro', 'guest'].includes(p.role)) continue;
+          if (!b.obj.visible) continue;
+          const bp = b.obj.getWorldPosition(tapV);
+          const d = Math.hypot(bp.x - dp.x, bp.z - dp.z);
+          // 走得到他跟前的（会所里、柜台后面的不挑：他头上的 "!" 你得够得着）
+          if (d >= 30 || (pick && d >= pick.d)) continue;
+          if (!play.nav.findPath(dp.x, dp.z, bp.x, bp.z)) continue;
+          pick = { id: b.id, d };
+        }
+        if (!pick) break;
+        const who = pick.id;
+        asks.delete(key);
+        host.visits.push({
+          id: vid,
+          who,
+          f: 's3',
+          icon: '!',
+          expires: 600,
+          open: () => host.say(who, GIVE[key].ask, KEY_OF[key].icon, { sec: 3.2 }),
+        });
+      }
+    }
+    // "做过什么"的钥匙：前任 / 主管走近时随口一句（一天一次，拿到了就不说）
+    for (const k of Object.keys(HINT) as KeyId[]) {
+      const hh = HINT[k];
+      const hk = `${k}:${g.s.clock.day}`;
+      if (!hh || has(g, k) || hinted.has(hk)) continue;
+      const o = host.cast?.objOf(hh.who);
+      if (o && near(o, 7)) {
+        hinted.add(hk);
+        host.say(o, hh.line, '?', { sec: 3.4 });
+      }
+    }
     const h = m / 60;
     const wd = isWeekday(g.s.clock.day);
     const rain = host.day.current === 'rain';
@@ -478,8 +638,7 @@ export function presentKeys(host: GameHost): void {
       Math.hypot(host.director.position.x - DALE_BENCH[0], host.director.position.z - DALE_BENCH[1]) < 4
     ) {
       daleNod = g.s.clock.day;
-      // 游戏模式里 play.say 的气泡不画（.play-bubbles 被像素 HUD 盖掉）：用上方那行字，带他的名字
-      hud.pop(`${host.cast?.nameOf('dale') ?? 'Dale'}：${TXT.daleNod}`, null, 3.2);
+      host.say(bench.dale, TXT.daleNod, 'zzz', { sec: 3.2 });
       host.cast?.learn('dale', 'heart', '熟了才肯多聊');
     }
     showMachine();
@@ -520,6 +679,7 @@ export function presentKeys(host: GameHost): void {
       if (readyToPick(g).length) lines.push({ line: '市政厅说你的证办好了' });
     }
     if (!has(g, 'liquor')) lines.push({ line: '傍晚老有会员想喝一杯' });
+    if (!has(g, 'grounds')) lines.push({ line: `${nm('ray')}想找人接场地主管`, who: 'ray' });
     else if (barOpenToday(g)) lines.push({ line: '昨晚日落吧挺热闹' });
     if (has(g, 'memberday') && !memberDayToday(g) && memberDayNext(g) <= day)
       lines.push({ line: '会员们问哪天办会员日', who: 'lily' });
@@ -532,8 +692,12 @@ export function presentKeys(host: GameHost): void {
   tellRumor(); // 开局那天没有天亮事件，挂上时报一次
   g.on('core/dawn', tellRumor);
 
+  // 今天的传闻：没拿到的"做过什么"钥匙，前任 / 主管惦记着（不写门槛）
   // 调试钩子（场景脚本用）
   (window as unknown as Record<string, unknown>).__keys = {
+    asks: () => [...asks],
+    /** 调试：按纯层的 grant 给一把钥匙（走 s3/key 事件，和真拿到一样） */
+    grant: (k: KeyId) => grant(g, k, 'debug'),
     fac,
     ring,
     spot: SPOT,

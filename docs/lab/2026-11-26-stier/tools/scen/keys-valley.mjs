@@ -1,12 +1,20 @@
-// S3 钥匙 · 山谷（valley，最终版）：
-//   市政厅：一进门箭头指着 1 号窗口 → 挑证 → 代价卡（按钮上只写钱、几小时、总监不在；不列高峰、不估少挣，2026-11-27 补丁）→ 等着办 → 再挑一张 → 明天取
+// S3 钥匙 · 山谷（valley，review-3 第三轮）：
+//   钥匙到手那一刻由给钥匙的人当面说一句能开什么（窗口的办事员 / 总编 / 教练 / 公园的孩子，关键词标红），回俱乐部当天有会员来请你用它（来访）；
+//   不画箭头（市政厅一进门不再有箭头指窗口）；钥匙串只放拿到的。
+//   这一份是"跨两三天的长故事"：镇上离俱乐部几百米，走路用 teleport（手指门槛在 keys.mjs 里，俱乐部那一段不传送）。
+//   市政厅：挑证 → 代价卡（按钮上只写钱、几小时、总监不在；不列高峰、不估少挣，2026-11-27 补丁）→ 等着办 → 再挑一张 → 明天取
 //   报社：总编托你拍黄昏的喷泉 → 回俱乐部（"你不在的时候"卡：哪几个高峰没人顶，不写钱、不扣声望）→ 上午拍不到 → 黄昏拍到 → 交照片（明天见报）
 //   第二天：市政厅取证；报社再去一趟 = 认识总编；教练托买球 → 买 → 交球（明天来看孩子们练）；黄昏公园的孩子（站定、面向他才算）
 //   第三天：再见教练 = 认识；回俱乐部：日落吧、对墙、广告牌。
 //   学校、公园在山谷里默认是锁着的区域（valley 的 REGIONS），脚本用 unlock=all。
 //   PORT=5307 WAIT=9000 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/keys-valley.mjs \
 //     ~/workspace/tennis-director-refs/stier/keys/round-3/valley "http://localhost:5307/valley.html?gamereset=1&unlock=all"
-export default async ({ page, shot, tap, game, step, log, sleep }) => {
+import { touchKit } from './_touch.mjs';
+
+export default async (api) => {
+  const { page, shot, tap, game, step, log, sleep } = api;
+  const T = touchKit(api);
+  await T.sampler();
   const tp = (x, z) =>
     game(
       (G, a) => {
@@ -63,9 +71,10 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   log('山谷', await game((G) => G.host.hasTown));
   await game((G) => G.hour(9.6));
   await step(1);
-  // 1. 市政厅：一进门箭头指着 1 号窗口
+  // 1. 市政厅：一进门（没有箭头，窗口上挂着证书牌）
   await enter('cityhall');
-  await shot('hall-enter-arrow');
+  await shot('hall-enter');
+  log('一进门有没有箭头', await page.evaluate(() => !!document.querySelector('.s3-arrow')));
   const win = await anchor('town.cityhall.talk1');
   await tp(win[0], win[1] + 1);
   await step(1.5);
@@ -83,6 +92,8 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await sleep(1600);
   await shot('hall-stamp');
   log('办完', await clock(), await game((G) => G.s().cash), await keys());
+  log('窗口的人当面说', (await T.said()).filter((t) => /酒牌|裁判证|日落吧|赛事台/.test(t)));
+  await shot('hall-clerk-says');
   // 再办一张：等 4 小时 → 过 17 点，只能明天取
   await sleep(1500);
   await use('s3:hall');
@@ -147,7 +158,7 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   log('取证', await ui());
   await use('s3:hall');
   await sleep(400);
-  await shot('hall-pickup-stamp');
+  await shot('hall-pickup');
   await sleep(1500);
   await use('valley:exit:cityhall');
   await step(1.5);
@@ -157,7 +168,8 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   log('第二天的总编', await ui());
   await use('s3:meet:editor');
   await sleep(400);
-  await shot('editor-stamp');
+  await shot('editor-gives');
+  log('总编当面说', (await T.said()).filter((t) => /广告牌|找我/.test(t)));
   await sleep(1500);
   await use('valley:exit:paper');
   await step(1.5);
@@ -192,8 +204,9 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await step(3);
   await shot('kid-watch');
   await step(3.5);
-  await shot('kid-stamp');
+  await shot('kid-gives');
   log('钥匙', await keys());
+  log('孩子当面说', (await T.said()).filter((t) => /墙|傍晚/.test(t)));
   // 7. 第三天：再去见教练 = 认识
   await game((G) => {
     G.host.day.total = Math.floor(G.host.day.total / 24) * 24 + 24 + 10;
@@ -204,7 +217,8 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await step(2.5);
   await use('s3:meet:coach');
   await sleep(400);
-  await shot('coach-stamp');
+  await shot('coach-gives');
+  log('教练当面说', (await T.said()).filter((t) => /青训|孩子/.test(t)));
   // 8. 傍晚回俱乐部：日落吧、对墙、广告牌（越登越不灵）
   await game((G) => G.hour(18.6));
   const sp = await game(() => window.__keys.spot);
@@ -227,6 +241,8 @@ export default async ({ page, shot, tap, game, step, log, sleep }) => {
   await game(() => window.__keys.open('liquor'));
   await sleep(400);
   await shot('ring-valley');
+  log('钥匙串', await page.evaluate(() => ({ tiles: document.querySelectorAll('.s3-board .s3-tile').length, text: document.querySelector('.s3-board')?.innerText })));
+  log('等着来请你用的', await game(() => window.__keys.asks()), await game((G) => G.integ().visits));
   log('收尾', await clock(), await game((G) => [G.s().cash, G.s().rep]), await keys());
   log(
     '日志',

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAST } from '../cast';
 import type { CastPerson } from '../cast/types';
 import { createGame, FEATURES, type Game } from './index';
-import { fitOf, reasonOf, WISHES, waitingWord } from './s7-catalog';
+import { actOf, fitOf, markWish, reasonOf, WISHES, waitingWord, wishKey } from './s7-catalog';
 import {
   advance,
   arrived,
@@ -19,6 +19,7 @@ import {
   PARTY_MAX,
   peekWish,
   portion,
+  recognize,
   reloadParty,
   type S7State,
   SWAP_DAYS,
@@ -265,5 +266,46 @@ describe('S7 他想做的事', () => {
     reloadParty(g2);
     expect(s7(g2).party).toEqual([]);
     expect(s7(g2).away).toEqual({});
+  });
+
+  it('review-3：想做的事是他头上的一句（关键词标红、≤ 12 字）；陪成两件以后路上有人认出总监（一天最多两个）', () => {
+    for (const w of WISHES) {
+      const k = wishKey(w);
+      expect(k, w.id).toBeTruthy();
+      expect(w.text).toContain(k as string);
+      expect(markWish(w)).toContain(`*${k}*`);
+      expect(markWish(w).replace(/\*/g, '').length).toBeLessThanOrEqual(12);
+      expect(actOf(w).length).toBeLessThanOrEqual(3);
+    }
+    const g = createGame(8, FEATURES);
+    at(g, 1, 9);
+    const ms = CAST.roster().filter((p) => p.tier === 'named' && p.role === 'member' && p.age >= 18);
+    const [a, b, c, d, e] = ms;
+    // 陪成一件：还没人认得
+    hear(g, a);
+    invite(g, a, true);
+    s7(g).people[a.id].prog = 0.99;
+    s7(g).people[a.id].cap = 3;
+    expect(advance(g, a.id, 999, 5)).toBeTruthy();
+    expect(recognize(g, c.id)).toBe(null);
+    hear(g, b);
+    invite(g, b, true);
+    s7(g).people[b.id].prog = 0.99;
+    expect(advance(g, b.id, 999, 5)).toBeTruthy();
+    dismiss(g, a.id, 'sent');
+    dismiss(g, b.id, 'sent');
+    // 两件了：路人认出，说的是最近一件别人的；被陪的人自己不说；同一个人一天只认一次；一天最多两个
+    const r = recognize(g, c.id);
+    expect(r?.who).toBe(b.id);
+    expect(recognize(g, c.id)).toBe(null);
+    expect(recognize(g, b.id)?.who).toBe(a.id);
+    expect(recognize(g, d.id)).toBe(null);
+    // 第二天又能认
+    at(g, 1, 23);
+    at(g, 2, 9);
+    expect(recognize(g, e.id)).toBeTruthy();
+    // 存档往返
+    const g2 = createGame(8, FEATURES, JSON.parse(g.save()));
+    expect(s7(g2).helped?.length).toBe(2);
   });
 });
