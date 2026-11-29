@@ -16,6 +16,7 @@ import { circleLine, disc, RED, segsCanvas, shrinkBar, signCanvas, tailCanvas } 
 import { clipSay, isSign, ringAngles, SAY_ON_SCREEN, stripLate, stripTime } from './kit2-logic';
 import { ensurePixelFont, pxFont } from './pxfont';
 import { hudScale } from './scale';
+import { tame } from './sheet';
 import { blit, spriteCanvas } from './sprite';
 
 export type { CloseupItem, CloseupResult, CloseupSpec, CloseupState, CloseupSurface } from './closeup';
@@ -125,8 +126,9 @@ export const k2view = (src: HTMLCanvasElement, k = 1, cls = '') => {
   blit(c, src, S() * k);
   return c;
 };
-const mini = (id: string) => k2view(spriteCanvas(miniSpriteOf(id), `kit-mini-${id}`, true));
-const big = (id: string) => k2view(spriteCanvas(iconSpriteOf(id), `kit-${id}`, true));
+// 图标压彩度（同 main 的 sheet.ts tame：界面上的图标不比草帽艳）
+const mini = (id: string) => k2view(spriteCanvas(tame(miniSpriteOf(id)), `k2-mini-${id}`, true));
+const big = (id: string) => k2view(spriteCanvas(tame(iconSpriteOf(id)), `k2-${id}`, true));
 const txt = (s: string) => {
   const e = document.createElement('span');
   e.className = 'k2-t';
