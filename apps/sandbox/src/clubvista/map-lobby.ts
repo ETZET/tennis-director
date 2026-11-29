@@ -307,7 +307,7 @@ export const lobby: MapDef = {
   name: '会所 1F',
   W: 36,
   D: 44,
-  // 东翼（门诊）加上以后一层 27 米宽：平时 7 米的镜头跟着人走，拉远时左右也夹在楼里
+  // 室内图的镜头范围按台面算（cover.ts，CAMFIX 2026-11-29），这个 view 只留着当远镜头时代的记录，不用（东翼加上以后 x1 到 XE）
   view: { x0: X0 - 1.2, x1: XE + 1.2, z0: 1, z1: 45 },
   interior: true,
   plates: [

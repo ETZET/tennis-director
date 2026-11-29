@@ -170,7 +170,10 @@ export interface MapDef {
   start: Entry;
   /** 手摆的云影 (x, z, rx, rz) */
   clouds: [number, number, number, number][];
-  /** 镜头范围（不出图；默认 0…W × 0…D） */
+  /**
+   * 镜头范围（不出图；默认 0…W × 0…D）。室外图近镜头时 world.ts 再往外放一点（门够得着）。
+   * 室内图（interior）不用它：镜头范围按台面算（cover.ts，整片画得到东西的矩形，不露图外的黑）
+   */
   view?: { x0: number; x1: number; z0: number; z1: number };
   /**
    * 这张图平时（没有任务要镜头时）一屏的短边多少米（竖屏 = 宽，横屏 = 高）。不给 = 7 米（用户 2026-11-29 定：平时走路镜头拉到最近，
