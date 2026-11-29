@@ -25,6 +25,8 @@ const ZT = 37;
 const RX = [X0, 11, 18, X1] as const;
 /** 下楼的井（往北走下到 1F） */
 const DOWN = flight('stair-down', 17.5, 19, 17.6, 20.8, 'down');
+/** 下楼的触发点：井口（台阶上端，地面高度）。井只有 1.5 米宽，导航格子走不进井底，所以走到口上就换层 */
+const DOWN_MOUTH: V2 = [18.25, 21.3];
 const LIFT: [number, number] = [21.3, 25.6];
 const CARGO: [number, number] = [22.1, 9.3];
 /** 中心球场（往下 4.5 米，露台外面） */
@@ -209,7 +211,7 @@ export const house2f: MapDef = {
   props: [...office, ...banquet, ...kitchen, ...lounge, ...bar, ...corners, ...terrace],
   noWalk: [],
   exits: [
-    { to: 'lobby', entry: 'fromUp', at: DOWN.top, r: 0.6 },
+    { to: 'lobby', entry: 'fromUp', at: DOWN_MOUTH, r: 0.7 },
     { to: 'lobby', entry: 'fromLift', at: [LIFT[0], LIFT[1] + 1.05], r: 0.5 },
     { to: 'lobby', entry: 'fromCargo', at: [CARGO[0], CARGO[1] + 1.05], r: 0.5 },
   ],
@@ -250,7 +252,7 @@ export const house2f: MapDef = {
     { name: '楼梯口 → 吧台前', from: [18.2, 22.6], to: [18.8, 16.4] },
     { name: '楼梯口 → 宴会厅', from: [18.2, 22.6], to: [14.5, 6.6] },
     { name: '楼梯口 → 后厨', from: [18.2, 22.6], to: [20.0, 8.8] },
-    { name: '下楼', from: [14, 26], to: DOWN.top, expect: 'lobby' },
+    { name: '下楼', from: [14, 26], to: DOWN_MOUTH, expect: 'lobby' },
     { name: '坐电梯下楼', from: [14, 26], to: [LIFT[0], LIFT[1] + 1.05], expect: 'lobby' },
   ],
 };
