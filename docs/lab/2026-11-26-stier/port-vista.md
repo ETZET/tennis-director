@@ -329,3 +329,55 @@ clubgame 的内场 `mountWalk` 传 `game: false`（第 1 波之前内场不挂�
 验收：clubvista 九张图 12 点竖屏 / 横屏和 main 逐像素比 0.000%（`vistashot.mjs`）。clubwalk 的 S 档脚本（`stplay.mjs`）和合并前（95b7360）同一批对照跑过。
 脚本改了：背包 → 名册 / 地图键 / 拿放格（`integ2`、`keys`、`patrol`）、头顶标记的选择器（`integ`）、完成一单的记法（`jobs-grounds`）、
 连按空动作键不算进"一单几下"（`clinic`）。
+
+## 第 1 波做了什么（WAVE1，2026-11-29）
+
+先把 `origin/main`（#57：餐车院子、会所三层、俱乐部 ↔ 小镇）合进本分支（两处冲突，写在合并提交里：valley 的游戏层口子搬进 `valley/game-hooks.ts`、
+clubgame 的 `game: false` 从删掉的内场挪到小镇）。再把游戏层挂进整个游戏 `clubvista.html`（clubgame）：**只挂公共设施，九个玩法不挂**（`presenters: []`）。
+
+| 要的 | 怎么做的 |
+| --- | --- |
+| 一个钟 | 分图的天光是主钟，`day.speed = 60`（1 现实秒 = 1 游戏分钟，`mountGame` 照旧设）。游戏存档为准：读档拨好日钟以后 `clockSet` 把演员表的钟拨到同一刻（往回也拨）。小镇里：小镇的天光每步抄给分图的天光，再推游戏层（`GameMount.step(dt, away)`：钟、玩法的 onStep、存档照走，来访、传闻不走）；换世界时 `carryDay` 连钟速一起抄。`?gamereset=1` 连演员表一起清 |
+| 一本账 | 右上的钱 = `g.s.cash`（分图 `VistaHooks.money`、小镇 `ValleyOpts.money` → `WalkHooks.money`）。main 的活（`life.ts` 的 `reward`，含 `chores.ts`、`foodChores`）和"找你的人"的小费走 `VistaHooks.earn` → `g.earn('core', 'chore.<活>', 发票那一行, 钱)` + `host.chore(kind)`（S2 数熟练；对照表 `host-vista.ts` 的 `CHORE_OF`，`types.ts` 加了 `stadium.net` 摇网、`towel.cart` 补毛巾车）。演员表的钱只剩总监的零用钱（请客、送礼）。收盘发票里有 main 的活那几行 |
+| 一份存档 | 游戏存档（`td.game.v1`）每 5 秒存的那一刻，演员表的共用盒子（`td-cast-v1`，好感、记忆）一起存；`pagehide` / 切走 / 换世界也存一次 |
+| GameHost 在分图里 | `clubgame/host-vista.ts`：`anchor('<图>:<站位>' / '<图>:court:<场>' / '<图>:<摆件>' / 'town.*')`，老名字是别名（`ALIAS`），**只在总监那张图 / 那个世界给坐标**；新口子 `anchorMap`、`map`、`onMap`（换图 = vista 的 `onMap`，换世界 = `worldChanged`）、`camera`。`makePerson` = 分图 Kit 的 player / kid + castui 的换装；`assetCtx` = 分图 Kit 的 `ctxFor`；`cast` = 分图挂的 castui；`region()` = null（台面模块第 3 波）。`mountVista` 加的钩子：`step`、`frame`、`money`、`earn`、`seekBubbles`；返回值多了 `built`、`curMap`、`kit`、`scheme`、`onMap`、`camera`、`cameraMeters`。`check:deps` 加了 `clubgame-is-top`（谁也不 import clubgame） |
+| 找你的人 → 来访 | main life 的 `seeksOfDay` 不再自己画"！"（`seekBubbles: false`），每个人推进 `host.visits`（一次放一个、间隔 20 游戏分钟、头顶 "!"）；点他 = `life.meetSeeker`（好感、小费进账、记一笔）+ 开他的人物卡。画面外 / 别的图上的提示照旧用 main 的（屏幕边小人头、名册键的点） |
+| 演员表 | `CAST_EXTRA`（`clubvista/text.ts`）：球场街南边的匹克球场 = clubpickle，到达图下半屏的停车场 = clubpark（代客亭边的 = 代客泊车 `#0`）；`prepareLife` 用掉的人位按场景记、几张图共用（会所三层、练习场 / 青训场不再出同一个人）；人身上 `userData.castScene`，castui 的 `Binder` 认它。达斯蒂（汉堡拖车）#57 起在餐车院子 |
+| 调试钩子 | 一个 `window.__game`：游戏层的 `game / host / kit / s() / emit / integ* / reset` + clubgame 的 `world / where / busy / toTown / toVista / map / iris / vista / town / timing / state / clock` + `hour(h)`（拨在台上那个世界的天光）、`camera(m, reason)` |
+| 内场 clubwalk | 不变：clubwalk.html 单页照旧挂全部玩法（`presenters: PRESENTERS` 现在由 walk.ts 传，`mount.ts` 不再 import 玩法）；clubgame 里没有内场了 |
+| 四个小默认 | ① 空动作键吞点按：游戏层挂上就有（`body.game-on`），分图、小镇都生效；② 圆环第一格画"一张人物卡"（新图标 `card`，名册键还是两个人）；③ "!" 墨色、泡边草帽色（`hud/index.ts` 的 `signBubble`）；④ 点人：他的话只出在头上的白气泡里（`host.say`），日钟下那一行不出（castui：游戏层接了点人就不 `peek`） |
+| 镜头（用户 2026-11-29 加的） | 分图平时一屏短边 7 米（竖屏 = 宽，横屏 = 高；`metersPerTexel ≈ 0.0179`），跟着总监；`host.camera(米 \| null, reason)` 要远一点，几个同时要取最大的，对数插值 0.4 秒过去；`camera.lean`（往图的焦点偏）只在 ≥ 12 米时起作用；近镜头时镜头范围往外放（总监走到图边的门口离画面边 ≥ 1.6 米，不然门在画面外、手指没地方按）。`MapDef.portraitZoom`（× 0.045 的倍数）删了，换成可选的 `camMeters`（这张图平时多远），默认 7。`?camm=` 改默认、`?zoom=` 照旧直接给 |
+
+验收（`tools/scen/vista-game.mjs`，数字见交付报告）：走一圈（到达 → 广场 → 会所 1F → 2F → 1F → B1 → 1F → 餐车院子 → 中心球场 → 到达 → 公交去小镇 → 公交回来）只点地面，每段钟跟真实时间走、钱不变；
+空动作键连按不把总监点走；点人出圆环 + 头上一句；来访 "!" 点开；窄条、特写、当场一句；main 的活进账 → 22:00 发票有那一行；刷新钟、钱、好感对得上；12 张图开局总监都在画面里（7 米）。
+
+**7 米下场景显得空**（用户说这一波不管美术，记下来）：一屏只框进一个柜台、一段路；餐车院子、中心球场这种大图走起来像在一片空地上。另外近镜头时图边外露出一截（室内图是黑的）。
+
+## 第 1 波后的世界对照（#57 之后）
+
+#57 加了三样：**餐车院子**（`food`，28 × 40 米，会所 1F 东门 ↔ 中心球场西口之间；三辆车 + 汉堡拖车 + 鲜果水车 + 冰棍三轮 + 奶茶三轮 + 吉事果车，木凉棚下三排长桌，南边野餐桌）、
+**会所三层**（1F `lobby` = 大堂 + 商店 + 穿线机 + 咖啡吧；2F `house2f` = 会员层：前台、保险柜、宴会厅、厨房、吧台、休息区、露台；B1 `houseb1` = 健身房：器械、跑步机、洗衣房、冰浴）、
+**小镇**（`valley/town.ts` 的 gate 模式：到达图南边公交 / 开车去；默认开着"小镇"那片市中心，学校、公园锁着）。
+
+| 玩法 | 去哪（#57 之后） | 有了吗 | 还缺 |
+| --- | --- | --- | --- |
+| 红土一班 | 球场街 `street`（不变） | 场有 | 台面模块（格子、拖垫、水管）；开工 `host.camera(17.5, 'clay')` |
+| 前台一班 | 到达 `arrive`（不变） | 柜台有；main 的"拎行李"已经进账（`valet.bag`） | 台面模块 |
+| **餐车一班** | **餐车院子 `food`**（原来挤在喷泉广场东南角，问题 4 的那一半有答案了）：咖啡车 = 热饮窗口，奶茶三轮 = 冷饮窗口，凉棚下三排长桌 + 南边三张野餐桌 = 座位（远多于 6 张单要的 4 张） | 窗口、桌子都有；main 的 `foodChores`（倒垃圾、收托盘、补货、高峰出餐）已经按 `food.trash / tray / stock / serve` 进账 | 台面模块（单子串、热冷杯、保温灯、冰桶）；main 的四件活和一班的活要合成一套（见问题 W1-1） |
+| S9 摊位 | 汉堡拖车 = 餐车院子西列的银色汉堡拖车（达斯蒂在里面）；饮料车 = 见问题 W1-1 | 车有 | 每个摊 4 × 4 米的小院：汉堡拖车南边是补货堆 / 回收台，要挪 |
+| S6 穿线台 | **会所 1F**：穿线机 `lobby:stringing`（11.7, 9.2）、收银 `till`、球拍墙 `racket-wall`；寄存架 = 1F 的 `cargo-boxes` 一带 | 有 | 小黑板、寄存架摆件；故障三样照旧（发球机：青训场 / 练习场；记分牌：球场街的翻牌；喷雾管：青训场家长区） |
+| S6 故障（新的可选） | B1 健身房的跑步机（main 已经有"修跑步机"的活 `treadmill-fix`） | 有 | 可以当第四样故障，或者留给 main 的活（问题 W1-3） |
+| S7 陪人 | 多了三处能陪的地方：2F 吧台 / 露台、B1 冰浴、餐车院子长桌 | 有 | 跨图跟着走（第 3 波） |
+| S3 钥匙（俱乐部 4 把 + 撞了的 3 处） | 照第一节；撞了的 3 处先锁起来（用户答了） | — | 锁着的样子（帆布、警戒带） |
+| 酒牌 `liquor`（日落吧） | 原来放歇脚露台东头；#57 以后 **2F 露台**（`house2f:terrace-rail` 一带，已经有伞、躺椅、吧台）更像"日落吧" | 地方有 | 问题 W1-2 |
+| S8 听证会 | **小镇市政厅**（`town.cityhall`，店内 `cityhall`；听证会布景 `valley/rally/stage.ts` 已经在小镇里登记） | 有 | 演出模块在小镇里跑要小镇那份 play / scene（现在 GameHost 只给分图的）：第 3 波给 host 一个"在小镇时"的口子 |
+| 镇上的钥匙 | 总编 = 报社 `town.paper`（市中心，开着）；校队教练 = 学校 `town.school_coach` / `school_event`（**学校那片锁着**）；对墙的孩子 = 公园 `town.kid`（**公园锁着**）；酒牌 = 市政厅 `town.cityhall`；体育用品店 `town.sports` 开着 | 地方有 | 学校、公园在游戏里默认锁着（问题 W1-4） |
+| S5 巡查 | 球场街 + 青训场（不变）；开查 `host.camera(17.5, 's5')` | 有 | 跨图指针 |
+
+要用户点头的：
+
+- **W1-1 餐车院子里谁是谁**：推荐 餐车一班 = 咖啡车（热）+ 奶茶三轮（冷）+ 凉棚长桌；S9 = 汉堡拖车（达斯蒂）+ 鲜果水车（饮料车）。main 的四件活（倒垃圾、收托盘、补货、高峰出餐）做成餐车一班里的活（一班之外照旧偶发）。
+- **W1-2 日落吧放哪**：推荐会所 2F 露台（有吧台、伞、躺椅，夜里有灯），不再放歇脚露台。
+- **W1-3 跑步机**：推荐留给 main 的活（B1 的"修跑步机"），不进 S6 的故障（S6 的三样都在球场边，和穿线台一个主题）。
+- **W1-4 小镇的学校、公园**：游戏里默认锁着。推荐：钥匙那条线自己开（拿到"去学校问问"的线索那天学校那片解锁），不默认打开。
+- **W1-5 镜头 7 米**：近镜头时图边外露出一截（室内图是黑的，见截图），要不要改成"门口那一侧不夹、别的边照旧夹"；大图在 7 米下很空，美术要不要按 7 米再过一遍。
