@@ -92,6 +92,7 @@ export function mountGame(o: MountGameOpts): GameMount {
   // 第二批小组件（INTEG-2）：圆环、特写、顶部窄条、当场的一句。第 0 波合 main 以后界面以 main 的 locked 为准：
   // 右下三键 [名册][地图][动作键]、日钟和钱常驻（没有背包、没有 ?gamehud=old）；这些叠在上面
   const kit2 = mountKit2({ play: o.play, canvas: o.canvas });
+  document.body.classList.add('game-on');
   const steps = new Set<(dt: number) => void>();
   const frames = new Set<(dt: number) => void>();
   const regionFns = new Set<(id: string, v: RegionView) => void>();

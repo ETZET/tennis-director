@@ -49,6 +49,9 @@ export const HUD_CSS = `
 .pxh-pick.empty { display: none; }
 /* 刚空出来的格子：再吞 0.7 秒的点击（拿 / 放再占 0.7 秒的位置、看不见），免得拇指连按时第二下落到地上把总监点走 */
 .pxh-act.empty.ghost { pointer-events: auto; }
+/* 游戏层开着（body.game-on，大脚怪 S 档）：空着的动作键也吞点按 —— 拇指连按落在空槽上不把总监点走；
+   总监走到按钮底下（.dim）时照旧放过去，让他走得到那块地 */
+body.game-on .pxh-dock:not(.dim) .pxh-act.empty { pointer-events: auto; }
 .pxh-pick.empty.ghost { display: grid; opacity: 0; }
 .pxh-mood.read { visibility: hidden; transition: visibility 0s 0.32s; }
 .pxh-use.on .pxh-icon { animation: pxh-bob 0.36s steps(2, end) infinite; }
