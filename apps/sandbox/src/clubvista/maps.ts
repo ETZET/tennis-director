@@ -23,7 +23,20 @@ import { street } from './map-street';
 import type { MapDef, Prop } from './mapdef';
 
 // 第五轮：餐车院子（food）；会所三层（lobby = 1F 大堂 + 商店街、house2f 会员层、houseb1 健身房），楼梯 / 电梯换层
-export const MAPS: MapDef[] = [arrive, court, food, rest, practice, plaza, lobby, street, academy, golf, house2f, houseb1];
+export const MAPS: MapDef[] = [
+  arrive,
+  court,
+  food,
+  rest,
+  practice,
+  plaza,
+  lobby,
+  street,
+  academy,
+  golf,
+  house2f,
+  houseb1,
+];
 /**
  * 图和图在世界里的间距（米）。0 = 所有图叠在同一块地方，只显示当前那张（藏起来的不画、不投影）：
  * 寻路网格只要铺一张图那么大（< 15 万格，整图 A* 不走粗网格那条近路，长路线也找得到），换图时换导航的高度和挡路的形状。
