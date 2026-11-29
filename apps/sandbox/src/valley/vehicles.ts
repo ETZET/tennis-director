@@ -137,6 +137,41 @@ function carModel(mat: (k: PalKey) => THREE.Material) {
   return g;
 }
 
+/**
+ * 小镇的接驳公交（clubgame：坐公交来，车停在站台边，人下来以后车开走）：同俱乐部的接驳小巴、同黑幕上开过去的那辆像素小公交
+ * （clubgame/travel.ts）一套涂装。不能开，只是演出。长 10 米，跟汽车一样缩到小镇的比例（CAR_K）
+ */
+function busModel(mat: (k: PalKey) => THREE.Material) {
+  // 涂装照俱乐部的接驳小巴（clubvista/assets/shuttle.ts，到达图公交站停着的那辆）：奶白车身、俱乐部蓝腰线、深色车窗、银色空调罩
+  const g = geo(
+    [
+      [box(2.6, 0.75, 10, 0, 0.38, 0), 'stucco'], // 下裙
+      [box(2.62, 0.38, 10, 0, 1.13, 0), 'counter'], // 俱乐部蓝腰线
+      [box(2.56, 0.8, 9.9, 0, 1.51, 0), 'ironwork'], // 车窗一圈（深色玻璃）
+      [box(2.6, 0.32, 10, 0, 2.31, 0), 'stucco'], // 上围 + 车顶
+      // 车顶是俯视里最大的一块：奶白，四周一圈俱乐部蓝的边（同车身腰线），空调罩也是奶白（原来银灰，从上往下看成一块青绿）
+      [box(0.16, 0.06, 10, -1.22, 2.64, 0), 'counter'],
+      [box(0.16, 0.06, 10, 1.22, 2.64, 0), 'counter'],
+      [box(2.6, 0.06, 0.16, 0, 2.64, 4.92), 'counter'],
+      [box(2.6, 0.06, 0.16, 0, 2.64, -4.92), 'counter'],
+      [box(1.7, 0.2, 3.2, 0, 2.63, -1.6), 'stucco'], // 车顶的空调罩
+      [box(0.06, 1.6, 1.2, 1.32, 0.5, 3.4), 'stucco'], // 前门框（右边，靠路沿）
+      [box(0.36, 0.2, 0.06, -0.85, 0.62, 5.01), 'signPaint'], // 前灯
+      [box(0.36, 0.2, 0.06, 0.85, 0.62, 5.01), 'signPaint'],
+      [box(1.7, 0.3, 0.06, 0, 2.05, 5.01), 'signBoard'], // 路牌
+      [box(0.3, 0.22, 0.06, -1.0, 0.65, -5.01), 'clothRed'], // 尾灯
+      [box(0.3, 0.22, 0.06, 1.0, 0.65, -5.01), 'clothRed'],
+      [wheel(-1.25, 3.2, 0.5, 0.36), 'ironwork'],
+      [wheel(1.25, 3.2, 0.5, 0.36), 'ironwork'],
+      [wheel(-1.25, -3.2, 0.5, 0.36), 'ironwork'],
+      [wheel(1.25, -3.2, 0.5, 0.36), 'ironwork'],
+    ],
+    mat,
+  );
+  g.scale.setScalar(CAR_K);
+  return g;
+}
+
 export interface Vehicles {
   /** 现在开着的（没开 = null） */
   driving(): Mode;
@@ -146,6 +181,12 @@ export interface Vehicles {
   barriers(locked: ReadonlySet<string>): void;
   /** 车的位置（小地图） */
   where(): { kind: 'cart' | 'car'; x: number; z: number }[];
+  /** 不用走过去点"上车"：车摆到 (x, z)、朝 yaw，总监直接坐进去（clubgame：开车进小镇） */
+  board(kind: 'cart' | 'car', x: number, z: number, yaw: number): void;
+  /** 下车（toast = false：不出提示；没在车上什么都不做） */
+  alight(toast?: boolean): void;
+  /** 接驳公交停在 (x, z)、车头朝 yaw，停 hold 秒以后开走（开出 60 米就收起来） */
+  busStop(x: number, z: number, yaw: number, hold?: number): void;
 }
 
 export function mountVehicles(o: {
@@ -183,6 +224,40 @@ export function mountVehicles(o: {
   cars.car.obj.position.set(110, 0, -8);
   cars.car.obj.rotation.y = Math.PI / 2;
   scene.add(cars.cart.obj, cars.car.obj);
+  // 落地时自己那辆车底下一圈奶油色的环（clubgame：开车进小镇，第一眼认得出哪辆是你的），亮几秒、一缩一放
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.75, 24).rotateX(-Math.PI / 2), mat('signPaint'));
+  ring.visible = false;
+  ring.renderOrder = 2;
+  scene.add(ring);
+  let ringT = 0;
+  const stepRing = (dt: number) => {
+    if (ringT <= 0) return;
+    ringT -= dt;
+    const c = cars.car.obj.position;
+    ring.position.set(c.x, 0.05, c.z);
+    ring.scale.setScalar(1 + 0.12 * Math.sin(ringT * 7));
+    ring.visible = ringT > 0 && Math.floor(ringT * 3) % 4 !== 3;
+  };
+  // 接驳公交（演出）：平时藏着
+  const bus = { obj: busModel(mat), hold: 0, v: 0, gone: 0, on: false };
+  bus.obj.visible = false;
+  scene.add(bus.obj);
+  const stepBus = (dt: number) => {
+    if (!bus.on) return;
+    if (bus.hold > 0) {
+      bus.hold -= dt;
+      return;
+    }
+    bus.v = Math.min(9, bus.v + dt * 2.2);
+    const d = bus.v * dt;
+    bus.obj.position.x += Math.sin(bus.obj.rotation.y) * d;
+    bus.obj.position.z += Math.cos(bus.obj.rotation.y) * d;
+    bus.gone += d;
+    if (bus.gone > 60) {
+      bus.on = false;
+      bus.obj.visible = false;
+    }
+  };
 
   let mode: Mode = 'walk';
   let zoomK = 1;
@@ -205,6 +280,20 @@ export function mountVehicles(o: {
       }
     return [x, z];
   };
+  function board(kind: 'cart' | 'car', toast: boolean) {
+    const c = cars[kind];
+    mode = c.kind;
+    vnav.mode = c.kind;
+    play.drive(driveSpec(c.kind));
+    c.obj.userData.followsDirector = true;
+    o.refreshBlocked();
+    // 上车：总监挪到车的位置、朝车头，藏起来。车停的地方开车站不住（汽车停在路边、路外）就挪到最近的能开的地方
+    const at = nearestStand(c.obj.position.x, c.obj.position.z);
+    c.obj.position.set(at[0], 0, at[1]);
+    play.teleport(at[0], at[1], c.obj.rotation.y);
+    D.visible = false;
+    if (toast) play.toast('按住画面往手指那边开 · 按在车后面倒车', 3);
+  }
   for (const c of Object.values(cars)) {
     play.add({
       id: `valley:board:${c.kind}`,
@@ -214,19 +303,7 @@ export function mountVehicles(o: {
       label: () => (mode === 'walk' ? `开${DRIVE[c.kind].name}` : ''),
       canUse: () => mode === 'walk' && !play.held(),
       autoUse: false,
-      onUse: () => {
-        mode = c.kind;
-        vnav.mode = c.kind;
-        play.drive(driveSpec(c.kind));
-        c.obj.userData.followsDirector = true;
-        o.refreshBlocked();
-        // 上车：总监挪到车的位置、朝车头，藏起来。车停的地方开车站不住（汽车停在路边、路外）就挪到最近的能开的地方
-        const at = nearestStand(c.obj.position.x, c.obj.position.z);
-        c.obj.position.set(at[0], 0, at[1]);
-        play.teleport(at[0], at[1], c.obj.rotation.y);
-        D.visible = false;
-        play.toast('按住画面往手指那边开 · 按在车后面倒车', 3);
-      },
+      onUse: () => board(c.kind, true),
     });
   }
   play.add({
@@ -239,7 +316,11 @@ export function mountVehicles(o: {
     // 慢下来（< 2 米/秒）就能下：不用等车完全停死
     canUse: (s) => mode !== 'walk' && s.speed < 2,
     autoUse: false,
-    onUse: () => {
+    onUse: () => alight(),
+  });
+  function alight() {
+    if (mode === 'walk') return;
+    {
       const c = cars[mode as 'cart' | 'car'];
       c.obj.userData.followsDirector = false;
       // 下车：站到车左边（能站就站，不能站就车后面）
@@ -254,8 +335,8 @@ export function mountVehicles(o: {
       const at = ok(side) ? side : ok(back) ? back : side;
       play.teleport(at[0], at[1], yaw);
       D.visible = true;
-    },
-  });
+    }
+  }
 
   const driveSpec = (kind: 'cart' | 'car'): DriveSpec => {
     const d = DRIVE[kind];
@@ -419,6 +500,8 @@ export function mountVehicles(o: {
         c.obj.rotation.y = D.rotation.y;
       }
       stepBody(dt);
+      stepBus(dt);
+      stepRing(dt);
       // 镜头：开车拉远，走路拉回来（按每秒 1.5 倍的速度靠过去）
       const want = mode === 'walk' ? 1 : DRIVE[mode].zoom;
       if (Math.abs(want - zoomK) > 1e-3) {
@@ -451,5 +534,21 @@ export function mountVehicles(o: {
       }
     },
     where: () => Object.values(cars).map((c) => ({ kind: c.kind, x: c.obj.position.x, z: c.obj.position.z })),
+    board(kind, x, z, yaw) {
+      alight();
+      const c = cars[kind];
+      c.obj.position.set(x, 0, z);
+      c.obj.rotation.y = yaw;
+      // 镜头先是走路的远近（一落地看得清自己的车和大门），step 里慢慢拉到开车的远近
+      board(kind, false);
+      if (kind === 'car') ringT = 4;
+    },
+    alight: () => alight(),
+    busStop(x, z, yaw, hold = 2.2) {
+      bus.obj.position.set(x, 0, z);
+      bus.obj.rotation.y = yaw;
+      bus.obj.visible = true;
+      Object.assign(bus, { hold, v: 0, gone: 0, on: true });
+    },
   };
 }

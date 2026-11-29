@@ -215,3 +215,10 @@ townWrap 给出 `raw`（不缩的那层，`DetailCtx.raw`）；`clubsite/dayligh
 - 山谷里的人（cast 的 173 人有住址、上班的地方）。镇上现在只有烘死的静态路人（plaza.ts），会走的路人要另做一套（预算也要先省出来）。
 - 车的模型、开车的手感（倒车、刹车）；公交。
 - 白模换成素材（按 `.claude/skills/pixel-scene` 的流程，一片一片做）。
+
+## 接进游戏（2026-11-28，第五轮 town）
+
+`main.ts` 搬成 `town.ts` 的 `mountValley(opts, ready)`：`valley.html` 照旧（默认嵌整座旧俱乐部作对照），`?gate=1` = 游戏里的样子（俱乐部那块只建大门外的停车场和门里的前台院子，大门关着，门槛一块球场蓝地垫）。
+整个游戏 `clubvista.html` 把它当第二个世界"小镇"：到达图坐公交 / 开车出去，落在主街的公交站棚前 / 大门外的车里；走进大门、开到门前、走下路沿上公交回到达。
+钱、好感、时钟、天气和分图共用。新加的：`ValleyOpts`（gate、leave、canvas、active、castStore、mapButton、pixelHud、townZoom……）、`Vehicles.board / alight / busStop`（接驳公交）、
+`ValleyNav.gateShut`、clubwalk 的 `WalkHooks.regions / navGrid / lean`、daylight 的 `satMul`。做法、性能、每轮评判见 `clubvista.md`「第五轮 · town」。

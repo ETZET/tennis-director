@@ -1,5 +1,6 @@
 // 游戏层（大脚怪 S 档玩法）接进大世界：建 Game、按日钟推时间、存档、收盘结算卡、日志按钮、调试钩子，再按顺序挂每个玩法的演出模块。
-// walk.ts 在像素界面开着时调 mountGame（?game=0 关）。说明：docs/lab/2026-11-26-stier/README.md。
+// 两处挂：walk.ts 在像素界面开着时（?game=0 关，挂全部玩法 PRESENTERS）；整个游戏 clubgame（clubgame/host-vista.ts：九张分图 + 小镇，
+// 第 1 波只挂公共设施、不挂玩法）。说明：docs/lab/2026-11-26-stier/README.md、port-vista.md。
 import * as THREE from 'three';
 import { type CastMount, type SelfRow, setSelfCard } from '../../clubsite/castui';
 import { portraitOf } from '../../clubsite/castui/pxcard';
@@ -24,7 +25,6 @@ import { createTapRouter } from './integ-tap';
 import { createRumors, createVisits } from './integ-visits';
 import { createRing } from './integ2-ring';
 import { createHandoff } from './integ3';
-import { PRESENTERS } from './presenters';
 
 export interface MountGameOpts {
   play: Play & { hud: Hud };
@@ -42,15 +42,37 @@ export interface MountGameOpts {
   regionIds(): string[];
   anchors?: () => Record<string, [number, number]>;
   hasTown?: boolean;
+  /** 挂哪些玩法的演出模块（按顺序）；walk.ts 给 presenters.ts 的 PRESENTERS，分图第 1 波给 []（只有公共设施） */
+  presenters: readonly Presenter[];
+  // ── 分图（clubgame/host-vista.ts）多给的：都不给 = clubwalk 的样子（一个世界、锚点按世界坐标） ──
+  /** 锚点：给了就用它（'<图>:<站位>'、老名字的别名、'town.*'），不给 = CLUB_ANCHORS + anchors() */
+  anchor?(name: string): [number, number] | null;
+  /** 锚点在哪张图（'club' = clubwalk 的大世界、'town' = 小镇、分图的 id） */
+  anchorMap?(name: string): string | null;
+  /** 总监现在在哪张图 / 哪个世界 */
+  map?(): string;
+  /** 换图 / 换世界的回调 */
+  onMap?(fn: (id: string) => void): () => void;
+  /** 读档 / 新开一局把日钟拨好以后（total = 天光的小时数）：分图让演员表的钟跟上（游戏存档是主钟） */
+  clockSet?(total: number): void;
+  /** 存档的那一刻（每 5 秒、离开页面）：演员表的共用盒子跟着一起存 */
+  save?(): void;
+  /** 镜头远近（分图：一屏短边多少米；null = 撤掉 reason 这份）。不给 = 不管（clubwalk 的镜头自己定） */
+  camera?(meters: number | null, reason: string): void;
 }
 
 export interface GameMount {
   readonly game: Game;
   readonly kit: HudKit;
-  step(dt: number): void;
+  /** 每个模拟步。away = 总监在别的世界（clubgame 的小镇）：钟、玩法的 onStep、存档照走，来访、传闻不走（他们是分图上的人） */
+  step(dt: number, away?: boolean): void;
   frame(dt: number): void;
   /** walk.ts：一个区域接上了（jobs 有了） */
   attached(id: string): void;
+  /** 公共设施（分图挂上以后接"找你的人"、调试） */
+  readonly host: GameHost;
+  /** 马上存一次（换世界、离开页面） */
+  save(): void;
 }
 
 const SAVE_KEY = 'td.game.v1';
@@ -77,6 +99,7 @@ export function mountGame(o: MountGameOpts): GameMount {
     // 新开一局：第 1 天早上 6:30（开门前后），不是日钟默认的正午
     day.total = 6.5;
   }
+  o.clockSet?.(day.total);
 
   // 卡讲的是谁（KitCard.who）：演员表给肖像和场景里的人，像素 HUD 给头顶的草帽色箭头
   const kit = mountKit({
@@ -247,7 +270,20 @@ export function mountGame(o: MountGameOpts): GameMount {
     makePerson: o.makePerson,
     region: o.region,
     anchor(name) {
+      if (o.anchor) return o.anchor(name);
       return CLUB_ANCHORS[name] ?? o.anchors?.()[name] ?? null;
+    },
+    anchorMap(name) {
+      if (o.anchorMap) return o.anchorMap(name);
+      if (CLUB_ANCHORS[name]) return 'club';
+      return o.anchors?.()[name] ? 'town' : null;
+    },
+    map: () => o.map?.() ?? 'club',
+    camera(meters, reason) {
+      o.camera?.(meters, reason);
+    },
+    onMap(fn) {
+      return o.onMap ? o.onMap(fn) : () => {};
     },
     hasTown: !!o.hasTown,
     chore(kind: ChoreKind, n = 1) {
@@ -316,7 +352,7 @@ export function mountGame(o: MountGameOpts): GameMount {
   };
   for (const id of o.regionIds()) hookChore(id);
 
-  for (const P of PRESENTERS as Presenter[]) {
+  for (const P of o.presenters) {
     try {
       P(host);
     } catch (e) {
@@ -364,6 +400,19 @@ export function mountGame(o: MountGameOpts): GameMount {
   };
 
   let saveT = 0;
+  const saveNow = () => {
+    if (params.get('gamesave') === '0') return;
+    localStorage.setItem(SAVE_KEY, game.save());
+    o.save?.();
+  };
+  // 离开页面（刷新、切走）也存一次：刷新以后钟、钱、好感对得上（不丢最后那几秒）
+  addEventListener('pagehide', () => {
+    syncClock();
+    saveNow();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveNow();
+  });
   const syncClock = () => {
     const total = day.total;
     const d = Math.floor(total / 24) + 1;
@@ -373,15 +422,22 @@ export function mountGame(o: MountGameOpts): GameMount {
   return {
     game,
     kit,
-    step(dt) {
+    host,
+    save: () => {
+      syncClock();
+      saveNow();
+    },
+    step(dt, away = false) {
       syncClock();
       for (const fn of steps) fn(dt);
-      visits.step(dt);
-      rumors.step(dt);
+      if (!away) {
+        visits.step(dt);
+        rumors.step(dt);
+      }
       saveT -= dt;
       if (saveT <= 0) {
         saveT = 5;
-        if (params.get('gamesave') !== '0') localStorage.setItem(SAVE_KEY, game.save());
+        saveNow();
       }
     },
     frame(dt) {

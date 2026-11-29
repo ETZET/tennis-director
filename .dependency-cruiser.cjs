@@ -107,6 +107,15 @@ module.exports = {
       to: { path: '^apps/sandbox/src/clubwalk/' },
     },
     {
+      name: 'clubgame-is-top',
+      comment:
+        'src/clubgame（整个游戏的入口）把游戏层（clubwalk/game 的 mountGame，clubgame/host-vista.ts）挂到分图上；' +
+        '分图 clubvista 只给钩子（VistaHooks 的 step / frame / money / earn、onMap、camera），不认识游戏层：谁也不 import clubgame。',
+      severity: 'error',
+      from: { pathNot: '^apps/sandbox/src/clubgame/' },
+      to: { path: '^apps/sandbox/src/clubgame/' },
+    },
+    {
       name: 'no-archive',
       comment: '归档的代码（docs/archive，例如 2.5D 等距画面）不参与构建，不能引用。',
       severity: 'error',

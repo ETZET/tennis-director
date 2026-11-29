@@ -1,6 +1,6 @@
 // 点人的圆环（INTEG-2，review-3 第二节第 2 条）：点一个人，他身边出一圈图标（≤ 4 个，不写字，按住看名字）。
 // 第 0 波合 main：点人时 main 的那一行（日钟下面：小人头 + 名字 + 他的一句，locked 11）和圆环一起出 —— 他的话已经在那一行里了，
-// 所以圆环第一格从"对话"改成"人物卡"（点了开人物大卡）。玩法登记了自己的 'talk'（S6 的"问"）就占第一格，人物卡挪到后面。
+// 所以圆环第一格从"对话"改成"人物卡"（点了开人物大卡）。第 1 波（用户的小默认）：他的话只出在他头上的白气泡里，日钟下那一行不再出。玩法登记了自己的 'talk'（S6 的"问"）就占第一格，人物卡挪到后面。
 // 别的玩法往圆环里登记（host.ringItem）：巡查的"查平板"、穿线台的"看拍子"、S7 的"陪着 / 请客 / 让他走"……按 priority 补满 4 个。
 // 点屏幕上的人默认走这里（演员表的 onTapPerson）。
 import type * as THREE from 'three';
@@ -36,7 +36,8 @@ export function createRing(o: {
   /** 默认的第一格："人物卡"（点了开人物大卡） */
   const cardItem = (id: string, rid = RING_TALK, priority?: number): RingItem => ({
     id: rid,
-    icon: 'roster',
+    // 一图一义：名册键是"两个人"（roster），这一格是"一张人物卡"（card）
+    icon: 'card',
     label: TXT.card,
     priority,
     pick: () => {
@@ -94,6 +95,13 @@ export function createRing(o: {
       // 静场时：点人什么都不出（也不冒上方那行字）
       if (o.hushed?.()) return true;
       api.ring(id);
+      // 他的话只在他头上的白气泡里说一次（用户 2026-11-28 定的小默认：不在日钟下那一行再重复同一句；圆环出了，那一行就不出）
+      // 玩法这一下已经让他说了话（S3 门口的人"这块牌子归报社管"……）就不再用闲话顶掉
+      const obj = cast.objOf(id);
+      if (kit2.ringOpen() && obj && !kit2.saying(obj)) {
+        const line = cast.lineOf(id);
+        if (line) o.say(id, line, undefined);
+      }
       return kit2.ringOpen();
     });
   return api;

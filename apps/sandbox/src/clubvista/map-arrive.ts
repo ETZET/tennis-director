@@ -10,6 +10,8 @@
 //   公交站和停车场的人汇到同一条土路，斜着弯上去过桥。
 //   层：干河床 −0.9（南岸是缓坡）/ 沙地、停车场 0 / 西边棕榈台、前台台地 1.2 / 北崖 4.2。
 //   第 3 轮：两道斜墙合成一道、桥从 10 米缩到 4 米、停车场缩一半、整个下半屏往北收 9 米（D 55 → 42），前台进画面中间。
+//   第五轮（clubplan 批准的拼接）：去喷泉广场的口从东边挪到西边（桥南岸往西、穿过西棕榈台南头 → 广场在到达西边）；
+//     前台东边的踏脚石改通练习场（绕过中心球场东边）；南边两个去小镇的口：公交站上车、停车场开口过马路往南的路口（开车）。
 // ════════════════════════════════════════════════════════════════════════════════════════
 import {
   band,
@@ -122,21 +124,20 @@ export const arrive: MapDef = {
   name: '到达',
   W: 28,
   D,
-  view: VIEW(D),
-  portraitZoom: 1.2,
+  // 第五轮：往南多看 2 米（马路对面的路口）
+  view: { ...VIEW(D), z1: D + 4 },
   plates: [
     { id: 'ground', pts: rect(-30, -34, 60, 80), h: 0, top: 'floor', el: 'floor', wall: 'none', smooth: 0 },
     {
+      // 第五轮：南头收到 z 24（往南留出去喷泉广场的路）
       id: 'west-ledge',
       pts: [
         [-30, 4],
         [1.6, 4],
         [4, 10],
         [4.6, 18],
-        [3.6, 26],
-        [4.4, 31],
-        [3, 33.6],
-        [-30, 34],
+        [3.6, 23.4],
+        [-30, 24.4],
       ],
       h: 1.2,
       top: 'mesa',
@@ -259,7 +260,7 @@ export const arrive: MapDef = {
     },
     {
       id: 'drive',
-      pts: rect(25, 37.8, 29.4, ROAD_Z + 0.2),
+      pts: rect(25, LOT.z1, 29.4, ROAD_Z + 0.2),
       h: 0.03,
       top: 'lotAsphalt',
       el: 'lot',
@@ -269,6 +270,10 @@ export const arrive: MapDef = {
     { id: 'sidewalk-w', pts: rect(-30, 38, 25, ROAD_Z), h: 0.12, top: 'curb', el: 'none', wall: 'curb', smooth: 0 },
     { id: 'sidewalk-e', pts: rect(29.4, 38, 60, ROAD_Z), h: 0.12, top: 'curb', el: 'none', wall: 'curb', smooth: 0 },
     { id: 'road', pts: rect(-30, ROAD_Z, 60, 47), h: 0.02, top: 'road', el: 'none', wall: 'none', smooth: 0 },
+    // 第五轮：停车场开口对面一个路口，往南出图 = 开车去小镇
+    { id: 'road-s', pts: rect(25, 46.9, 29.4, 70), h: 0.02, top: 'road', el: 'none', wall: 'none', smooth: 0 },
+    { id: 'curb-sw', pts: rect(-30, 47, 25, 49), h: 0.12, top: 'curb', el: 'none', wall: 'curb', smooth: 0 },
+    { id: 'curb-se', pts: rect(29.4, 47, 60, 49), h: 0.12, top: 'curb', el: 'none', wall: 'curb', smooth: 0 },
   ],
   strips: [
     // 主路：公交站 → 斜着往右上弯 → 桥
@@ -290,6 +295,18 @@ export const arrive: MapDef = {
       ],
       1.6,
     ),
+    // 第五轮：去喷泉广场 —— 桥南岸往西，穿过西棕榈台南头出图
+    trail(
+      'plaza',
+      [
+        [12.4, 27.6],
+        [8.6, 27.8],
+        [4, 28],
+        [-4, 28],
+        [-20, 28],
+      ],
+      1.8,
+    ),
     trail('main3', [
       [13.1, 12.6],
       [14.4, 11.8],
@@ -306,7 +323,7 @@ export const arrive: MapDef = {
       [13.6, 9.4],
       [12.6, 8.8],
     ]),
-    // 去喷泉广场：前台东边一串踏脚石穿过草坪，走到东沿出图
+    // 去练习场（第五轮，原来去喷泉广场）：前台东边一串踏脚石穿过草坪，走到东沿出图
     stones('club', [
       [25.4, 12.4],
       [28, 13.8],
@@ -315,6 +332,17 @@ export const arrive: MapDef = {
     ]),
     ...stallLines,
     ...dashes('dash', -30, 60, 43.2, 2.4, 5),
+    // 路口往南那条的中线
+    {
+      id: 'dash-s',
+      pts: [
+        [27.2, 49],
+        [27.2, 70],
+      ],
+      w: 0.16,
+      mat: 'roadPaint',
+      lift: 0.03,
+    },
   ],
   stairs: [
     // 宽石阶贴着崖下到崖脚，一段 4 米的短木桥跨过河床
@@ -492,7 +520,7 @@ export const arrive: MapDef = {
       { v0: 1 },
     ),
     { a: 'smoke-tree', x: -7, z: 16, s: 1.1 },
-    { a: 'smoke-tree', x: -8, z: 27 },
+    { a: 'smoke-tree', x: -8, z: 32.6 },
     ...cluster(
       'brittlebush',
       1.6,
@@ -515,7 +543,7 @@ export const arrive: MapDef = {
       ],
       { v0: 2 },
     ),
-    ...cluster('rocks', 6.4, 28.6, [
+    ...cluster('rocks', 6.2, 31.4, [
       [0, 0, 1.1],
       [1.4, 0.9, 0.7],
     ]),
@@ -610,8 +638,10 @@ export const arrive: MapDef = {
   noWalk: [
     // 马路不能走；只留接驳车车门外一小块（下车的人站在马路上那一步：vistawalk 里写死的老路线从 [11, 42.2] 出发）
     rect(-30, ROAD_Z, 9.8, 80),
-    rect(12.4, ROAD_Z, 60, 80),
+    rect(12.4, ROAD_Z, 25.6, 80),
+    rect(28.8, ROAD_Z, 60, 80),
     rect(9.8, 43.6, 12.4, 80),
+    rect(25.6, 48.6, 28.8, 80),
     // 停车场东边的植物框
     rect(32, 27.6, 60, ROAD_Z),
     // 东边的草坪不能走，只留去广场的那串踏脚石一条 4 米宽的走廊（z 13.4…17.4，走到 x 36）
@@ -621,14 +651,23 @@ export const arrive: MapDef = {
   ],
   exits: [
     { to: 'court', entry: 'fromArrive', at: [23.5, -3.6], r: 2 },
-    // 前台东边的踏脚石 → 喷泉广场（原来通旧内场：clubgame ?inner=1 时把这个出口改回 'club'）
-    { to: 'plaza', entry: 'fromArrive', at: [33.6, 15.6], r: 2 },
+    // 第五轮：前台东边的踏脚石 → 练习场（绕过中心球场东边）
+    { to: 'practice', entry: 'fromArrive', at: [33.6, 15.6], r: 2 },
+    // 第五轮：桥南岸往西 → 喷泉广场
+    { to: 'plaza', entry: 'fromArrive', at: [-12, 28], r: 2 },
+    // 第五轮：去小镇（town 代理接转场；entry 说怎么去）—— 公交站上接驳车、停车场开口过马路往南的路口开车走
+    { to: 'town', entry: 'bus', at: [11.1, 42.6], r: 1 },
+    { to: 'town', entry: 'car', at: [27.2, 46.6], r: 1.6 },
   ],
   entries: {
     start: { at: [10.8, 37.4], yaw: PI },
     fromCourt: { at: [23, 2.4], yaw: 0.1 },
-    fromPlaza: { at: [28.4, 14], yaw: -PI / 2 },
+    fromPractice: { at: [28.4, 14], yaw: -PI / 2 },
+    fromPlaza: { at: [0, 28], yaw: PI / 2 },
     fromClub: { at: [28.4, 14], yaw: -PI / 2 },
+    // 从小镇回来：坐车到站（候车亭边）、开车回来（停车场空车位边）
+    fromTownBus: { at: [10.8, 37.4], yaw: PI },
+    fromTownCar: { at: [25.4, 33.2], yaw: PI },
   },
   start: { at: [10.8, 37.4], yaw: PI },
   clouds: [[38, 14, 5, 3]],
@@ -638,13 +677,18 @@ export const arrive: MapDef = {
     { name: '下车 → 歇脚长椅', from: [10.8, 37.4], to: [13.4, 9.2] },
     { name: '停车场 → 前台', from: [21, 37.4], to: [20.4, 14] },
     { name: '下车 → 山口（→ 球场）', from: [10.8, 37.4], to: [23.5, -3.6], expect: 'court' },
-    { name: '前台 → 东口（→ 喷泉广场）', from: [20.4, 14], to: [33.6, 15.6], expect: 'plaza' },
+    { name: '前台 → 东口（→ 练习场）', from: [20.4, 14], to: [33.6, 15.6], expect: 'practice' },
+    { name: '前台 → 西口（→ 喷泉广场）', from: [20.4, 14], to: [-12, 28], expect: 'plaza' },
+    { name: '西口 → 停车场（开车回来的车位）', from: [0, 28], to: [25.4, 33.2] },
+    { name: '停车场 → 路口（开车去小镇）', from: [25.4, 33.2], to: [27.2, 46.4] },
+    { name: '前台 → 公交站上车（去小镇）', from: [20.4, 14], to: [11.1, 42.4] },
   ],
   // 兴趣点（给"人和活"那条线；画面不读）
   spots: [
     { id: 'door-bus', kind: 'door', at: [10.8, 37.4], yaw: PI, note: '公交站下车（开局）' },
     { id: 'door-court', kind: 'door', at: [23.4, -1.2], yaw: PI, note: '北山口（→ 中心球场）' },
-    { id: 'door-plaza', kind: 'door', at: [31.4, 15], yaw: -PI / 2, note: '东边踏脚石（→ 喷泉广场）' },
+    { id: 'door-practice', kind: 'door', at: [31.4, 15], yaw: -PI / 2, note: '东边踏脚石（→ 练习场）' },
+    { id: 'door-plaza', kind: 'door', at: [-8, 28], yaw: PI / 2, note: '西口（→ 喷泉广场）' },
     { id: 'door-road', kind: 'door', at: [27.2, 39], yaw: PI, note: '停车场开口（车从马路进来）' },
     { id: 'desk', kind: 'work', at: [19.6, 8.8], yaw: 0, note: '前台后面（总监 / 前台员工）' },
     { id: 'desk-queue', kind: 'queue', at: [20.2, 12], yaw: PI, note: '前台前面排队的队头，往南排' },

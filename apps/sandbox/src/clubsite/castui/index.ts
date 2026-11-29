@@ -626,7 +626,8 @@ export function mountCast(o: MountCastOpts): CastMount {
         const bb = binder.objOf(best);
         // 游戏层接了（点人出圆环）：上方那行字（小人头 + 名字 + 一句）和圆环一起出，照样走过去
         const took = !!bb && !!tapHook?.(best, bb.obj);
-        if (bb && o.peek) peekAt(best, bb, took);
+        // 游戏层接了（出了圆环）：他的话由游戏层说在他头上的气泡里，上方那一行不再重复（用户 2026-11-28 定）
+        if (bb && o.peek && !took) peekAt(best, bb, took);
         if (walkTo(best, true)) return;
       }
     }

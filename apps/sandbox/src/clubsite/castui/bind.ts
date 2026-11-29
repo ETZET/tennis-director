@@ -1,6 +1,7 @@
 // 绑定：把场景里的 Q 版人对上演员表（每 0.5 秒扫一次已建好、看得见的区域，不每帧 traverse）。
 // - 人 = 区域 root 里 userData.pose && userData.setProp 的对象（跳过总监）。
 // - key = 名字去掉 'slot:'；没有 slot: 前缀的按 traverse 顺序编号 '#0'、'#1'…（含藏着的；BRIEF 的约定）。
+// - 场景 = 区域的 def.id；人身上有 userData.castScene 的按它（一张分图上有几个场景的人）。
 // - CAST.who(scene, key, kind, day) → 人；obj.userData.castId = id；第一次或 id 变了 → 排队换装（每步最多花 BUDGET 毫秒，
 //   区域刚建好时一个区域分几帧换完，走路不卡）。
 // - 换天：清掉所有对象的 castId，下一次扫描重新选角、重新换装（只换 id 变了的）。
@@ -87,18 +88,20 @@ export class Binder {
           const slot = raw.startsWith('slot:') ? raw.slice(5) : `#${n++}`;
           const kind = (ud.personKind as PersonKind | undefined) ?? 'player';
           if (o === this.director || kind === 'director') return;
-          this.onPerson?.(o, scene);
+          // 一张图上有几个场景的人（分图 clubvista：球场街的匹克球场、到达图的停车场）：人身上记着自己按哪个场景选角
+          const sc = (ud.castScene as SceneId | undefined) ?? scene;
+          this.onPerson?.(o, sc);
           // 看不见的也先对上身份、排队换装：他出现（或者通勤的替身替他走过来）那一刻已经是对的样子
           let id = ud.castId as string | undefined;
           if (!id) {
-            const p = this.who(scene, slot, kind, this.day);
+            const p = this.who(sc, slot, kind, this.day);
             id = p.id;
             ud.castId = id;
             if (ud.castDressed !== id) this.queue.push({ obj: o, p });
           }
           if (!(vis && o.visible)) return;
           const d2 = o.getWorldPosition(wp).distanceToSquared(dPos);
-          const b: Bound = { obj: o, id, scene, slot, kind, d2 };
+          const b: Bound = { obj: o, id, scene: sc, slot, kind, d2 };
           bound.push(b);
           const prev = byId.get(id);
           // 同一个人在两处都有对象（相邻区域）：取离总监近的

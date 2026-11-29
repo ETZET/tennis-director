@@ -50,8 +50,24 @@ export interface GameHost {
   makePerson(personId?: string | null, kind?: 'adult' | 'kid' | 'teen'): THREE.Object3D;
   /** 场景（区域）：没建 / 没接 = null。区域是走近才建的，别缓存 */
   region(id: string): RegionView | null;
-  /** 有名字的世界点：俱乐部的（'desk'、'clay.far'……，见 anchors.ts）+ 山谷镇上的（valley 给：'town.cityhall'……） */
+  /**
+   * 有名字的世界点：俱乐部的（'desk'、'clay.far'……，见 anchors.ts）+ 山谷镇上的（valley 给：'town.cityhall'……）。
+   * 分图（clubgame，第 1 波起）：'<图>:<站位 id>'（MapDef.spots；也认 '<图>:court:<场 id>' = 场中间、'<图>:<摆件>' = 那件摆件），
+   * 老名字是别名（'desk' → 'arrive:desk'……，clubgame/host-vista.ts 的 ALIAS）；**只在总监现在那张图上**返回坐标，别的图 = null（用 anchorMap 查在哪）
+   */
   anchor(name: string): [number, number] | null;
+  /** 这个锚点在哪张图 / 哪个世界（'club' = clubwalk 的大世界、'town' = 小镇、分图的 id）；不认识 = null（第 1 波加的） */
+  anchorMap(name: string): string | null;
+  /** 总监现在在哪张图 / 哪个世界（clubwalk 一直是 'club'）（第 1 波加的） */
+  map(): string;
+  /** 换图 / 换世界时回调（清掉别的图的标记、窄条）；clubwalk 不会调。返回移除函数（第 1 波加的） */
+  onMap(fn: (id: string) => void): () => void;
+  /**
+   * 镜头远近（第 1 波加的，用户 2026-11-29 定）：分图平时一屏短边约 7 米、跟着总监；要看整片场的活开始时要远一点
+   * （红土一班、巡查 ≈ 17.5 米），结束 camera(null, 同一个 reason) 撤掉。几个玩法同时要取最大的，按 reason 记账；0.4 秒平滑过去。
+   * clubwalk 上不起作用（它的镜头自己定）
+   */
+  camera(meters: number | null, reason: string): void;
   /** 在山谷里（有镇子）？ */
   readonly hasTown: boolean;
   /** 报一个单位的活（S2 数熟练）：场景接了 onChore 的会自动报，演出模块自己做的活自己报 */

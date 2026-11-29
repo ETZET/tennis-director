@@ -42,6 +42,8 @@ export type ChoreKind =
   | 'stadium.sand' // 吹掉一片沙
   | 'stadium.line' // 补一段线
   | 'stadium.cups' // 收一摞杯子
+  | 'stadium.net' // 赛前摇紧一张网（分图 main 的活，第 1 波加）
+  | 'towel.cart' // 补满一辆毛巾车（分图 main 的活：歇脚、到达，第 1 波加）
   | 'courts.sand'
   | 'courts.squeegee'
   | 'courts.balls'
@@ -141,6 +143,8 @@ export const CHORE_NAME: Record<ChoreKind, string> = {
   'stadium.sand': '吹沙',
   'stadium.line': '补线',
   'stadium.cups': '收杯子',
+  'stadium.net': '摇网',
+  'towel.cart': '补毛巾',
   'courts.sand': '吹沙',
   'courts.squeegee': '刮水',
   'courts.balls': '捡球',

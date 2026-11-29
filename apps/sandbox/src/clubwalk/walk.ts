@@ -67,6 +67,7 @@ import {
 import { Commute } from './cast/commute';
 import { clipMesh } from './clip';
 import { type GameMount, mountGame } from './game/mount';
+import { PRESENTERS } from './game/presenters';
 import { grow, keepOwn, outside, overlaps, shapeBox } from './navclip';
 import { inRects, REGIONS, type RegionDef, rectDist } from './regions';
 import { mountSim, type SimMount } from './sim/mount';
@@ -88,10 +89,16 @@ export interface WalkHooks {
   outerBlocked?(): Shape[];
   /** 世界导航的范围（不给 = 俱乐部那块）；寻路网格照旧只铺俱乐部那块 */
   navBounds?: Rect;
+  /**
+   * 0.2 米的寻路网格铺哪（不给 = 俱乐部那块 NAV_BOUNDS，建 play 要 ~3 秒）。clubgame 的小镇只铺大门前那一条（围墙里进不去）
+   */
+  navGrid?: Rect;
   /** 起点或终点在俱乐部的寻路网格外时怎么走 */
   farPath?: NavSpec['farPath'];
   start?: [number, number];
   zoom?: [number, number];
+  /** 镜头往哪偏（同 clubsite/play 的 CameraOpts.lean；clubgame 的小镇：走近俱乐部大门时往门那边偏，门在画面中间） */
+  lean?: (x: number, z: number) => [number, number];
   /** 相机离目标多远 / 远裁剪面（米，默认 80 / 160）：山谷里总监会爬到山上，相机得退远点，不然钻进南边的山里 */
   camera?: { dist: number; far: number };
   hint?: string;
@@ -114,6 +121,8 @@ export interface WalkHooks {
   pixelHud?: boolean;
   /** 游戏层（clubwalk/game，大脚怪 S 档玩法）：像素界面开着时默认开；false 或 ?game=0 关 */
   game?: boolean;
+  /** 右上的钱（像素界面）：给了就用它（clubgame 的小镇：分图那边游戏层的账）；返回 null = 照旧 */
+  money?: () => number | null;
   /** 有名字的世界点（山谷给镇上的：'town.cityhall'……）；给了 = 有镇子（host.hasTown） */
   anchors?: () => Record<string, [number, number]>;
   // ── 和别的世界同住一页（clubgame：分图 clubvista + 这个世界当"内场"） ──
@@ -131,6 +140,11 @@ export interface WalkHooks {
   placeLabel?(name: string): string;
   /** false = 像素界面不出开局的操作提示（玩家在别的世界已经看过了） */
   hudHint?: boolean;
+  /**
+   * 哪些区域（regions.ts 的 id）建细节；不给 = 全部。不建的区域一直是底图的低细节那块（clubgame 的小镇：
+   * 只建大门外的停车场 clubpark，围墙里留底图当远景，大门关着）
+   */
+  regions?(id: string): boolean;
 }
 export interface WalkApi {
   scene: THREE.Scene;
@@ -447,7 +461,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
     drawn: boolean;
     scoped: Scoped | null;
   }
-  const lives: Live[] = REGIONS.map((def) => {
+  const lives: Live[] = REGIONS.filter((d) => hooks.regions?.(d.id) ?? true).map((def) => {
     const root = new THREE.Group();
     root.name = `region:${def.id}`;
     root.visible = false;
@@ -936,13 +950,13 @@ export function mountWalk(hooks: WalkHooks = {}) {
     nav: {
       groundAt: () => 0,
       bounds: hooks.navBounds ?? NAV_BOUNDS,
-      grid: NAV_BOUNDS,
+      grid: hooks.navGrid ?? NAV_BOUNDS,
       farPath: hooks.farPath,
       surface,
       blocked: (navBlocked = allBlocked()),
       stepUp: 0.36,
     },
-    camera: { lead: { portrait: 1.4, landscape: 0.5 }, zoom: hooks.zoom ?? [0.5, 1.8] },
+    camera: { lead: { portrait: 1.4, landscape: 0.5 }, zoom: hooks.zoom ?? [0.5, 1.8], lean: hooks.lean },
     hint: hooks.hint ?? '按住画面往手指走 · 点地面走过去 · 走到哪建到哪',
   });
   for (const L of lives) if (L.region) setVisible(L, true);
@@ -1151,7 +1165,8 @@ export function mountWalk(hooks: WalkHooks = {}) {
       day,
       params,
       hint: hooks.hudHint,
-      money: () => (game ? game.game.s.cash : cast ? cast.money() : null),
+      // 右上的钱 = 俱乐部的账（游戏层）；和分图同住一页（clubgame 的小镇，游戏层在分图那边）时外面给
+      money: () => hooks.money?.() ?? (game ? game.game.s.cash : cast ? cast.money() : null),
       who: cast ? (a) => cast.whoOf(a) : undefined,
       buttons: [
         {
@@ -1228,6 +1243,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
       regionIds: () => lives.filter((l) => l.attached && l.region).map((l) => l.def.id),
       anchors: hooks.anchors,
       hasTown: !!hooks.anchors,
+      presenters: PRESENTERS,
     });
   }
 

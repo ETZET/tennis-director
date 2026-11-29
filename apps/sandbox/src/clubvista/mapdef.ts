@@ -16,6 +16,11 @@ export type ElKey =
   | 'flag'
   | 'courtWear'
   | 'lot'
+  | 'oak'
+  | 'plank'
+  | 'tile'
+  | 'tileCool'
+  | 'concrete'
   | 'none';
 
 /**
@@ -72,6 +77,8 @@ export interface Stair {
   h1: number;
   /** 踏面的材质（默认台地的 mesa；下到场里的台阶用 stepStone 灰石） */
   tread?: keyof Pal;
+  /** 台阶块（朝镜头的立面）的材质（默认崖的 bluff 石头；室内的楼梯用陶砖 floorTile） */
+  riser?: keyof Pal;
   /** stairs = 一级级的台阶；bridge = 平的木桥（带两侧栏杆的矮边） */
   kind: 'stairs' | 'bridge';
 }
@@ -166,10 +173,11 @@ export interface MapDef {
   /** 镜头范围（不出图；默认 0…W × 0…D） */
   view?: { x0: number; x1: number; z0: number; z1: number };
   /**
-   * 竖屏的镜头比例（每纹素多少米 ÷ 默认的 0.045）：1 = 默认 1×；1.4 = 拉远到一屏 ≈ 24.5 米宽（真尺寸球场 + 两边一截看台）。
-   * 横屏不变。URL ?pz= 覆盖。
+   * 这张图平时（没有任务要镜头时）一屏的短边多少米（竖屏 = 宽，横屏 = 高）。不给 = 7 米（用户 2026-11-29 定：平时走路镜头拉到最近，
+   * 一屏约 7 米宽，跟着总监）；要看整片场的活（红土一班、巡查）由玩法自己 host.camera(米, 理由) 拉远。URL ?camm= 改默认。
+   * （原来的 portraitZoom（× 0.045 米/纹素的倍数，1.1–1.4）是远镜头时代的取景，2026-11-29 删了）
    */
-  portraitZoom?: number;
+  camMeters?: number;
   /**
    * 兴趣点（给"人和活"那条线用：会走动的人去哪站、总监在哪干活）。本图坐标；画面不读它，只是数据。
    * kind：work = 总监 / 员工干活的地方（前台、发球机、球车、餐车窗口）；rest = 歇脚（长椅、桌边、树荫）；

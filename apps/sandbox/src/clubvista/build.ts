@@ -301,7 +301,7 @@ export function buildMap(def: MapDef, ox: number, kit: Kit, params: URLSearchPar
   for (const st of def.stairs) {
     if (st.kind === 'stairs') {
       // 石阶：块是崖的石头（朝镜头的立面落暗档 = 冷暗条），踏面贴一层台地的地面色
-      addMesh(stairGeo(st), ctx.mat('bluff', { edge: 0.3, convex: 0.2 }), `stairs:${st.id}`, {
+      addMesh(stairGeo(st), ctx.mat(st.riser ?? 'bluff', { edge: 0.3, convex: 0.2 }), `stairs:${st.id}`, {
         cast: true,
         recv: false,
       });

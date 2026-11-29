@@ -29,6 +29,23 @@ export const ICONS = {
     'aaaaaaaaaac.zzz.',
     'ccccccccccc.zzz.',
   ),
+  /**
+   * 人物卡（点人的圆环第一格，一图一义：名册键是"两个人"，这里是"一张卡"）：一张奶油色的卡片，左边一个人的小像，右边三行字
+   */
+  card: S(
+    '.WWWWWWWWWWWWWWW.',
+    'WWWWWWWWWWWWWWWWw',
+    'WWtttWWWWWWWWWWWw',
+    'WtttttWWzzzzzzWWw',
+    'WtFFFtWWWWWWWWWWw',
+    'WFKFKFWWzzzzzWWWw',
+    'WFFFFFWWWWWWWWWWw',
+    'WWFFFWWWzzzzzzzWw',
+    'WaaaaaWWWWWWWWWWw',
+    'aaaaaaaWzzzWWWWWw',
+    'WaaaaaWWWWWWWWWWw',
+    '.wwwwwwwwwwwwwww.',
+  ),
   /** 地图：三折的纸，一条虚线路 + 一个红点（要去的地方） */
   map: S(
     'WWWWW......WWWWW.',
