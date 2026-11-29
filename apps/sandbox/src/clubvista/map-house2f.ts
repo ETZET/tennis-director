@@ -28,7 +28,7 @@ const DOWN = flight('stair-down', 17.5, 19, 17.6, 20.8, 'down');
 const LIFT: [number, number] = [21.3, 25.6];
 const CARGO: [number, number] = [22.1, 9.3];
 /** 中心球场（往下 4.5 米，露台外面） */
-const COURT_H = -3.5;
+const COURT_H = -2.2;
 
 const office: Prop[] = [
   // 北墙：两扇拱窗夹着监控墙；西北角保险柜；办公桌朝南（总监的位子在桌北边），桌上一摞钱袋；一个文件柜
@@ -137,7 +137,8 @@ export const house2f: MapDef = {
   name: '会所 2F',
   W: 28,
   D: 44,
-  view: { x0: 1, x1: 27, z0: 1, z1: 46 },
+  // 镜头不左右挪：楼层整宽正好一屏（竖屏），站在哪都看到两边的墙
+  view: { x0: X0 - 1.2, x1: X1 + 1.2, z0: 1, z1: 46 },
   portraitZoom: 1.1,
   interior: true,
   plates: [
@@ -159,9 +160,10 @@ export const house2f: MapDef = {
       h: 0,
       // 楼的外立面一直落到楼下的地面（露台底下那一截白灰泥墙 = "这是二楼"）
       base: COURT_H,
-      top: 'floorOak',
-      el: 'oak',
+      top: 'lobbyLime',
+      el: 'flag',
       wall: 'stucco',
+      cast: false,
       smooth: 0,
     },
     floor('f-office', rect(RX[0], Z0, RX[1], ZR), 'floorOak'),
@@ -202,7 +204,7 @@ export const house2f: MapDef = {
   strips: [],
   stairs: [DOWN.stair],
   courts: [
-    { id: 'center', x0: -4.3, x1: 32.3, z0: ZT + 1.2, z1: ZT + 19.5, h: COURT_H + 0.01, axis: 'x', look: 'center' },
+    { id: 'center', x0: -4.3, x1: 32.3, z0: ZT + 0.9, z1: ZT + 19.2, h: COURT_H + 0.01, axis: 'x', look: 'center' },
   ],
   props: [...office, ...banquet, ...kitchen, ...lounge, ...bar, ...corners, ...terrace],
   noWalk: [],

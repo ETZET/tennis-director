@@ -22,7 +22,7 @@ const PI = Math.PI;
 const X0 = 5;
 const X1 = 23;
 const Z0 = 4;
-const Z1 = 44;
+const Z1 = 40;
 /** A 排店面线、商店街南沿（B 排后墙）、B 排店面线、拱廊南沿（柱子） */
 const ZA = 10.8;
 const ZS = 15.2;
@@ -143,47 +143,49 @@ const outside: Prop[] = [
 
 const lobbyHall: Prop[] = [
   // 大堂北沿一道墙（拱廊在墙后）：西段壁炉（这一屏最暖的焦点）| 正中前台的会徽屏墙 | 东段奖杯柜
-  { a: 'lobby:fireplace', x: 9.0, z: ZC + 0.7, v: 0 },
+  { a: 'lobby:fireplace', x: 9.0, z: ZC + 0.75, s: 1.3, v: 0 },
   { a: 'lobby:club-sign', x: DOOR_X, z: ZC + 0.62, y: 1.25, s: 0.75, block: false },
-  { a: 'lobby:trophy-case', x: 19.0, z: ZC + 0.55, s: 0.8 },
+  { a: 'lobby:trophy-case', x: 19.0, z: ZC + 0.6, s: 1.0 },
   // 前台：两张台子拼一条，前台员工在台后，一个会员在台前问事
   { a: 'lobby:counter', x: DOOR_X - 1, z: 28.2 },
   { a: 'lobby:counter', x: DOOR_X + 1, z: 28.2 },
   { a: 'coach', x: DOOR_X - 0.6, z: 27.3, r: 0, pose: 'idle', v: 1 },
   { a: 'player', x: DOOR_X + 0.7, z: 29.4, r: PI, pose: 'idle', v: 2, prop: 'racket' },
   // 壁炉前：红地毯 + 茶几 + 两张对着的沙发（侧对镜头）
-  { a: 'lobby:rug', x: 9.0, z: 29.8, y: 0.02, block: false },
-  { a: 'lobby:coffee-table', x: 9.0, z: 29.8 },
-  { a: 'lobby:sofa', x: 6.9, z: 29.8, r: PI / 2 },
-  { a: 'lobby:sofa', x: 11.1, z: 29.8, r: -PI / 2 },
-  { a: 'player', x: 7.05, z: 29.3, r: PI / 2, pose: 'sip', prop: 'cup', seat: [0.45, 0], v: 3, block: false },
-  { a: 'player', x: 10.95, z: 30.4, r: -PI / 2, pose: 'sit', seat: [0.45, 0], v: 0, block: false },
+  { a: 'lobby:rug', x: 9.0, z: 30.0, y: 0.02, s: 0.8, block: false },
+  { a: 'lobby:coffee-table', x: 9.0, z: 30.0 },
+  { a: 'lobby:sofa', x: 6.9, z: 30.0, r: PI / 2 },
+  { a: 'lobby:sofa', x: 11.1, z: 30.0, r: -PI / 2 },
+  { a: 'player', x: 7.05, z: 29.5, r: PI / 2, pose: 'sip', prop: 'cup', seat: [0.45, 0], v: 3, block: false },
+  { a: 'player', x: 10.95, z: 30.6, r: -PI / 2, pose: 'sit', seat: [0.45, 0], v: 0, block: false },
   // 奖杯柜前：小圆桌两个会员边喝边聊
   { a: 'patio-table', x: 19.0, z: 29.8 },
   { a: 'player', x: 18.3, z: 29.9, r: PI / 2, pose: 'sip', prop: 'cup', seat: [0.47, 0], v: 1, block: false },
   { a: 'coach', x: 19.7, z: 29.9, r: -PI / 2, pose: 'sit', seat: [0.47, 0], block: false },
   // 西墙：等前台的长椅（孩子晃腿、家长喝东西）；东墙：树池里一棵小棕榈
-  { a: 'bench', x: X0 + 0.9, z: 36.4, r: PI / 2 },
-  { a: 'kid', x: X0 + 0.95, z: 35.9, r: PI / 2, pose: 'sit', v: 1, block: false },
-  { a: 'player', x: X0 + 0.95, z: 36.9, r: PI / 2, pose: 'sip', prop: 'cup', v: 3, block: false },
-  { a: 'kit-bag', x: X0 + 0.6, z: 38.2, r: 0.3, v: 0 },
-  { a: 'tree-planter', x: 21.6, z: 36.0, s: 0.75 },
-  { a: 'fan-palm', x: 21.6, z: 36.0, y: 0.45, s: 0.55, v: 1, block: false },
+  // 正门里：西边一条长椅（孩子晃腿、家长喝东西），东边树池里一棵小棕榈
+  { a: 'bench', x: 9.6, z: 36.6 },
+  { a: 'kid', x: 9.1, z: 36.7, pose: 'sit', v: 1, block: false },
+  { a: 'player', x: 10.1, z: 36.7, pose: 'sip', prop: 'cup', v: 3, block: false },
+  { a: 'kit-bag', x: 7.8, z: 37.2, r: 0.3, v: 0 },
+  { a: 'tree-planter', x: 19.0, z: 36.4, s: 0.75 },
+  { a: 'fan-palm', x: 19.0, z: 36.4, y: 0.45, s: 0.55, v: 1, block: false },
   // 正门里两边：陶罐 + 龙舌兰（墙角两只小陶罐）
-  { a: 'pot', x: 11.9, z: 43.1 },
-  { a: 'agave', x: 11.9, z: 43.1, y: 0.85, s: 0.55, v: 2, block: false },
-  { a: 'pot', x: 16.1, z: 43.1 },
-  { a: 'agave', x: 16.1, z: 43.1, y: 0.85, s: 0.55, block: false },
-  { a: 'pot', x: 5.7, z: 43.1 },
-  { a: 'pot', x: 22.3, z: 43.1, s: 0.7 },
+  { a: 'pot', x: 11.9, z: Z1 - 0.9 },
+  { a: 'agave', x: 11.9, z: Z1 - 0.9, y: 0.85, s: 0.55, v: 2, block: false },
+  { a: 'pot', x: 16.1, z: Z1 - 0.9 },
+  { a: 'agave', x: 16.1, z: Z1 - 0.9, y: 0.85, s: 0.55, block: false },
+  { a: 'pot', x: 5.7, z: Z1 - 0.9 },
+  { a: 'pot', x: 22.3, z: Z1 - 0.9, s: 0.7 },
 ];
 
 export const lobby: MapDef = {
   id: 'lobby',
   name: '会所 1F',
   W: 28,
-  D: 48,
-  view: { x0: 1, x1: 27, z0: 1, z1: 49 },
+  D: 44,
+  // 镜头不左右挪：楼层整宽正好一屏（竖屏），站在哪都看到两边的墙
+  view: { x0: X0 - 1.2, x1: X1 + 1.2, z0: 1, z1: 45 },
   portraitZoom: 1.1,
   interior: true,
   plates: [
@@ -225,7 +227,12 @@ export const lobby: MapDef = {
     floor('f-core', rect(BX[4], ZS, BX[5], ZB), 'floorTile'),
     floor('f-arcade', rect(X0, ZB, X1, ZC + 0.3), 'floorTile'),
     // 大堂：灰青水磨石（冷一档，和商店街的暖石板、拱廊的陶砖分开）
-    { id: 'f-lobby', pts: rect(X0, ZC + 0.3, X1, Z1), h: 0.01, top: 'lobbyStone', el: 'flag', wall: 'none', smooth: 0 },
+    { id: 'f-lobby', pts: rect(X0, ZC + 0.3, X1, Z1), h: 0.01, top: 'lobbyLime', el: 'flag', wall: 'none', smooth: 0 },
+    // 壁炉前地上一块火光（这一屏唯一最暖的点）
+    floor('fire-glow', rect(7.4, ZC + 1.15, 10.6, ZC + 1.75), 'fireGlow', 0.015),
+    // 东门、后门里面地上一块照进来的亮光（门外是室外）
+    floor('sun-e', rect(X1 - 2.6, EAST_Z - 0.9, X1 - 1.1, EAST_Z + 0.9), 'curb', 0.015),
+    floor('sun-w', rect(X0 + 1.0, BACK_Z - 0.7, X0 + 2.4, BACK_Z + 0.7), 'curb', 0.015),
     // 东门、后门里面一块门垫（同正门外那块）
     floor('mat-e', rect(X1 - 1.1, EAST_Z - 0.9, X1, EAST_Z + 0.9), 'rubber', 0.02),
     floor('mat-w', rect(X0, BACK_Z - 0.7, X0 + 1.0, BACK_Z + 0.7), 'rubber', 0.02),
@@ -296,7 +303,7 @@ export const lobby: MapDef = {
     { id: 'door-oasis', kind: 'door', at: [X0 - 1, BACK_Z], yaw: PI / 2, note: '后门（← 歇脚 · 泳池）' },
     { id: 'reception', kind: 'work', at: [DOOR_X + 0.6, 27.3], yaw: 0, note: '前台后面（前台员工 / 总监）' },
     { id: 'reception-q', kind: 'queue', at: [DOOR_X - 0.6, 29.4], yaw: PI, note: '前台前排队，往南排' },
-    { id: 'wait-bench', kind: 'rest', at: [X0 + 0.95, 36.4], yaw: PI / 2, seat: 0.45, note: '西墙的长椅（等前台）' },
+    { id: 'wait-bench', kind: 'rest', at: [9.6, 36.7], yaw: 0, seat: 0.45, note: '正门里的长椅（等前台）' },
     { id: 'racket-wall', kind: 'watch', at: [7.6, 5.6], yaw: PI, note: '专卖店：看拍子墙' },
     { id: 'shoe-wall', kind: 'watch', at: [6.4, 8.2], yaw: -PI / 2, note: '专卖店：挑鞋' },
     { id: 'till', kind: 'work', at: [6.6, 9.05], yaw: 0, note: '专卖店收银台后面' },
@@ -328,11 +335,11 @@ export const lobby: MapDef = {
     { name: '正门 → 壁炉前', from: [DOOR_X, Z1 - 1.6], to: [9.0, 32.2] },
     { name: '正门 → 拱廊（西口）', from: [DOOR_X, Z1 - 1.6], to: [6.0, 23.6] },
     { name: '东门 → 奶昔吧前', from: [X1 - 1.6, EAST_Z], to: [15.8, 22.6] },
-    { name: '走出正门', from: [DOOR_X, 34], to: [DOOR_X, Z1 + 2], expect: 'plaza' },
+    { name: '走出正门', from: [DOOR_X, 32], to: [DOOR_X, Z1 + 2], expect: 'plaza' },
     { name: '走出东门（拱廊）', from: [14, EAST_Z], to: [X1 + 2, EAST_Z], expect: 'food' },
     { name: '走出后门', from: [7.6, 23], to: [X0 - 2, BACK_Z], expect: 'oasis' },
-    { name: '上楼', from: [DOOR_X, 34], to: UP.top, expect: 'house2f' },
-    { name: '下楼', from: [DOOR_X, 34], to: DOWN.top, expect: 'houseb1' },
-    { name: '坐电梯', from: [DOOR_X, 34], to: [LIFT[0], LIFT[1] + 1.05], expect: 'house2f' },
+    { name: '上楼', from: [DOOR_X, 32], to: UP.top, expect: 'house2f' },
+    { name: '下楼', from: [DOOR_X, 32], to: DOWN.top, expect: 'houseb1' },
+    { name: '坐电梯', from: [DOOR_X, 32], to: [LIFT[0], LIFT[1] + 1.05], expect: 'house2f' },
   ],
 };

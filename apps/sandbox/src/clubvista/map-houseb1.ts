@@ -132,7 +132,8 @@ export const houseb1: MapDef = {
   name: '会所 B1',
   W: 28,
   D: 46,
-  view: { x0: 1, x1: 27, z0: 1, z1: 47 },
+  // 镜头不左右挪：楼层整宽正好一屏（竖屏），站在哪都看到两边的墙
+  view: { x0: X0 - 1.2, x1: X1 + 1.2, z0: 1, z1: 47 },
   portraitZoom: 1.1,
   interior: true,
   plates: [
@@ -151,6 +152,10 @@ export const houseb1: MapDef = {
     floor('f-turf', rect(X0, ZW, XT, Z1), 'practiceIn'),
     floor('f-studio', rect(XT, ZW, XS, 26), 'floorOak'),
     floor('f-lockers', rect(XS, ZL, X1, ZC), 'floorTile'),
+    // 区和区之间一条浅色地线（重量 | 器械、重量/器械 | 南半、有氧的北沿）
+    floor('ln-1', rect(XS - 0.06, ZK, XS + 0.06, ZW), 'floorLine', 0.015),
+    floor('ln-2', rect(X0, ZW - 0.06, X1, ZW + 0.06), 'floorLine', 0.015),
+    floor('ln-3', rect(XT, 33.6 - 0.06, XS, 33.6 + 0.06), 'floorLine', 0.015),
     // 地上两块天光（天窗照下来）
     floor('sun-1', rect(15.0, 39.2, 18.6, 41.2), 'floorTile', 0.02),
     floor('sun-2', rect(19.6, 38.6, 22.4, 40.2), 'floorTile', 0.02),

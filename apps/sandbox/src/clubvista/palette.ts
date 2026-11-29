@@ -256,7 +256,16 @@ const VISTA = {
    */
   lobbyStone: s([0x64a8b0, 0x5090a4, 0x38628a], 0.05, 0),
   /** 健身房的蓝胶垫（B1 的重量 / 器械 / 有氧 / 前台统一一块安静的冷色大面）：L ≈ 125、S ≈ 0.5 */
-  gymMat: s([0x5c80c4, 0x4c68a8, 0x3a4c86], 0.05, 0),
+  gymMat: s([0x6aa0e4, 0x5684c8, 0x3e5c9c], 0.05, 0),
+  /**
+   * 第 3 轮：大堂换回暖色 —— 奶油色的大块石灰石（第 2 轮的青石让大堂成了一大片冷灰：冷只给影子，亮面的彩度不降）。
+   * 和商店街的暖石板靠明度（亮一档）和块的大小分开，不靠色相。L ≈ 214、S ≈ 0.3；暗档冷灰紫。
+   */
+  lobbyLime: s([0xf0d6a8, 0xd0b08e, 0x7a6e96], 0.05, 0),
+  /** 大堂的地线 / B1 分区的地线（浅色细条） */
+  floorLine: s([0xf4ead8, 0xd8ccc4, 0x8a86a6], 0.05, 0),
+  /** 壁炉前地上的一块火光 */
+  fireGlow: s([0xffc070, 0xf0a060, 0xa86a6a], 0.05, 0),
 } as const satisfies Record<string, Swatch>;
 
 // 第三轮：内场剩下的地方也改成分图 —— 红土、匹克球、广场、停车场、高尔夫的表也并进来（它们的资产只读复用时颜色一个不差）。
@@ -319,8 +328,11 @@ export const GRADE_AS: Partial<Record<keyof Pal, keyof Pal>> = {
   streetClayOut: 'clay',
   arriveSail: 'canvas',
   arriveSailStripe: 'canvas',
-  gymMat: 'court',
   lobbyStone: 'court',
+  lobbyLime: 'sand',
+  gymMat: 'water',
+  floorLine: 'sand',
+  fireGlow: 'sand',
 };
 
 /** 亮档要除掉多少太阳色（1 = 一点不染）：水面亮处是天光 */
