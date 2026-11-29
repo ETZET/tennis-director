@@ -12,7 +12,7 @@
 //   层：地 0 / 各区地面 0.01 / 天光 0.02 / 隔墙 1.3 / 玻璃矮墙 0.9 / 外墙 2.6 / 南墙脚 0.45 / 上楼平台 1.5。
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { CUT_H, FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX, wallZ } from './house-kit';
-import { type MapDef, type Prop, rect } from './mapdef';
+import { type MapDef, type Prop, rect, type V2 } from './mapdef';
 
 const PI = Math.PI;
 const X0 = 5;

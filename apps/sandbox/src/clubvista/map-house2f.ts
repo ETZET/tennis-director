@@ -11,7 +11,7 @@
 //   层：楼板 0 / 房间地板 0.01 / 隔墙 1.3 / 外墙 2.6 / 女儿墙 1.0 / 楼梯井 −1.5 / 中心球场 −4.5。
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { CUT_H, flight, floor, T, TI, WALL_H, wall, wallX, wallZ } from './house-kit';
-import { type MapDef, type Prop, rect } from './mapdef';
+import { type MapDef, type Prop, rect, type V2 } from './mapdef';
 
 const PI = Math.PI;
 const X0 = 5;
