@@ -14,6 +14,7 @@ import { textCanvas } from './font';
 import { iconSpriteOf, miniSpriteOf } from './icons';
 import { circleLine, disc, RED, segsCanvas, shrinkBar, signCanvas, tailCanvas } from './kit2-draw';
 import { clipSay, isSign, ringAngles, SAY_ON_SCREEN, stripLate, stripTime } from './kit2-logic';
+import { ensurePixelFont, pxFont } from './pxfont';
 import { hudScale } from './scale';
 import { blit, spriteCanvas } from './sprite';
 
@@ -75,10 +76,12 @@ export const KIT2_CSS = `
 .k2-root [hidden]{display:none!important}
 .k2-px{display:block;image-rendering:pixelated;image-rendering:crisp-edges;flex:none}
 .k2-t{white-space:nowrap;${OUT}}
-/* 顶部窄条：画面正上方一条（岗位图标 + 步骤名 + 倒计时……），宽 ≤ 56vw，墨色牌子 */
-.k2-strip{position:absolute;left:50%;top:max(${sp(3)},env(safe-area-inset-top));transform:translateX(-50%);display:flex;align-items:center;gap:${sp(3)};
-  max-width:56vw;min-height:${sp(14)};padding:${sp(1)} ${sp(4)} ${sp(1)} ${sp(2)};${EDGE('rgba(44,40,72,.9)')}}
-.k2-strip .k2-t{font-size:13px;overflow:hidden;text-overflow:ellipsis;min-width:0;text-shadow:none}
+/* 顶部窄条：画面最上沿、日钟和钱之间（同 locked 3 地名的位置），宽 ≤ min(56vw, 两角之间)，墨色牌子；
+   点日钟亮地名的那 1.6 秒让开（body.pxh-placing） */
+.k2-strip{position:absolute;left:50%;top:max(${sp(4)},calc(env(safe-area-inset-top) + ${sp(2)}));transform:translateX(-50%);display:flex;align-items:center;gap:${sp(3)};
+  max-width:min(56vw,calc(100vw - 172px));min-height:${sp(14)};padding:${sp(1)} ${sp(4)} ${sp(1)} ${sp(2)};${EDGE('rgba(44,40,72,.9)')}transition:opacity .2s steps(2,end)}
+body.pxh-placing .k2-strip{opacity:0}
+.k2-strip .k2-t{font:${pxFont()};overflow:hidden;text-overflow:ellipsis;min-width:0;text-shadow:none}
 .k2-strip .late{animation:k2-blink .5s steps(1,end) infinite}
 .k2-strip .lit{animation:k2-lit .5s steps(3,end)}
 .k2-strip .dims{display:flex;align-items:center;gap:${sp(2)}}
@@ -96,7 +99,7 @@ export const KIT2_CSS = `
 .k2-coin{position:absolute;left:0;top:0;transition:transform .55s cubic-bezier(.5,-0.4,.7,1),opacity .2s .5s}
 /* 当场的一句：白底小气泡（墨边），表情 + 一句；尾巴尖朝下对着头顶 */
 .k2-say{position:absolute;left:0;top:0;will-change:transform}
-.k2-say .bub{display:flex;align-items:center;gap:${sp(2)};padding:${sp(1)} ${sp(3)} ${sp(1)} ${sp(2)};${EDGE('#fff', 'rgba(23,18,48,.5)')}color:${ink};font:700 13px/1.3 ${FONT};white-space:nowrap}
+.k2-say .bub{display:flex;align-items:center;gap:${sp(2)};padding:0 ${sp(3)} 0 ${sp(2)};${EDGE('#fff', 'rgba(23,18,48,.5)')}color:${ink};font:${pxFont()};white-space:nowrap}
 .k2-say .bub b{color:${hex(RED)}}
 .k2-say .tail{position:absolute;left:${sp(4)};top:100%;margin-top:${sp(1)}}
 .k2-say.in .bub{animation:k2-pop .24s steps(3,end)}
@@ -152,7 +155,9 @@ export function buildStrip(s: StripSpec, lit = false): HTMLElement {
   const el = div('k2-strip');
   if (s.kind === 'step') {
     const late = stripLate(s.left, s.total);
-    el.append(mini(s.icon), txt(s.text));
+    // 只画岗位图标 + 倒计时，不写步骤名（locked 9：图标就是说明；步骤名留给读屏）
+    el.setAttribute('aria-label', s.text);
+    el.append(mini(s.icon));
     el.appendChild(
       k2view(textCanvas(stripTime(s.left), { color: late ? ramp('clothRed', 0) : CREAM }), 1, late ? 'late' : ''),
     );
@@ -239,6 +244,7 @@ export interface MountKit2Opts {
 
 export function mountKit2(o: MountKit2Opts): Kit2 {
   const { play, canvas } = o;
+  ensurePixelFont();
   if (!document.getElementById('k2-css')) {
     const st = document.createElement('style');
     st.id = 'k2-css';

@@ -73,8 +73,8 @@ export interface GameHost {
   readonly rumors: Rumors;
   // ── 第二批公共设施（INTEG-2，说明：docs/lab/2026-11-26-stier/integ2.md；review-3 第四节） ──
   /**
-   * 点人出的图标圆环：他身边一圈图标（≤ 4 个，不写字，按住看名字）。items 不给 = "对话"（第一格）+ 各玩法 ringItem 登记的（按 priority）。
-   * 点屏幕上的人默认就走这个（?gamehud=old 时是老样子：上方一行字，再点开卡）。人物大卡在"对话"后面：点对话 → 他说一句、那一格换成"人物卡"，再点才开
+   * 点人出的图标圆环：他身边一圈图标（≤ 4 个，不写字，按住看名字）。items 不给 = "人物卡"（第一格）+ 各玩法 ringItem 登记的（按 priority）。
+   * 点屏幕上的人默认就走这个，同时日钟下面冒 main 的那一行（小人头 + 名字 + 他的一句，locked 11）；所以第一格直接是人物卡
    */
   ring(who: string | THREE.Object3D, items?: RingItem[]): void;
   /** 往点人的圆环里登记一项（巡查的"查平板"、穿线台的"看拍子"）：fn(who) 返回这一项或 null（这个人没有）。返回移除函数 */
@@ -83,10 +83,13 @@ export interface GameHost {
   closeup(spec: CloseupSpec): Promise<CloseupResult>;
   /** 顶部窄条（一份活只占顶上一条）：同时只画 priority 最高的一条；null 撤掉。attention.bar 的老调用也转到这里 */
   strip(key: string, spec: StripSpec | null, priority?: number): void;
-  /** 完成小块：名字 + 金额（钱飞到右上），可选不带数字的进度条、1–3 颗星；1.6 秒自己收，不挡操作 */
+  /**
+   * 完成一单（接口名照旧）：第 0 波合 main 以后画成 main 的 hud.gain —— 钱下面一行"岗位图标 + 金币 +n + 小星"，总监头上冒一枚金币
+   * （locked 10，不写字；name 只给读屏）。progress 不再画
+   */
   done(name: string, amount: number, o?: { progress?: number; stars?: number; icon?: string }): void;
   /**
-   * 人当场说一句（反馈）：他头上白底小气泡 + 表情，直接看得见；≤ 12 字（多的截掉，*词* 标红一个关键词），同屏最多 2 句，不打断操作。
+   * 人当场说一句（反馈）：他头上白底小气泡 + 表情，直接看得见（用户 2026-11-28 定的 locked 例外；字是 main 的点阵中文字 pxfont）；≤ 12 字（多的截掉，*词* 标红一个关键词），同屏最多 2 句，不打断操作。
    * who = 演员表 id 或场景里的 Object3D；mood = 心情字形 / 图标（'grr' 'heart' 'zzz' '!' '?'…，或 happy / angry / tired / sad）
    */
   say(who: string | THREE.Object3D, text: string, mood?: string, o?: { sec?: number }): void;

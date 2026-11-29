@@ -2,8 +2,8 @@
 // 全部 1 纹素 = 1 像素的 canvas（显示时按纹素整数倍放大，最近邻），颜色只从调色板拿（colors.ts / PAL），描边一律墨色。
 import { PAL } from '../render/palette';
 import { COIN_KEYS, CREAM, hex, INK, INK_SHADOW, PALE_SUN } from './colors';
-import { iconRows, iconSpriteOf, registerIcons } from './icons';
-import { rasterize, type Sprite, spriteCanvas } from './sprite';
+import { iconRows, registerIcons } from './icons';
+import { type Sprite, spriteCanvas } from './sprite';
 
 const ramp = (k: keyof typeof PAL, i: 0 | 1 | 2) => PAL[k].ramp[i];
 /** 笔（勾、签名）：俱乐部蓝的暗档 */
@@ -219,54 +219,6 @@ export function knobCanvas(v: number, d = 31): HTMLCanvasElement {
   // 中心的轴
   for (let y = -1; y <= 1; y++)
     for (let x = -1; x <= 1; x++) dot(g, Math.round(o - 0.5) + x, Math.round(o - 0.5) + y, INK);
-  return c;
-}
-
-/** 背包里的书的颜色（id → 调色板 ramp）：没登记的按 id 挑一种 */
-const BOOK_RAMP: Record<string, keyof typeof PAL> = {
-  map: 'palm',
-  roster: 'counter',
-  log: 'wood',
-  's3:keys': 'fabricStripe',
-  progress: 'jug',
-  's5:tablet': 'ironwork',
-};
-const BOOK_ALT: (keyof typeof PAL)[] = ['sage', 'straw', 'clothRed', 'rockCool'];
-
-/**
- * 一本书（26×36 纹素）：封面 = 那一种颜色的中档，书脊在左（暗档两列），右上一纹素亮边；下面露出一摞奶油纸页；
- * 封面中间一个大图标（带奶油贴纸边）。
- */
-export function bookCanvas(id: string, icon: string): HTMLCanvasElement {
-  let k = BOOK_RAMP[id];
-  if (!k) {
-    let h = 0;
-    for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    k = BOOK_ALT[h % BOOK_ALT.length];
-  }
-  const [hi, mid, dark] = PAL[k].ramp;
-  const W = 26;
-  const H = 36;
-  const [c, g] = cv(W, H + 1);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const edge = x === 0 || x === W - 1 || y === 0 || y === H - 1;
-      const corner = (x === 0 || x === W - 1) && (y === 0 || y === H - 1);
-      if (corner) continue;
-      let col: number;
-      if (edge) col = INK;
-      else if (y >= H - 4) col = y === H - 4 ? INK : x <= 2 ? dark : (x + y) % 3 === 0 ? ramp('signPaint', 1) : CREAM;
-      else if (x <= 2) col = dark;
-      else if (x === 3) col = INK;
-      else if (y === 1 || x === W - 2) col = hi;
-      else col = mid;
-      dot(g, x, y, col);
-    }
-  for (let x = 1; x < W - 1; x++) dot(g, x, H, INK_SHADOW);
-  const { w, h, px } = rasterize(iconSpriteOf(icon), true, false, CREAM);
-  const [ic, ig] = cv(w, h);
-  ig.putImageData(new ImageData(px, w, h), 0, 0);
-  g.drawImage(ic, Math.floor(4 + (W - 5 - w) / 2), Math.floor((H - 4 - h) / 2));
   return c;
 }
 

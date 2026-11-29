@@ -118,12 +118,10 @@ export const HUD_CSS = `
 .pxh-mark .pxh-px { animation: pxh-bob 0.9s steps(2, end) infinite; }
 .pxh-focus { z-index: 21; }
 
-/* 瘦身（INTEG-2）：日钟、钱平时藏着；日钟在开门 / 收盘 / 天气变了时冒几秒（.flash），钱在变的时候冒 3 秒；背包开着时两样都在 */
-body.pxh-slim .pxh-clock, body.pxh-slim .pxh-money { opacity: 0; pointer-events: none; transition: opacity 0.5s steps(4, end); }
-body.pxh-slim .pxh-clock.flash, body.pxh-slim .pxh-money.flash, body.pxh-slim.pxh-bagopen .pxh-clock, body.pxh-slim.pxh-bagopen .pxh-money { opacity: 1; pointer-events: auto; transition: none; }
-body.pxh-bagopen .pxh-clock, body.pxh-bagopen .pxh-money { z-index: 4; }
-/* 背包开着：头顶标记、圆环、气泡先藏起来（书在最上面） */
-body.pxh-bagopen .kit-mark, body.pxh-bagopen .k2-root { visibility: hidden; }
+/* 静场（hud.lock）：名册、地图键压暗（三键不藏，locked 1）；手的特写开着（body.k2-closeup）：三键和日钟压暗 */
+.pxh-dock.locked .pxh-fixed { opacity: 0.45; }
+body.k2-closeup .pxh-dock, body.k2-closeup .pxh-clock { opacity: 0.35; pointer-events: none; }
+/* 钱变了：进账金币跳一下（数字淡日黄），花钱抖一下（数字闪红）—— 颜色在 index.ts 里改 */
 .pxh-money.up .pxh-px:first-child { animation: pxh-coin 0.5s steps(5, end); }
 .pxh-money.down { animation: pxh-shake 0.3s steps(6, end); }
 @keyframes pxh-coin { 0% { transform: translateY(0); } 40% { transform: translateY(calc(var(--s) * -3px)) scale(1.2); } 100% { transform: translateY(0); } }

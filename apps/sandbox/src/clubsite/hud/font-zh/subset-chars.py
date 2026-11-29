@@ -4,7 +4,8 @@ import sys
 
 src = pathlib.Path(sys.argv[1])
 out = pathlib.Path(sys.argv[2])
-dirs = ['clubsite/hud', 'clubsite/castui', 'clubsite/cast', 'clubvista', 'clubgame']
+# clubwalk/game、clubsite/game：大脚怪 S 档的台词（当场一句的白气泡、发票、日志、窄条、圆环的名字都用点阵字，第 0 波合 main）
+dirs = ['clubsite/hud', 'clubsite/castui', 'clubsite/cast', 'clubvista', 'clubgame', 'clubwalk/game', 'clubsite/game']
 chars = set()
 for d in dirs:
     for p in (src / d).rglob('*.ts'):

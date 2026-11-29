@@ -3,11 +3,13 @@
 // 后面是这儿的人的像素头像（最多 4 个），第 5 格固定放 "+N"（点了这一簇展开）。离总监近的簇在前、簇里近的在前；
 // 有人在找你（演员表的 seeking）：他那一簇排最前，他排簇里第一个，头像右上角一个草帽色小点（同 HUD 名册键上的点）。
 // 没有页签、搜索、字；点一个头像 = 开他的人物卡（卡上能走过去、能互动）。
+// 第一格固定是总监自己（草帽小人头，游戏层 setSelfCard 登记了才有）：点了 = 总监的卡（进度本 / 日志，pxself.ts）。
 import type { CastPerson, SceneId } from '../cast/types';
 import { actIcon, costChip, createSheet, hudScale, named, placeIcon, px, type TKey, t, tap } from '../hud';
 import { INK, KEYS } from '../hud/colors';
 import type { CastCtx } from './ctx';
 import { headCrop, shortName } from './pxcard';
+import { createSelfCard, hasSelfCard, selfHead } from './pxself';
 import type { Roster } from './roster';
 
 const ink = '#2c2848';
@@ -50,6 +52,7 @@ export function createPxBoard(ctx: CastCtx): Roster {
   el.setAttribute('aria-label', t('board'));
   /** 展开了的簇 */
   const open = new Set<SceneId>();
+  const self = createSelfCard();
 
   /** 今天的人按地点分簇：看得见的在他所在的区域，没看见的在他今天排班的第一个地方；离总监近的簇在前 */
   const clusters = (): { scene: SceneId; people: CastPerson[]; d: number }[] => {
@@ -97,6 +100,24 @@ export function createPxBoard(ctx: CastCtx): Roster {
     const ids = cs.flatMap((c) => c.people.map((p) => p.id));
     const list = document.createElement('div');
     list.className = 'pxb-list';
+    if (hasSelfCard()) {
+      // 第一格：总监自己
+      const row = document.createElement('div');
+      row.className = 'pxb-row pxb-me';
+      row.appendChild(document.createElement('div'));
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pxs-btn pxb-tile';
+      b.dataset.id = '__self';
+      b.setAttribute('aria-label', t('you'));
+      b.appendChild(px(selfHead(), 1, 'face'));
+      tap(b, () => {
+        sheet.close();
+        self.open();
+      });
+      row.appendChild(b);
+      list.appendChild(row);
+    }
     for (const c of cs) {
       const row = document.createElement('div');
       row.className = 'pxb-row';
@@ -178,8 +199,9 @@ export function createPxBoard(ctx: CastCtx): Roster {
     },
     close() {
       sheet.close();
+      self.close();
     },
-    isOpen: () => sheet.isOpen(),
+    isOpen: () => sheet.isOpen() || self.isOpen(),
     tickClock() {},
   };
 }

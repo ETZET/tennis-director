@@ -34,8 +34,6 @@ const zh = {
   close: '关上',
   board: '今天的人',
   unknown: '聊聊才知道',
-  bag: '背包',
-  progress: '进度本',
   // 图标的名字（点一下图标，卡顶上浮两三个字）：属性、牵连、在干什么、卡上的几样东西、地方
   attr_ntrp: '球技',
   attr_fitness: '体能',
@@ -111,8 +109,6 @@ const en: Record<keyof typeof zh, string> = {
   close: 'Close',
   board: 'Today',
   unknown: 'Talk to find out',
-  bag: 'Backpack',
-  progress: 'Progress',
   attr_ntrp: 'Skill',
   attr_fitness: 'Fitness',
   attr_social: 'Social',

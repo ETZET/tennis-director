@@ -1,9 +1,12 @@
 // 注意力预算（INTEG）：各玩法申请头顶标记、左上的条、边缘指针，这里每帧按优先级和离总监的距离挑：同屏最多 3 个头顶标记、
 // 1 个条、2 个边缘指针（review-2 第二节第 1 条）。挑法是纯函数（integ-logic.ts 的 pickAttention / pickBar），这里只投影、画。
 // 底下照旧是 kit.mark / kit.bar：kit.mark 在画面外会贴着画面边画，那就是"边缘指针"。
-// INTEG-2：icon 是世界符号（! ? $）时 kit.mark 画大一号的符号；'$' 画在物件上（包围盒顶上）；新界面（瘦身）里条转成顶部窄条（kit2.strip）。
+// INTEG-2：icon 是世界符号（! ? $）；'$' 画在物件上（包围盒顶上）；条转成顶部窄条（kit2.strip）。
+// 第 0 波合 main：放行的标记交给像素界面画（hud.signs）——同 main 的"有活的泡"（实心、带尾巴、慢慢跳，物品图标 / "!"（草帽色）/ "?" / "$" 画在泡里），
+// 画面外的用 main 的屏幕边指示（makeEdge）；界面自己的"有活""在找你"和这里合成一个预算（同一个人只画一个，合计头顶 ≤ 3、屏幕边 ≤ 2）。
+// 不给 hud = 老样子（kit.mark 的小圆牌）。
 import * as THREE from 'three';
-import type { HudKit, Tone } from '../../clubsite/hud';
+import type { HudKit, HudSign, PixelHud, Tone } from '../../clubsite/hud';
 import type { Kit2 } from '../../clubsite/hud/kit2';
 import type { Anchor, Play } from '../../clubsite/play';
 import type { Attention, AttnBar, AttnMarkOpts } from './host';
@@ -34,8 +37,10 @@ export function createAttention(o: {
   kit: HudKit;
   canvas: HTMLCanvasElement;
   director: THREE.Object3D;
-  /** 新界面（瘦身）：条画成顶部窄条；不给 = 老的左上条 */
+  /** 条画成顶部窄条；不给 = 老的左上条 */
   kit2?: Kit2 | null;
+  /** 像素界面：放行的标记交给它画（main 的泡和屏幕边指示）；不给 = kit.mark */
+  hud?: PixelHud | null;
   /** 这个 Object3D 是不是演员表里的人（'$' 画在物件上时用：人头顶 2.1 米，物件包围盒顶上） */
   isPerson?: (obj: THREE.Object3D) => boolean;
   /** 静场（host.hush）：给了 = 只放行 allow(key) 为真的（发起者的标记、条）；null = 不静 */
@@ -55,6 +60,10 @@ export function createAttention(o: {
     return t;
   };
   const reqs = new Map<string, Req>();
+  /** 交给像素界面画的（hud.signs 每帧来拿）：key → 世界点 */
+  let signs: HudSign[] = [];
+  const signPos = new Map<string, THREE.Vector3>();
+  o.hud?.signs(() => signs);
   const bars = new Map<string, { key: string; spec: AttnBar; priority: number; order: number }>();
   let order = 0;
   let shown = new Map<string, 'head' | 'edge'>();
@@ -156,12 +165,35 @@ export function createAttention(o: {
       }
       shown = pickAttention(list, w, h, ATTENTION_LIMITS);
       const now = new Set<string>();
+      const out: HudSign[] = [];
       for (const [key, where] of shown) {
         const r = reqs.get(key);
         if (!r || (r.own && where === 'head') || r.own === 'both') continue;
+        if (o.hud) {
+          let pv = signPos.get(key);
+          if (!pv) {
+            pv = new THREE.Vector3();
+            signPos.set(key, pv);
+          }
+          const pp = pv;
+          const rr = r;
+          out.push({
+            key,
+            where,
+            icon: r.icon,
+            obj: (r.at as { isObject3D?: boolean }).isObject3D ? (r.at as THREE.Object3D) : null,
+            at: () => {
+              const p = world(rr.at, rr.dy);
+              return p ? pp.copy(p) : null;
+            },
+          });
+          continue;
+        }
         now.add(key);
         kit.mark(`attn:${key}`, r.draw, r.icon, r.tone);
       }
+      signs = out;
+      for (const k of signPos.keys()) if (!reqs.has(k)) signPos.delete(k);
       for (const key of drawn) if (!now.has(key)) kit.mark(`attn:${key}`, null);
       drawn.clear();
       for (const k of now) drawn.add(k);

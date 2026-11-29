@@ -26,14 +26,13 @@ import { registeredActionIcon } from './acticons';
 import { drawClock } from './clock';
 import { CREAM, hex, INK, INK_SHADOW, KEYS, PALE_SUN } from './colors';
 
-/** 瘦身时花钱，钱的数字闪的红（红衣亮档） */
+/** 花钱时钱的数字闪的红（红衣亮档） */
 const MONEY_RED = PAL.clothRed.ramp[0];
 
-import { createBag } from './bag';
 import { textCanvas } from './font';
 import { ACT, GLYPH } from './glyphs';
 import { DICT, type TKey, t, weekday } from './i18n';
-import { ICONS, type IconId, iconSpriteOf, MOODS, type MoodId } from './icons';
+import { hasIcon, ICONS, type IconId, iconSpriteOf, MOODS, type MoodId, miniSpriteOf } from './icons';
 import { createIris, type Iris } from './iris';
 import { moodOf } from './mood';
 import { PLACES } from './places';
@@ -65,8 +64,6 @@ export interface HudButton {
   onTap(): void;
   /** 按下的样子（开着的东西：地图开着时地图键按下去） */
   pressed?(): boolean;
-  /** 瘦身的界面（setSlim）里也留在右下、不收进背包（INTEG-2；默认收进背包，成为一本书） */
-  keep?: boolean;
   /** 右上角的小点（有人在找你）：不吵的常驻提示 */
   dot?(): boolean;
 }
@@ -92,7 +89,8 @@ export interface PixelHudOpts {
  * 进账反馈的一格：小图标 + 数字（'+5'、'3'、'+0.3'、'−0.5'）；text 空 = 只有图标（干的是哪件活：球、扫帚、水壶、杯子……，排在最前面）
  */
 export interface Gain {
-  icon: 'coin' | 'clock' | 'heart' | 'heartOff' | IconId | MoodId;
+  /** 'coin' 'clock' 'heart' 'heartOff' 'star' 'starOff'、ICONS 的、心情字形，或玩法 registerIcons 登记的 */
+  icon: 'coin' | 'clock' | 'heart' | 'heartOff' | 'star' | 'starOff' | IconId | MoodId | (string & {});
   text: string;
 }
 
@@ -129,22 +127,51 @@ export interface PixelHud {
   /** 地点名：画面上沿亮一下（第四轮起只在点日钟时；进图不出） */
   place(name: string): void;
   setDebug(on: boolean): void;
-  /** 右下常驻按钮：加一个（同 id 先去掉旧的）/ 去掉（游戏层用：日志、平板……） */
+  /**
+   * 右下常驻按钮：加一个（同 id 先去掉旧的）/ 去掉。locked 1：右下只有 [名册][地图][动作键] 三键，这两个只给调试用，
+   * 玩法不往右下加键（钥匙串在地图卡底下、进度本和日志在总监自己的人物卡里、平板是手里的东西 = hand()）
+   */
   addButton(b: HudButton): void;
   removeButton(id: string): void;
   /** 人物卡开着：这个人头顶一个草帽色的小箭头（卡讲的是画面里的谁）；null = 收起 */
   focus(anchor: Anchor | null, dy?: number): void;
   /**
-   * 瘦身（INTEG-2，review-3 第三节；游戏层开着时 mount.ts 打开，?gamehud=old 不开）：右下的常驻按钮收进一个背包键（按钮变成背包里的书，
-   * keep 的除外）；钱只在变的时候出现（进账闪一下、花钱闪红，3 秒后淡出）；日钟只在开门、收盘、天气变了时出现几秒；背包开着时两样都看得见
+   * 手里的东西（不是场景里拿起来的那种，是别人交给你的：S5 的平板）：没有别的可拿 / 放时，它叠在动作键上面的拿 / 放格里
+   * （locked 1），点那一格 = onTap（拿出来 / 收起）。null = 收起
    */
-  setSlim(on: boolean): void;
-  slim(): boolean;
-  /** 让日钟（+ 日期）冒出来几秒（瘦身时；不瘦身时它一直在） */
-  flashClock(sec?: number): void;
-  /** 背包：开（把收进去的按钮摆成一排书）/ 关 / 开着没 */
-  bag: { open(): void; close(): void; isOpen(): boolean };
+  hand(item: HandItem | null): void;
+  /**
+   * 世界符号（游戏层的注意力预算已经挑好的：头顶 ≤ 3、屏幕边 ≤ 2）：用界面自己"有活的泡"的画法画（实心、带尾巴、慢慢跳，
+   * 物品图标 / "!"（草帽色）/ "?" / "$" 画在泡里）、屏幕边的指示用 makeEdge。给了以后界面自己的"有活"、"在找你"
+   * 跟它合成一个预算（同一个人只画一个，合计不超过上限）。null = 不接
+   */
+  signs(fn: (() => readonly HudSign[]) | null): void;
+  /** 静场（host.hush）：名册、地图键压暗、按了没反应（三键不藏，locked 1） */
+  lock(on: boolean): void;
   readonly root: HTMLElement;
+}
+
+/** 手里的东西（hand()） */
+export interface HandItem {
+  id: string;
+  icon: IconId | string;
+  label: string;
+  onTap(): void;
+  /** 按下去的样子（拿出来了） */
+  on?(): boolean;
+}
+
+/** 世界符号（signs()）：一个已经过了预算的标记 */
+export interface HudSign {
+  key: string;
+  /** 头顶（画面里）还是屏幕边（画面外） */
+  where: 'head' | 'edge';
+  /** 头顶那一点的世界坐标（已经加了高度）；null = 这一帧看不见 */
+  at(): THREE.Vector3 | null;
+  /** 物品图标 id（registerIcons 登记的也行）或 '!' '?' '$' */
+  icon: string;
+  /** 是谁（同一个人在界面自己的"在找你"里也有时只画一个） */
+  obj?: THREE.Object3D | null;
 }
 
 /** 活的名字 → 图标（场景的互动点只给中文名字；挑不出来就是一只手 = 动手） */
@@ -416,6 +443,71 @@ function jobCanvas(id: MoodId): HTMLCanvasElement {
   return c;
 }
 
+/**
+ * 世界符号（游戏层的注意力预算，signs()）：和"有活的泡"同一个泡（15 纹素、实心、带尾巴），里面画物品的小图标，
+ * 或者 "!"（有人找你：草帽色 + 墨边，locked 4 许"在找你"用草帽色）、"?"（有话说）、"$"（有钱可收）。
+ */
+const SIGN_ROWS: Record<string, string[]> = {
+  '!': ['.KKK.', 'KXXXK', 'KXXXK', 'KXXXK', 'KXXXK', '.KXK.', '.KXK.', '..K..', '.KKK.', 'KXXXK', '.KKK.'],
+  '?': ['.KKKK.', 'KK..KK', '....KK', '...KK.', '..KK..', '..KK..', '......', '..KK..', '..KK..'],
+  $: ['..K..', '.KKKK', 'K.K..', '.KKK.', '..K.K', 'KKKK.', '..K..'],
+};
+function signBubble(icon: string): HTMLCanvasElement {
+  const n = 15;
+  const c = document.createElement('canvas');
+  c.width = n;
+  c.height = n + 4;
+  const g = c.getContext('2d') as CanvasRenderingContext2D;
+  const put1 = (x: number, y: number, col: number) => {
+    g.fillStyle = hex(col);
+    g.fillRect(x, y, 1, 1);
+  };
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const corner = (x === 0 || x === n - 1) && (y === 0 || y === n - 1);
+      if (corner) continue;
+      put1(x, y, x === 0 || y === 0 || x === n - 1 || y === n - 1 ? INK : CREAM);
+    }
+  const m = Math.floor(n / 2);
+  for (let k = 0; k < 3; k++)
+    for (let x = m - 2 + k; x <= m + 2 - k; x++) put1(x, n - 1 + k, x === m - 2 + k || x === m + 2 - k ? INK : CREAM);
+  put1(m, n + 2, INK);
+  put1(m, n + 3, INK_SHADOW);
+  const own = SIGN_ROWS[icon];
+  const sp = own ? null : miniSpriteOf(icon);
+  const rows = own ?? sp?.rows ?? [];
+  const w = Math.max(0, ...rows.map((r) => r.length));
+  const ox = 1 + Math.floor((n - 2 - w) / 2);
+  const oy = 1 + Math.floor((n - 2 - rows.length) / 2);
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x];
+      if (ch === '.') continue;
+      const col = own ? (ch === 'X' ? STRAW : INK) : (sp?.keys?.[ch] ?? KEYS[ch]);
+      if (col === undefined) continue;
+      put1(x + ox, y + oy, own ? col : tameColor(col));
+    }
+  });
+  return c;
+}
+/** 屏幕边指示里的小图（世界符号）：泡里那个图标单拿出来（墨描边） */
+function signArt(icon: string): HTMLCanvasElement {
+  const own = SIGN_ROWS[icon];
+  if (!own) return spriteCanvas(tame(miniSpriteOf(icon)), `sign-${icon}`, true, CREAM);
+  const c = document.createElement('canvas');
+  c.width = Math.max(...own.map((r) => r.length));
+  c.height = own.length;
+  const g = c.getContext('2d') as CanvasRenderingContext2D;
+  own.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === '.') continue;
+      g.fillStyle = hex(row[x] === 'X' ? STRAW : icon === '!' ? INK : CREAM);
+      g.fillRect(x, y, 1, 1);
+    }
+  });
+  return c;
+}
+
 /** 开局提示的手指（指尖朝上，奶油色，墨描边）：指尖在 (4, 1)（描边以后） */
 function fingerCanvas(): HTMLCanvasElement {
   return spriteCanvas(
@@ -642,12 +734,16 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     clock: () => spriteCanvas(tame(GLYPH.clock), 'gain-clock', true, CREAM),
     heart: () => spriteCanvas(tame(GLYPH.heart), 'gain-heart', true, CREAM),
     heartOff: () => spriteCanvas(tame(GLYPH.heartOff), 'gain-heartOff', true, CREAM),
+    star: () => spriteCanvas(miniSpriteOf('star'), 'gain-star', true, CREAM),
+    starOff: () => spriteCanvas(miniSpriteOf('starOff'), 'gain-starOff', true, CREAM),
   };
   const gainIcon = (id: Gain['icon']): HTMLCanvasElement =>
     GAIN_ICON[id]?.() ??
-    (id in ICONS
-      ? icon(id as IconId)
-      : spriteCanvas(tame(MOODS[id as MoodId] ?? MOODS['!']), `gain-${id}`, true, CREAM));
+    (id in ICONS || hasIcon(id)
+      ? icon(id)
+      : id in MOODS
+        ? spriteCanvas(tame(MOODS[id as MoodId]), `gain-${id}`, true, CREAM)
+        : spriteCanvas(tame(miniSpriteOf(id)), `gain-mini-${id}`, true, CREAM));
   /** 在哪儿挣的：那里冒一枚小金币，往上飘 1 秒就没（不写数） */
   const burstEl = document.createElement('div');
   burstEl.className = 'pxh-burst';
@@ -726,8 +822,6 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   const addButton = (bd: HudButton) => {
     removeButton(bd.id);
     allBtns.push(bd);
-    // 瘦身时：收进背包（成为一本书），右下只有背包键 + keep 的
-    if (slim && !bd.keep) return;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'pxh-btn pxh-fixed';
@@ -753,7 +847,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       b.classList.remove('down');
       const long = performance.now() - t0 >= LONG_MS;
       if (long) showSign(tl(bd.label), 600);
-      if (fire && !long) bd.onTap();
+      if (fire && !long && !locked) bd.onTap();
     };
     b.addEventListener('pointerup', () => up(true));
     b.addEventListener('pointercancel', () => up(false));
@@ -762,7 +856,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     b.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        bd.onTap();
+        if (!locked) bd.onTap();
       }
     });
     fixRow.prepend(b);
@@ -772,41 +866,12 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     if (i >= 0) allBtns.splice(i, 1);
     fixRow.querySelector(`.pxh-btn[data-id="${id}"]`)?.remove();
   };
-  let slim = false;
   for (const bd of o.buttons ?? []) addButton(bd);
-
-  // ── 背包（瘦身时右下唯一常驻的键；INTEG-2） ──
-  const bag = createBag(root, (open) => document.body.classList.toggle('pxh-bagopen', open));
-  const bagBtn: HudButton = {
-    id: '__bag',
-    icon: 'bag',
-    label: t('bag'),
-    onTap: () => (bag.isOpen() ? bag.close() : openBag()),
-    pressed: () => bag.isOpen(),
-    keep: true,
-  };
-  /** 书的顺序：钥匙串、日志、人物簿、地图、进度本，别的（平板……）排在后面 */
-  const BOOK_ORDER = ['s3:keys', 'log', 'roster', 'map', 'progress'];
-  function openBag() {
-    const books = allBtns
-      .filter((b) => !b.keep)
-      .map((b) => ({ id: b.id, icon: b.icon, label: tl(b.label), onTap: b.onTap }))
-      .sort((a, b) => {
-        const ia = BOOK_ORDER.indexOf(a.id);
-        const ib = BOOK_ORDER.indexOf(b.id);
-        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-      });
-    bag.open(books);
-  }
-  /** 重新摆右下的常驻按钮（瘦身开关时） */
-  const relayout = () => {
-    const list = [...allBtns];
-    fixRow.replaceChildren();
-    allBtns.length = 0;
-    for (const bd of list) if (bd.id !== '__bag') addButton(bd);
-    if (slim) addButton(bagBtn);
-    else removeButton('__bag');
-  };
+  /** 静场（lock）：名册、地图按了没反应、压暗 */
+  let locked = false;
+  /** 手里的东西（hand()）：拿 / 放格里没有场景的东西时放它 */
+  let held: HandItem | null = null;
+  const HELD = '\u0000held:';
 
   // 动作键（按住干活）、拿 / 放：和名册、地图一样只有图标 + 奶油贴纸边，不要底板。有活的靠右排：
   // 动作键永远在最右（最顺手），拿 / 放在它左边；只有一个活时它就在最右格。按着干活时贴纸边变金、图标两格一跳
@@ -886,6 +951,11 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       pick.b.setPointerCapture(e.pointerId);
     } catch {}
     pick.b.classList.add('down');
+    // 拿 / 放格里是手里的东西（hand()）：点 = 拿出来 / 收起
+    if (wasPick.startsWith(HELD)) {
+      held?.onTap();
+      return;
+    }
     const src = play.handoff.heldSource();
     if (src) hand = { id: e.pointerId, x0: e.clientX, y0: e.clientY, src, on: false };
     else play.pick();
@@ -907,7 +977,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     if (h.on) {
       if (e.type === 'pointerup') play.handoff.end(e.clientX, e.clientY);
       else play.handoff.cancel();
-    } else if (e.type === 'pointerup') play.pick();
+    } else if (e.type === 'pointerup' && !wasPick.startsWith(HELD)) play.pick();
   };
   pick.b.addEventListener('pointerup', pickUp);
   pick.b.addEventListener('pointercancel', pickUp);
@@ -1037,6 +1107,12 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   }
   const seekEdge = makeEdge((id) => seekersOf(play)?.go(id));
   const jobEdge = makeEdge();
+  // 世界符号（游戏层的注意力预算，signs()）：屏幕边最多 2 个，和上面两个合计也不超过 2
+  const signEdges = [makeEdge(), makeEdge()];
+  let signsFn: (() => readonly HudSign[]) | null = null;
+  /** 这一帧世界符号占了谁（同一个人"在找你"的点不再画）、占了几个屏幕边 */
+  const signObjs = new Set<THREE.Object3D>();
+  let signEdgeN = 0;
   // 有人在找你，他在画面里：头顶一个草帽色小点；在别的图：名册键上的点（seekAway）
   const seekDot = document.createElement('div');
   seekDot.className = 'pxh-mark pxh-seekdot';
@@ -1074,7 +1150,9 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       }
     }
     seekAway = away;
-    seekDot.hidden = !inView || !!focusV;
+    // 世界符号已经在他头上画了（游戏层的 "!"）：小点不再画一遍
+    const dup = !!inView && list.some((s) => s.id === inView?.id && !!s.obj && signObjs.has(s.obj));
+    seekDot.hidden = !inView || !!focusV || dup;
     if (inView) {
       // 还剩多久：每 1/16 重画一次
       const left = seekersOf(play)?.left?.(inView.id) ?? null;
@@ -1086,7 +1164,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     }
     if (inView)
       seekDot.style.transform = `translate(${Math.round(inView.x - seekDot.offsetWidth / 2)}px, ${Math.round(inView.y - seekDot.offsetHeight)}px)`;
-    if (!edge) seekEdge.hide();
+    if (!edge || signEdgeN >= 2) seekEdge.hide();
     else {
       const who = edge.who;
       seekEdge.show(
@@ -1097,6 +1175,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         h,
         () => spriteCanvas(headSprite(who), `head-${who.name}-${who.shirt}`, false),
         `${who.name} · ${t('seeking')}`,
+        signEdges[0].dir,
       );
     }
   }
@@ -1108,6 +1187,8 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
   jobsEl.className = 'pxh-moods pxh-jobs';
   root.appendChild(jobsEl);
   const jobEls: { el: HTMLDivElement; cv: HTMLCanvasElement; id: string }[] = [];
+  /** 泡里画的东西：'m:' + 心情字形（界面自己的活）/ 's:' + 世界符号（游戏层） */
+  const bubbleOf = (id: string) => (id.startsWith('m:') ? jobCanvas(id.slice(2) as MoodId) : signBubble(id.slice(2)));
   for (let i = 0; i < JOB_MAX; i++) {
     const el = document.createElement('div');
     el.className = 'pxh-job';
@@ -1170,7 +1251,12 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     placeEl.classList.remove('show');
     void placeEl.offsetWidth;
     placeEl.classList.add('show');
+    // 地名亮着时，画面上沿的别的东西（游戏层的顶部窄条）让开
+    document.body.classList.add('pxh-placing');
+    clearTimeout(placeT);
+    placeT = window.setTimeout(() => document.body.classList.remove('pxh-placing'), sec * 1000);
   }
+  let placeT = 0;
 
   // ── 开局的操作提示：一只手指在总监前面点两下地面（每下一圈波纹），不写字；只第一次开局出（localStorage 记住），
   //    碰一下画面就收。?hint=1 每次都出（截图），?hint=0 不出 ──
@@ -1259,39 +1345,29 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     if (n) put(a.key, keyCanvas(n));
     // 第四轮：活第一次出现也不亮名字（图标就是说明）；名字只在长按时
   };
-  // ── 瘦身：钱只在变的时候冒、日钟只在开门 / 收盘 / 天气变了时冒（INTEG-2） ──
-  let clockTimer = 0;
-  function flashClock(sec = 4) {
-    if (!slim) return;
-    clearTimeout(clockTimer);
-    clockBtn.classList.add('flash');
-    if (sec > 0) clockTimer = window.setTimeout(() => clockBtn.classList.remove('flash'), sec * 1000);
-  }
-  let moneyTimer = 0;
+  // 钱变了：数字闪一下
   let moneyTint = 0;
   let lastMoney: number | null = null;
-  let lastHour = Number.NaN;
-  let lastWeather = '';
   const hud: PixelHud = {
     root,
     iris,
-    bag: { open: () => openBag(), close: () => bag.close(), isOpen: () => bag.isOpen() },
-    slim: () => slim,
-    flashClock,
-    setSlim(on) {
-      if (on === slim) return;
-      slim = on;
-      document.body.classList.toggle('pxh-slim', on);
-      if (!on) bag.close();
-      relayout();
-      if (on) flashClock(5);
-    },
     pop,
     gain,
     place,
     setDebug,
     addButton,
     removeButton,
+    hand(item) {
+      held = item;
+      wasPick = '\u0000';
+    },
+    signs(fn) {
+      signsFn = fn;
+    },
+    lock(on) {
+      locked = on;
+      dock.classList.toggle('locked', on);
+    },
     focus(a, dy = 2.2) {
       focusV = a ? { a, dy } : null;
       if (!a) focusEl.hidden = true;
@@ -1345,21 +1421,10 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
             moneyEl.classList.remove('up', 'down');
             moneyTx.style.color = hex(CREAM);
           }, 700);
-          if (slim) {
-            moneyEl.classList.add('flash');
-            clearTimeout(moneyTimer);
-            moneyTimer = window.setTimeout(() => moneyEl.classList.remove('flash'), 3000);
-          }
         }
         if (m !== null) moneyTx.textContent = m.toLocaleString('en-US');
         lastMoney = m;
       }
-      // 瘦身：开门（6:00）、收盘（22:00）、天气变了 → 日钟冒几秒
-      const hr = ((day.total % 24) + 24) % 24;
-      if (slim && !Number.isNaN(lastHour) && ((lastHour < 6 && hr >= 6) || (lastHour < 22 && hr >= 22))) flashClock(5);
-      if (slim && lastWeather && day.current !== lastWeather) flashClock(4);
-      lastHour = hr;
-      lastWeather = day.current;
       const ui = play.ui();
       // 动作键
       if (ui.use !== wasUse) {
@@ -1378,11 +1443,14 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         use.b.classList.toggle('on', ui.usingNow);
         put(use.ring, plateCanvas(PLATE_ACT, !ui.use, ui.usingNow ? 0xffffff : CREAM));
       }
-      if (ui.pick !== wasPick) {
-        wasPick = ui.pick;
-        pickLabel = ui.pick;
-        setAct(pick, pickLabel, pickIcon(pickLabel));
+      // 拿 / 放格：场景里能拿 / 放的东西优先；没有时放手里的东西（hand()：S5 的平板）
+      const pk = ui.pick || (held ? `${HELD}${held.id}` : '');
+      if (pk !== wasPick) {
+        wasPick = pk;
+        pickLabel = ui.pick || held?.label || '';
+        setAct(pick, pickLabel, ui.pick ? pickIcon(pickLabel) : ((held?.icon ?? 'hand') as IconId));
       }
+      pick.b.classList.toggle('on', !ui.pick && !!held?.on?.());
       for (const b of fixRow.querySelectorAll<HTMLElement>('.pxh-fixed')) {
         const bd = allBtns.find((x) => x.id === b.dataset.id);
         b.classList.toggle('on', !!bd?.pressed?.());
@@ -1422,11 +1490,31 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       // 心情泡：分得出类的台词才出泡（"…"不出），画面里的、离总监近的最多 MOOD_MAX 个；点泡 = 那句话上方一行字
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
-      // 这儿有活：画面里的大泡（离总监近的先，最多 JOB_MAX 个），画面外离得最近的一个 = 屏幕边的指示
+      // 这儿有活：画面里的大泡（离总监近的先，最多 JOB_MAX 个），画面外离得最近的一个 = 屏幕边的指示。
+      // 游戏层的世界符号（signs()，已经过了它的预算）排在前面，界面自己的活补满 JOB_MAX；屏幕边合计 ≤ 2
       {
         play.director.getWorldPosition(dirV);
-        const inV: { p: { x: number; y: number }; d: number; id: MoodId }[] = [];
+        const inV: { p: { x: number; y: number }; d: number; id: string }[] = [];
         let off: { p: { x: number; y: number }; d: number; id: MoodId; key: string } | null = null;
+        const ext = signsFn?.() ?? [];
+        signObjs.clear();
+        let ei = 0;
+        for (const sg of ext) {
+          if (sg.obj) signObjs.add(sg.obj);
+          const wp = sg.at();
+          if (!wp) continue;
+          const p = play.project(wp, w, h);
+          if (sg.where === 'head') {
+            if (inV.length < JOB_MAX) inV.push({ p, d: -1, id: `s:${sg.icon}` });
+          } else if (ei < signEdges.length) {
+            const ic = sg.icon;
+            signEdges[ei].show(sg.key, p.x, p.y, w, h, () => signArt(ic), ic, ei ? signEdges[0].dir : '');
+            ei++;
+          }
+        }
+        for (let k = ei; k < signEdges.length; k++) signEdges[k].hide();
+        signEdgeN = ei;
+        const nExt = inV.length;
         for (const b of ui.bubbles) {
           if (!isJob(b.key) || isSeek(b.key)) continue;
           const wp = anchorAt(b.anchor, b.dy);
@@ -1435,21 +1523,22 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
           const p = play.project(wp, w, h);
           const mid = moodOf(b.text);
           const id: MoodId = mid === '…' ? '!' : mid;
-          if (p.x > 8 && p.x < w - 8 && p.y > 24 && p.y < h - 8) inV.push({ p, d, id });
+          if (p.x > 8 && p.x < w - 8 && p.y > 24 && p.y < h - 8) inV.push({ p, d, id: `m:${id}` });
           else if (!off || d < off.d) off = { p, d, id, key: b.key };
         }
-        inV.sort((a, b) => a.d - b.d);
+        const own = inV.splice(nExt).sort((a, b) => a.d - b.d);
+        inV.push(...own);
         jobEls.forEach((je, i) => {
           const c = inV[i];
           je.el.hidden = !c;
           if (!c) return;
           if (je.id !== c.id) {
             je.id = c.id;
-            put(je.cv, jobCanvas(c.id));
+            put(je.cv, bubbleOf(c.id));
           }
           je.el.style.transform = `translate(${Math.round(c.p.x - (je.cv.width * S) / 2)}px, ${Math.round(c.p.y - je.cv.height * S)}px)`;
         });
-        if (!off) jobEdge.hide();
+        if (!off || signEdgeN + (seekEdge.dir ? 1 : 0) >= 2) jobEdge.hide();
         else {
           const mid = off.id;
           jobEdge.show(
@@ -1460,7 +1549,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
             h,
             () => spriteCanvas(tame(MOODS[mid]), `job-${mid}`, false),
             mid,
-            seekEdge.dir,
+            seekEdge.dir || signEdges[0].dir,
           );
         }
       }

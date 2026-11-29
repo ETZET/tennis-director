@@ -989,31 +989,6 @@ export function presentStalls(host: GameHost): void {
     }
     return false;
   });
-  // 达斯蒂的人物卡上一行（只在老界面 ?gamehud=old；新界面"买一份"在他的圆环里、窗口的动作键上）
-  if (host.params.get('gamehud') === 'old')
-    cast?.cardRow((pid) => {
-      const id = STALLS.find((k) => STALL_DEFS[k].who === pid);
-      if (!id || STALL_DEFS[id].need.kind !== 'treats' || view(g, id).tier > 0) return null;
-      const { have, want } = needProgress(g, id);
-      if (have >= want) return null;
-      const n = STALL_DEFS[id].need;
-      return {
-        icon: 's9-treat',
-        text: canTreat(g, id) ? TXT.treatRow(have) : TXT.tomorrow,
-        buttons: canTreat(g, id)
-          ? [
-              {
-                id: 's9-buy',
-                icon: 's9-treat',
-                label: TXT.buyOne,
-                gives: [{ icon: 'coin', value: n.kind === 'treats' ? -n.price : 0 }],
-                onTap: () => void doTreat(id),
-              },
-            ]
-          : undefined,
-      };
-    });
-
   host.onRegion((rid, v) => {
     for (const id of STALLS) if (STALL_DEFS[id].scene === rid) build(id, v);
   });

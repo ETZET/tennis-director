@@ -412,7 +412,7 @@ export function presentKeys(host: GameHost): void {
     } else if (has(g, 'grounds')) spawnMachine();
   };
 
-  // ── 钥匙串（背包里的书）：只放拿到的；不写还差几把、不写去哪拿、不画箭头（review-3 S3）──
+  // ── 钥匙串（地图卡底下一排）：只放拿到的；不写还差几把、不写去哪拿、不画箭头（review-3 S3）──
   const ring = mountRing(host);
 
   // ── 拿到钥匙：那样东西弹开；给钥匙的人当面说两句能开什么（关键词标红），当天再有一个会员来请你用它 ──

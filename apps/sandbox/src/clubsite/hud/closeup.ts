@@ -537,11 +537,14 @@ export function openCloseup(spec: CloseupSpec): Promise<CloseupResult> {
       if (fin) return;
       fin = true;
       openOnes.delete(finish);
+      document.body.classList.toggle('k2-closeup', openOnes.size > 0);
       shade.remove();
       res({ ok, ...(built?.state() ?? { checked: [], signed: [], taken: [], knobs: {} }) });
     };
     built = buildCloseup(spec, finish);
     openOnes.add(finish);
+    // 开着时右下三键和日钟压暗（像素界面的 style.ts）
+    document.body.classList.add('k2-closeup');
     const btns = div('k2c-btns');
     if (spec.confirm) btns.appendChild(roundBtn('ok', () => finish(true)));
     btns.appendChild(roundBtn('x', () => finish(false)));

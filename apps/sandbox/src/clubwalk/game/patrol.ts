@@ -6,7 +6,7 @@
 //   三片场上那组人，离总监最近的那个人头上一个平板图标（有这件活）。点他 = 圆环：对话 / 查平板（他们正在打一分时：现在查 / 等一分）。
 //   查平板：总监走到他跟前看一眼（手环、鞋底、狗），平板和提醒单一起递到手上——平板只写事实（订场、登记几人、每个人一排格子、会籍到哪天，过了红字），
 //   提醒单上勾违规（每项只写罚款数），右下交单：一项没勾 = 放过（手），勾了 = 开单（✓）。点人 → 查平板 → 勾 → 交单，四下。
-//   手里拿着平板（背包里那本书 / 经理刚交的）时点组里的人，直接走过去开平板（工具决定手指做什么），三下；动作键也是"查平板"（Interactable.tool）。
+//   手里拿着平板（拿 / 放格里那块 / 经理刚交的）时点组里的人，直接走过去开平板（工具决定手指做什么），三下；动作键也是"查平板"（Interactable.tool）。
 //   后果由人当场说一句、一个表情（host.say）：被开单的"我讨厌吃罚单"，放过的"谢了，总监"，排队的人嘀咕；开错了他嚷出真相。
 //   一单开完一个完成小块（罚款 + 不带数字的条）；升阶段时老场地经理又来一趟，说一句。第二天的后果照旧走来访。
 import * as THREE from 'three';
@@ -239,7 +239,7 @@ export function presentPatrol(host: GameHost): void {
     facing.set(obj, simT + sec);
   };
 
-  // ── 平板：手里的工具（经理当面交的；之后在背包里一本书，点了拿出来 / 收起来） ──
+  // ── 平板：手里的工具（经理当面交的；之后是"手里的东西"：叠在动作键上面的拿 / 放格里，点了拿出来 / 收起来，locked 1） ──
   function giveTablet() {
     if (!ctx) return;
     play.item('s5:tablet')?.remove();
@@ -268,7 +268,7 @@ export function presentPatrol(host: GameHost): void {
   const addBook = () => {
     if (bookAdded) return;
     bookAdded = true;
-    hud.addButton({ id: 's5:tablet', icon: 's5-tablet', label: TXT.book, onTap: toggle, pressed: out });
+    hud.hand({ id: 's5:tablet', icon: 's5-tablet', label: TXT.book, onTap: toggle, on: out });
   };
   if (briefed(game)) addBook();
   // 拿着平板时：场景里的人不抢动作键、点屏幕不选人（点组里的人 = 巡查）
@@ -297,7 +297,7 @@ export function presentPatrol(host: GameHost): void {
     TXT.brief.forEach((line, i) => {
       setTimeout(() => host.say(who, line, i === TXT.brief.length - 1 ? 'happy' : undefined, { sec: 3 }), i * 3100);
     });
-    // 第一句的时候把平板塞到总监手里（手里空着才塞），讲完收进背包（一本书）：手不一直占着，要用时圆环里"查平板"自己会拿出来
+    // 第一句的时候把平板塞到总监手里（手里空着才塞），讲完收起来（拿 / 放格里）：手不一直占着，要用时圆环里"查平板"自己会拿出来
     let lent = false;
     setTimeout(() => {
       lent = fresh && !play.held();

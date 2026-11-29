@@ -41,6 +41,7 @@ import { injectCastCss } from './style';
 import { ACTIVITY_NAME, TXT } from './text';
 
 export type { LiveLike } from './bind';
+export { type SelfCardSpec, type SelfLog, type SelfRow, setSelfCard } from './pxself';
 
 type DresserOpts = Parameters<typeof createDresser>[0];
 
@@ -151,7 +152,8 @@ export interface CastMount {
   learned(id: string): readonly LearnedEntry[];
   /**
    * 点屏幕上的人（INTEG-2）：给了 fn，点中一个人时先问它（id、他的 Object3D）；返回 true = 游戏层接了（出圆环），
-   * 总监照样走到他跟前、到了只转身，不再冒上方那行字；返回 false / 不给 = 原来的（上方那行字，再点一次开卡）。返回移除函数
+   * 总监照样走到他跟前、到了只转身；上方那行字（小人头 + 名字 + 一句）照样冒，只是点它不开卡（卡在圆环里）。
+   * 返回 false / 不给 = 原来的（上方那行字，再点一次开卡）。返回移除函数
    */
   onTapPerson(fn: (id: string, obj: THREE.Object3D) => boolean): () => void;
   /** 他此刻自己的一句话（按性子、在干什么挑的台词；点人时那句）；不认识 / 没有 = '' */
@@ -517,7 +519,7 @@ export function mountCast(o: MountCastOpts): CastMount {
     return { name: shortName(p), hair: HAIR[lk.hair][1], skin: SKIN[lk.skin][0], shirt: CLOTH[lk.shirt][0] };
   }
   /** 点人：画面上方一行字（名字 + 他自己的一句话）；那行字还在的时候再点他一次（或点那行字）= 开卡片 */
-  function peekAt(id: string, b: Bound) {
+  function peekAt(id: string, b: Bound, ringed = false) {
     const p = CAST.get(id);
     if (!p || !o.peek) return;
     const now = nowOf(id);
@@ -529,7 +531,8 @@ export function mountCast(o: MountCastOpts): CastMount {
       title: shortName(p),
       line: now.thought || '……',
       sec: 6,
-      onTap: () => card.open(id, nearList()),
+      // 游戏层出了圆环（ringed）：人物卡在圆环第一格里，这一行只是他的话，点它不开卡（一班里、静场时也不会误开）
+      onTap: ringed ? undefined : () => card.open(id, nearList()),
     });
   }
   /** 从场景里点开时，◀ ▶ 在附近的人里切换（按远近） */
@@ -621,9 +624,9 @@ export function mountCast(o: MountCastOpts): CastMount {
       }
       if (best) {
         const bb = binder.objOf(best);
-        // 游戏层接了（点人出圆环）：不冒上方那行字，照样走过去
+        // 游戏层接了（点人出圆环）：上方那行字（小人头 + 名字 + 一句）和圆环一起出，照样走过去
         const took = !!bb && !!tapHook?.(best, bb.obj);
-        if (bb && o.peek && !took) peekAt(best, bb);
+        if (bb && o.peek) peekAt(best, bb, took);
         if (walkTo(best, true)) return;
       }
     }

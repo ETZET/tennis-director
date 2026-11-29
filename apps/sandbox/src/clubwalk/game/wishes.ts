@@ -36,7 +36,6 @@ import {
   peekWish,
   portion,
   postName,
-  reasonOf,
   recognize,
   reloadParty,
   type S7State,
@@ -166,8 +165,6 @@ export function presentWishes(host: GameHost): void {
   const later: { t: number; obj: THREE.Object3D; text: string; mood?: string }[] = [];
   const sayLater = (obj: THREE.Object3D, text: string, mood?: string, sec = 2.9) =>
     later.push({ t: sec, obj, text, mood });
-  /** 老界面（?gamehud=old）：点人不出圆环，S7 还在人物卡那一行里 */
-  const oldHud = host.params.get('gamehud') === 'old';
   const tv = new THREE.Vector3();
   const objPos = (o: THREE.Object3D) => o.getWorldPosition(tv);
   const distTo = (o: THREE.Object3D) => {
@@ -426,9 +423,6 @@ export function presentWishes(host: GameHost): void {
     };
   }
 
-  // ── 人物卡的一行（cast.cardRow）：他为什么想做什么 + 陪他去 / 叫他过来（跟着的人：让他回去） ──
-  /** 关人物卡（卡上没有关的接口：发一个 Esc，演员表那边按 Esc 关最上面的卡） */
-  const closeCard = () => dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
   /** 岗位前在等的人（不算跟着的） */
   function waitingAt(x: number, z: number, self: string): { id: string; obj: THREE.Object3D; kind: string }[] {
     return (cast?.bound() ?? []).filter((b) => {
@@ -437,71 +431,6 @@ export function presentWishes(host: GameHost): void {
       return Math.hypot(p.x - x, p.z - z) < 7;
     });
   }
-  if (oldHud)
-    cast.cardRow((id) => {
-      const person = cast?.person(id);
-      if (!eligible(person)) return null;
-      // 跟着的人：做到哪了 + 让他回去
-      if (party(g).includes(id)) {
-        const v = peekWish(g, id);
-        const w = v?.wish;
-        return {
-          icon: w?.icon ?? 's7.heart',
-          text: w ? reasonOf(person, w, minute()) : TXT.full,
-          buttons: [
-            {
-              id: 'back',
-              icon: 'hand',
-              label: TXT.back(name(id)),
-              gives: isAway(g, id) ? [{ icon: 's7.closed', value: TXT.reopen }] : undefined,
-              onTap: () => {
-                dismiss(g, id, 'sent');
-                closeCard();
-              },
-            },
-          ],
-        };
-      }
-      const v = hear(g, person);
-      if (v.full) return { icon: 's7.heart', text: TXT.full };
-      if (v.tired) return { icon: 's7.zzz', text: TXT.tired };
-      const w = v.wish;
-      if (!w) return null;
-      const obj = cast?.objOf(id) ?? null;
-      const near = !!obj && distTo(obj) <= NEAR_CARD;
-      if (near) meetPerson(g, person);
-      const met = near || !!s7().people[id]?.met;
-      // 当面 → 陪他去；远远的、见过面 → 叫他过来（他离岗）；远远的、没见过 → 陪他去 = 先走过去，到了再带上
-      const call = !near && met;
-      const can = canInvite(g, person, !call);
-      let text = reasonOf(person, w, minute());
-      if (can.why === 'party') text += ` · ${TXT.partyFull}`;
-      if (can.why === 'night') text += ` · ${TXT.night}`;
-      if (!can.ok) return { icon: w.icon, text };
-      // 按钮上只写总监现在付的（review-2 第 0 条）：吃的钱。离岗的后果（岗位关门、摊前的人扑空）由世界演：
-      // 他喊"收摊！"、盖布，摊前的人张望、抱怨、走掉，第二天有人来找你
-      const gives: { icon: string; value: number | string }[] = [];
-      if (w.kind === 'eat' && w.cost) gives.push({ icon: 'coin', value: -w.cost * w.need });
-      return {
-        icon: w.icon,
-        text,
-        buttons: [
-          {
-            id: 'go',
-            icon: call ? 'hand' : 's7.heart',
-            label: call ? TXT.call(name(id)) : TXT.go(name(id)),
-            gives,
-            onTap: () => {
-              const o = cast?.objOf(id) ?? obj;
-              closeCard();
-              if (!o) return;
-              if (call || distTo(o) <= NEAR_CARD) take(person, o, !call);
-              else walkOver(id, o);
-            },
-          },
-        ],
-      };
-    });
 
   // ── 点他 = 圆环（review-3 S7）：对话 / 陪着（远处见过面的：叫过来）/ 请客 / 让他走（跟着的人才有）。
   //    他想做的事不写在卡上：圆环一出来，他头上冒一句（"想喝*冰柠檬水*"）；累了、没空也由他自己说。按钮不写好感、不写几件 ──

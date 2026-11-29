@@ -1,9 +1,9 @@
 // ?kitsheet=1 组件画廊里 INTEG-2 的几格（插在最上面）：世界符号、点人的圆环、顶部窄条三种、完成小块、当场的一句、手的特写四种、背包里的书。
 // 特写那几格是真的能玩的（勾、签、拖、拧），评判和截图用。
 import { buildCloseup, type CloseupSpec } from './closeup';
-import { iconSpriteOf, miniSpriteOf } from './icons';
+import { miniSpriteOf } from './icons';
 import { buildDone, buildSay, buildStrip, k2view, ringDisc, ringRadius, type StripSpec } from './kit2';
-import { bookCanvas, circleLine, signCanvas } from './kit2-draw';
+import { circleLine, signCanvas } from './kit2-draw';
 import { ringAngles } from './kit2-logic';
 import { hudScale } from './scale';
 import { spriteCanvas } from './sprite';
@@ -210,17 +210,4 @@ export function showKit2Gallery(): void {
     div('stage col', ...specs.map(([sp, c]) => cell(buildCloseup(sp, noop).el, c))),
   );
   for (const b of gal.querySelectorAll<HTMLElement>('#kit-s-closeup .k2c-board')) b.classList.add('inline');
-
-  // 背包里的书
-  const books = div('books');
-  for (const [id, icon] of [
-    ['s3:keys', 's3-ring'],
-    ['log', 'log'],
-    ['roster', 'roster'],
-    ['map', 'map'],
-    ['progress', 'progress'],
-  ])
-    books.appendChild(div('b', k2view(bookCanvas(id, icon)), cap(id)));
-  const bagIcon = k2view(spriteCanvas(iconSpriteOf('bag'), 'kit-bag', true, 0xfff0c4));
-  sec('bag', '背包（右下唯一的键）和里面的书', div('stage', cell(bagIcon, 'bag'), books));
 }

@@ -1,18 +1,16 @@
 // 点人的圆环（INTEG-2，review-3 第二节第 2 条）：点一个人，他身边出一圈图标（≤ 4 个，不写字，按住看名字）。
-// "对话"永远第一格：点了他当场说一句（自己的台词，白气泡），那一格换成"人物卡"，再点才开人物大卡（人物卡不再是点人的默认结果）。
+// 第 0 波合 main：点人时 main 的那一行（日钟下面：小人头 + 名字 + 他的一句，locked 11）和圆环一起出 —— 他的话已经在那一行里了，
+// 所以圆环第一格从"对话"改成"人物卡"（点了开人物大卡）。玩法登记了自己的 'talk'（S6 的"问"）就占第一格，人物卡挪到后面。
 // 别的玩法往圆环里登记（host.ringItem）：巡查的"查平板"、穿线台的"看拍子"、S7 的"陪着 / 请客 / 让他走"……按 priority 补满 4 个。
-// 点屏幕上的人默认走这里（演员表的 onTapPerson）；?gamehud=old 时不接，还是老样子（上方一行字，再点开卡）。
+// 点屏幕上的人默认走这里（演员表的 onTapPerson）。
 import type * as THREE from 'three';
 import type { CastMount } from '../../clubsite/castui';
 import type { Kit2, RingMenuItem } from '../../clubsite/hud/kit2';
-import { moodOf } from '../../clubsite/hud/mood';
 import type { RingItem, RingWho } from './host';
 import { pickRing, RING_TALK } from './integ-logic';
 
 const TXT = {
-  talk: '对话',
   card: '人物卡',
-  quiet: '……',
 };
 
 export interface RingMount {
@@ -26,8 +24,6 @@ export function createRing(o: {
   kit2: Kit2;
   cast: CastMount | null;
   say(who: string | THREE.Object3D, text: string, mood?: string): void;
-  /** 点人默认出圆环（新界面）；false = 只给玩法自己调 host.ring */
-  onTap: boolean;
   /** 静场中（host.hush）：点人不出圆环 */
   hushed?(): boolean;
   /** 真的开人物卡（圆环里选了"人物卡"）：mount 把 cast.open 包了一层（玩法自己开 = 出圆环、一班里不开），这里用没包的 */
@@ -37,23 +33,14 @@ export function createRing(o: {
   const providers = new Map<string, (who: RingWho) => RingItem | null>();
   let last: string[] = [];
 
-  /** 默认的"对话"：他说一句 → 这一格换成"人物卡"，再点开卡 */
-  const talkItem = (id: string): RingItem => ({
-    id: RING_TALK,
-    icon: 'talk',
-    label: TXT.talk,
+  /** 默认的第一格："人物卡"（点了开人物大卡） */
+  const cardItem = (id: string, rid = RING_TALK, priority?: number): RingItem => ({
+    id: rid,
+    icon: 'roster',
+    label: TXT.card,
+    priority,
     pick: () => {
-      const line = cast?.lineOf(id) || TXT.quiet;
-      const m = moodOf(line);
-      o.say(id, line, m === '…' ? undefined : m);
-      return {
-        id: 'card',
-        icon: 'roster',
-        label: TXT.card,
-        pick: () => {
-          o.openCard(id);
-        },
-      };
+      o.openCard(id);
     },
   });
 
@@ -72,7 +59,7 @@ export function createRing(o: {
       let list: RingItem[];
       if (items) list = items;
       else {
-        list = w.id ? [talkItem(w.id)] : [];
+        list = w.id ? [cardItem(w.id)] : [];
         for (const [pid, fn] of providers) {
           try {
             const it = fn(w);
@@ -81,9 +68,12 @@ export function createRing(o: {
             console.error(`[game] ring item ${pid} failed`, e);
           }
         }
-        // 登记了 'talk' 的顶掉默认的对话
+        // 登记了 'talk' 的（S6 的"问"）占第一格，人物卡挪到后面（priority 25：在玩法的动作前面、来访的 "!" 后面）
         const own = list.filter((x) => x.id === RING_TALK);
-        if (own.length > 1) list = list.filter((x, i) => x.id !== RING_TALK || i > 0);
+        if (own.length > 1 && w.id) {
+          list = list.filter((x, i) => x.id !== RING_TALK || i > 0);
+          list.push(cardItem(w.id, 'card', 25));
+        }
       }
       const pick = pickRing(list);
       if (!pick.length) return;
@@ -99,7 +89,7 @@ export function createRing(o: {
     debug: () => ({ open: kit2.ringOpen(), providers: [...providers.keys()], last }),
   };
 
-  if (o.onTap && cast)
+  if (cast)
     cast.onTapPerson((id) => {
       // 静场时：点人什么都不出（也不冒上方那行字）
       if (o.hushed?.()) return true;
