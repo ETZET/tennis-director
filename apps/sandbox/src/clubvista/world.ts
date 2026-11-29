@@ -28,7 +28,7 @@ const INDOOR: DayLook = {
   lamps: 0,
 };
 
-import { createWaySigns, mountPixelHud, type PixelHud, type WaySign } from '../clubsite/hud';
+import { createWaySigns, mountPixelHud, type PixelHud, pickWays, type WayCand, type WaySign } from '../clubsite/hud';
 import { type Hud, mountPlay, type Play, type Shape } from '../clubsite/play';
 import { snapDelta, ViewLerp } from '../clubsite/play/smooth';
 import { SCHEMES, schemeById } from '../clubsite/render/palettes';
@@ -36,9 +36,11 @@ import { mountPaletteSwitcher } from '../clubsite/render/palettes/switcher';
 import { PixelPipeline } from '../clubsite/render/pipeline';
 import { CLOUD_N } from '../clubsite/render/toon';
 import { type BuiltMap, buildMap, createKit } from './build';
+import { exitIn, interiorView, type Rect } from './cover';
 import type { SharedUniforms } from './ctx';
 import { vista } from './grade';
 import { mountVistaLife, prepareLife, type VistaLife } from './life';
+import type { Exit } from './mapdef';
 import { MAP_GAP, MAPS } from './maps';
 import { SPECS } from './placeholders';
 import { CAST_SCENE, mapName } from './text';
@@ -187,10 +189,26 @@ export function mountVista(hooks: VistaHooks = {}) {
     }
   }
   setClouds(cur);
+  /** 室内图的镜头范围（cover.ts：整片画得到东西的矩形；地面高 0 时的画面行）；室外图 = null */
+  const inners = new Map<BuiltMap, Rect | null>();
+  const innerOf = (m: BuiltMap) => {
+    if (!inners.has(m)) inners.set(m, interiorView(m.def));
+    return inners.get(m) ?? null;
+  };
+  /** 出口的触发点（本图坐标）：室内图墙外的出口挪到镜头范围边上（门洞里），见 cover.ts 的 exitIn */
+  const exitAt = (m: BuiltMap, ex: Exit) => exitIn(ex, innerOf(m));
   const viewOf = (m: BuiltMap) => {
+    // 室内图（CAMFIX 2026-11-29）：镜头不出图边 —— 夹在画得到东西的矩形里，不往外放（外面是黑的）；比一屏还窄的方向 clampCam 自己居中。
+    // 镜头跟着总监抬高（楼梯平台）时画面往北挪同样多：范围也跟着挪
+    const iv = innerOf(m);
+    if (iv) {
+      const ty = pipe.rig.target.y;
+      return { x0: iv.x0 + m.ox, x1: iv.x1 + m.ox, z0: iv.z0 + ty, z1: iv.z1 + ty };
+    }
     const v = m.def.view ?? { x0: 0, x1: m.def.W, z0: 0, z1: m.def.D };
-    // 近镜头（一屏 7 米）：镜头范围往外放一点，总监走到图边（出口、门口）时离画面边至少 1.6 米（横）/ 2.5 米（纵），
-    // 不被"镜头不出图"夹到画面边上（夹到边上手指没地方往门那边按）。远镜头（≥ 12 米）照原来的范围
+    // 室外图，近镜头（一屏 7 米）：镜头范围往外放一点，总监走到图边（出口、门口）时离画面边至少 1.6 米（横）/ 2.5 米（纵），
+    // 不被"镜头不出图"夹到画面边上（夹到边上手指没地方往门那边按）。远镜头（≥ 12 米）照原来的范围。
+    // 室外图的地面台面（'ground'）都铺得比 view 大一圈，放出去看到的还是这张图的地，不是黑（camfix.mjs 量过 12 点 0%）
     const near = Math.max(0, Math.min(1, (12 - camM) / 5));
     const short = Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight) || 390);
     const halfW = ((canvas.clientWidth || 390) / short) * camM * 0.5;
@@ -332,7 +350,9 @@ export function mountVista(hooks: VistaHooks = {}) {
   }
   /** 换图的回调（游戏层的 host.onMap） */
   const mapFns = new Set<(id: string) => void>();
-  // 出口的小箭头（clubsite/hud/waysign.ts）：离出口 9 米以内，出口那里冒一个往外指的小箭头（不写字）；走开、换图就没有
+  // 出口的小箭头（clubsite/hud/waysign.ts）：出口那里冒一个往外指的小箭头（不写字）；走开、换图就没有。
+  // 挑哪几个（CAMFIX 2026-11-29，hud/waysign-logic.ts）：近镜头（平时一屏 7 米）= 画面里看得见的出口 + 不够再补最近的一个画面外的
+  // （9 米以内），同屏最多 2 个；玩法把镜头拉远（host.camera，≥ 12 米）时照旧：离出口 9 米以内的都出
   const ways = params.get('ui') !== '0' ? createWaySigns() : null;
   const WAY_R = 9;
   const wayAt = new THREE.Vector3();
@@ -340,22 +360,23 @@ export function mountVista(hooks: VistaHooks = {}) {
   let landed: { x: number; z: number } | null = { x: start0[0] + cur.ox, z: start0[1] };
   function placeWays() {
     if (!ways) return;
-    const list: WaySign[] = [];
+    const cands: (WayCand & WaySign)[] = [];
     if (play && !moving) {
       const s = play.state();
       if (landed && Math.hypot(s.x - landed.x, s.z - landed.z) > 3) landed = null;
       for (const ex of cur.def.exits) {
         if (!built.some((b) => b.def.id === ex.to) && !hooks.outer) continue;
-        const wx = ex.at[0] + cur.ox;
-        if (Math.hypot(s.x - wx, s.z - ex.at[1]) > ex.r + WAY_R) continue;
-        if (landed && Math.hypot(landed.x - wx, landed.z - ex.at[1]) < ex.r + WAY_R) continue;
-        const h = cur.groundAt(ex.at[0], ex.at[1]);
-        wayAt.set(wx, Number.isFinite(h) ? h : s.y, ex.at[1]);
+        const at = exitAt(cur, ex);
+        const wx = at[0] + cur.ox;
+        if (landed && Math.hypot(landed.x - wx, landed.z - at[1]) < ex.r + WAY_R) continue;
+        const d = Math.hypot(s.x - wx, s.z - at[1]);
+        const h = cur.groundAt(at[0], at[1]);
+        wayAt.set(wx, Number.isFinite(h) ? h : s.y, at[1]);
         const p = screenOf(wayAt);
-        list.push({ x: p.x, y: p.y, text: mapName(ex.to), place: ex.to });
+        cands.push({ x: p.x, y: p.y, d, near: d <= ex.r + WAY_R, text: mapName(ex.to), place: ex.to });
       }
     }
-    ways.set(list);
+    ways.set(pickWays(cands, canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight, camM >= 12));
   }
   function checkExits() {
     if (moving || !play) return;
@@ -364,7 +385,8 @@ export function mountVista(hooks: VistaHooks = {}) {
     const lz = s.z;
     let near = false;
     for (const ex of cur.def.exits) {
-      const d = Math.hypot(lx - ex.at[0], lz - ex.at[1]);
+      const at = exitAt(cur, ex);
+      const d = Math.hypot(lx - at[0], lz - at[1]);
       if (d < ex.r) {
         near = true;
         if (armed) {
@@ -672,6 +694,8 @@ export function mountVista(hooks: VistaHooks = {}) {
       lerp?.begin(acc / DT);
     }
     stepCam(real);
+    // 室内图：镜头范围跟着镜头的高度挪（viewOf），每帧对一下
+    if (play && innerOf(cur)) play.setView(viewOf(cur));
     day.frame();
     pipe.render(scene);
     placeLabels();

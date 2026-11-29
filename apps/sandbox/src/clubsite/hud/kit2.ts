@@ -52,6 +52,8 @@ export interface Kit2 {
   say(at: Anchor, text: string, mood?: string, o?: { sec?: number; max?: number; dy?: number }): void;
   /** 这个人（点）头上现在有没有一句还挂着（点人时的那句闲话别顶掉玩法刚说的话） */
   saying(at: Anchor): boolean;
+  /** 这个人（点）头上那句话现在在屏幕上占的框（CSS 像素，含尾巴；上一帧的）；没有 = null。头顶的世界符号拿它让开（CAMFIX） */
+  sayBox(at: Anchor): { x: number; y: number; w: number; h: number } | null;
   ring(at: Anchor, items: RingMenuItem[], o?: { onClose?(): void; dy?: number }): void;
   ringClose(): void;
   ringOpen(): boolean;
@@ -343,7 +345,13 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
   };
 
   // ── 当场的一句 ──
-  const says: { el: HTMLElement; at: Anchor; until: number; dy: number }[] = [];
+  const says: {
+    el: HTMLElement;
+    at: Anchor;
+    until: number;
+    dy: number;
+    box?: { x: number; y: number; w: number; h: number } | null;
+  }[] = [];
 
   // ── 圆环 ──
   let ringV: { el: HTMLElement; at: Anchor; dy: number; R: number; onClose?: () => void; t0: number } | null = null;
@@ -507,6 +515,10 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
     ringClose: closeRing,
     ringOpen: () => !!ringV,
     saying: (at) => says.some((x) => x.at === at && x.until > performance.now()),
+    sayBox(at) {
+      const s = says.find((x) => x.at === at && x.until > performance.now());
+      return s?.box ?? null;
+    },
     closeup: (spec) => openCloseup(spec),
     closeupClose: closeAllCloseups,
     closeupOpen,
@@ -534,6 +546,7 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
         if (now > s.until) s.el.classList.add('out');
         const p = screenOf(s.at, s.dy);
         s.el.hidden = !p;
+        s.box = null;
         if (!p) continue;
         const r = s.el.firstElementChild as HTMLElement;
         const w = r.offsetWidth;
@@ -548,6 +561,7 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
         }
         y = Math.max(4, y);
         placed.push({ x, y, w, h });
+        s.box = { x, y, w, h };
         s.el.style.transform = `translate(${snap(x)}px, ${snap(y)}px)`;
       }
       if (ringV) {

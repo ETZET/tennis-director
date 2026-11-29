@@ -1,6 +1,6 @@
 // 大脚怪 S 档玩法的试玩脚本（建造代理自测、评判代理试玩都用）：
 //   node stplay.mjs <场景脚本.mjs> <输出目录> [url]
-// 手机竖屏 390×844（触屏、2 倍像素），打开 url（默认 http://localhost:$PORT/clubwalk.html?gamereset=1），等 window.__game，
+// 手机竖屏 390×844（触屏、2 倍像素；DSF=1 改 1 倍），打开 url（默认 http://localhost:$PORT/clubwalk.html?gamereset=1），等 window.__game，
 // 再调场景脚本的 default export：async ({ page, shot, tap, hold, step, game, log, sleep, W, H }) => {}
 //   shot(名字)            截一张 <输出目录>/<序号>-<名字>.png（手机画面）
 //   tap(x, y)             点一下（CSS 像素）；hold(x, y, 毫秒) 按住
@@ -31,7 +31,7 @@ mkdirSync(out, { recursive: true });
 const W = Number(process.env.W ?? 390);
 const H = Number(process.env.H ?? 844);
 const browser = await pw.chromium.launch({ executablePath: exe, args: ['--use-angle=metal', '--enable-gpu'] });
-const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: Number(process.env.DSF ?? 2), isMobile: true, hasTouch: true });
 const page = await ctx.newPage();
 const errors = [];
 page.on('console', (m) => {

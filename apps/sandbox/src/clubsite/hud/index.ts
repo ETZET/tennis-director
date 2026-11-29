@@ -54,6 +54,7 @@ export { hudScale } from './scale';
 export { provideSeekers, type Seeker, type SeekSource, seekScenes } from './seek';
 export * from './sheet';
 export { createWaySigns, type WaySign, type WaySigns } from './waysign';
+export { pickWays, WAY_MAX, type WayCand } from './waysign-logic';
 
 export interface HudButton {
   id: string;
@@ -172,6 +173,8 @@ export interface HudSign {
   icon: string;
   /** 是谁（同一个人在界面自己的"在找你"里也有时只画一个） */
   obj?: THREE.Object3D | null;
+  /** 他头上同时挂着的别的框（他的一句话，CSS 像素）：泡和它叠上了就挪到它上面（CAMFIX：来访的 "!" 别被他的话压住） */
+  avoid?(): { x: number; y: number; w: number; h: number } | null;
 }
 
 /** 活的名字 → 图标（场景的互动点只给中文名字；挑不出来就是一只手 = 动手） */
@@ -1497,7 +1500,12 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
       // 游戏层的世界符号（signs()，已经过了它的预算）排在前面，界面自己的活补满 JOB_MAX；屏幕边合计 ≤ 2
       {
         play.director.getWorldPosition(dirV);
-        const inV: { p: { x: number; y: number }; d: number; id: string }[] = [];
+        const inV: {
+          p: { x: number; y: number };
+          d: number;
+          id: string;
+          avoid?: HudSign['avoid'];
+        }[] = [];
         let off: { p: { x: number; y: number }; d: number; id: MoodId; key: string } | null = null;
         const ext = signsFn?.() ?? [];
         signObjs.clear();
@@ -1508,7 +1516,7 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
           if (!wp) continue;
           const p = play.project(wp, w, h);
           if (sg.where === 'head') {
-            if (inV.length < JOB_MAX) inV.push({ p, d: -1, id: `s:${sg.icon}` });
+            if (inV.length < JOB_MAX) inV.push({ p, d: -1, id: `s:${sg.icon}`, avoid: sg.avoid });
           } else if (ei < signEdges.length) {
             const ic = sg.icon;
             signEdges[ei].show(sg.key, p.x, p.y, w, h, () => signArt(ic), ic, ei ? signEdges[0].dir : '');
@@ -1539,7 +1547,14 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
             je.id = c.id;
             put(je.cv, bubbleOf(c.id));
           }
-          je.el.style.transform = `translate(${Math.round(c.p.x - (je.cv.width * S) / 2)}px, ${Math.round(c.p.y - je.cv.height * S)}px)`;
+          const bw = je.cv.width * S;
+          const bh = je.cv.height * S;
+          const bx = c.p.x - bw / 2;
+          let by = c.p.y - bh;
+          // 他头上还挂着一句话（白气泡）：泡叠上了就挪到气泡上面（尾巴还是对着他），不让话压住 "!"
+          const av = c.avoid?.();
+          if (av && bx < av.x + av.w && av.x < bx + bw && by < av.y + av.h && av.y < by + bh) by = av.y - bh - S;
+          je.el.style.transform = `translate(${Math.round(bx)}px, ${Math.round(by)}px)`;
         });
         if (!off || signEdgeN + (seekEdge.dir ? 1 : 0) >= 2) jobEdge.hide();
         else {

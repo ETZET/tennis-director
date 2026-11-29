@@ -177,11 +177,15 @@ export function createAttention(o: {
           }
           const pp = pv;
           const rr = r;
+          const obj = (r.at as { isObject3D?: boolean }).isObject3D ? (r.at as THREE.Object3D) : null;
+          const k2 = o.kit2;
           out.push({
             key,
             where,
             icon: r.icon,
-            obj: (r.at as { isObject3D?: boolean }).isObject3D ? (r.at as THREE.Object3D) : null,
+            obj,
+            // 他头上同时挂着一句话（kit2.say）：泡让到气泡上面
+            avoid: obj && k2 ? () => k2.sayBox(obj) : undefined,
             at: () => {
               const p = world(rr.at, rr.dy);
               return p ? pp.copy(p) : null;
