@@ -713,20 +713,8 @@ describe('停车、出入口', () => {
   });
 });
 
-describe('性能', () => {
-  it('引擎一整天（最忙的周六）< 1 秒；排一天的日程 < 80 毫秒（机器忙的时候量几次取最快的）', () => {
-    let day = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 3 && day >= 1000; i++) day = Math.min(day, runDay(cfg, 6, { weather: FAIR, check: false }).ms);
-    expect(day).toBeLessThan(1000);
-    let plan = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 4; i++) {
-      const t0 = performance.now();
-      startDay(cfg, 6, FAIR);
-      plan = Math.min(plan, performance.now() - t0);
-    }
-    expect(plan).toBeLessThan(80);
-  });
-
+describe('快进', () => {
+  // 计时的那条挪到 engine.perf.test.ts：单独跑（vitest.perf.config.ts），不和别的测试文件抢 CPU
   it('快进（stepMany）和一步一步走结果一模一样，不改传进来的状态', () => {
     const s = runTo(startDay(cfg, 3, FAIR), H(9));
     const before = JSON.stringify(s);
