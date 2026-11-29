@@ -280,4 +280,3 @@ export function createVistaGame(o: {
     },
   };
 }
-
