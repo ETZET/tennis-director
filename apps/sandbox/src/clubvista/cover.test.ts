@@ -10,9 +10,9 @@ describe('室内图的镜头范围（cover.ts）', () => {
       const v = interiorView(def);
       expect(v, def.id).not.toBeNull();
       if (!v) continue;
-      // 外墙 x 4.4…23.6（X0 − T … X1 + T）
+      // 外墙 x 4.4…23.6（X0 − T … X1 + T）；1F 加了东翼（球员门诊，CLINIC-SPACE）到 32.0（XE + T）
       expect(Math.abs(v.x0 - 4.4)).toBeLessThan(0.1);
-      expect(Math.abs(v.x1 - 23.6)).toBeLessThan(0.1);
+      expect(Math.abs(v.x1 - (def.id === 'lobby' ? 32.0 : 23.6))).toBeLessThan(0.1);
       // 北墙（z 3.4…4，高 2.6）的墙头在画面上是 z ≈ 0.8
       expect(v.z0).toBeLessThan(1.2);
       expect(v.z0).toBeGreaterThan(0.5);
