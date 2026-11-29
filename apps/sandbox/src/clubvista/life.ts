@@ -72,6 +72,14 @@ const DONE_ICON: Partial<Record<LifeTextKey, Gain['icon']>> = {
   trayDone: 'cup',
   stockDone: 'box',
   tacoDone: 'hand',
+
+  boxesDone: 'box',
+  tillDone: 'coin',
+  safeDone: 'key',
+  umbrellaDone: 'wrench',
+  gymTowelDone: 'box',
+  rackDone: 'hand',
+  treadmillDone: 'wrench',
 };
 
 /** 本地偏移按摆件的朝向转到图上（rotation.y = r：本地 +z → (sin r, cos r)） */
