@@ -103,12 +103,25 @@ export default async ({ page, shot, game, log, sleep, W, H }) => {
             const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.4));
             for (let k = 1; k <= n; k++) pts.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
           }
+          // 画面上站着的人（点到人 = 开他的圆环，不走）：脚到头顶一个框，点地面时避开（CLINIC-SPACE 2026-11-29：
+          // 会所里摆的人多了以后，B1 楼梯边的长椅上常坐着人，正好在路上，老是点到她）
+          const bodies = [];
+          if (!town)
+            for (const b of G.host.cast.bound()) {
+              if (!b.obj.visible) continue;
+              const q = b.obj.getWorldPosition(new V());
+              const f = play.project(new V(q.x, q.y, q.z), innerWidth, innerHeight);
+              const h = play.project(new V(q.x, q.y + 1.8, q.z), innerWidth, innerHeight);
+              bodies.push({ x0: f.x - 26, x1: f.x + 26, y0: h.y - 14, y1: f.y + 10 });
+            }
+          const onBody = (s) => bodies.some((r) => s.x > r.x0 && s.x < r.x1 && s.y > r.y0 && s.y < r.y1);
           let best = null;
           for (const [x, z] of pts) {
             const y = play.nav.height(x, z) ?? d.y;
             const s = play.project(new V(x, Number.isFinite(y) ? y : d.y, z), innerWidth, innerHeight);
-            if (s.x > 8 && s.x < innerWidth - 8 && s.y > 220 && s.y < innerHeight - 170) best = s;
-            else if (best) break;
+            if (s.x > 8 && s.x < innerWidth - 8 && s.y > 220 && s.y < innerHeight - 170) {
+              if (!onBody(s)) best = s;
+            } else if (best) break;
           }
           // 画面里一个点都没有（出口在图边上，镜头被图的范围夹住，门在画面外）：按住往目标那边走（手指在总监和目标的方向上）
           const me = play.project(new V(d.x, d.y + 0.5, d.z), innerWidth, innerHeight);
