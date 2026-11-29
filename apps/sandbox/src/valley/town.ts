@@ -304,24 +304,25 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       ],
     } satisfies NightLight;
     a.scene.add(lamps);
-    // 门槛：一条球场绿的走道（两边奶白镶边）从车道穿过门洞伸进前台的院子 —— 从上往下看门柱只是一条竖线，
-    // 这条横过去的亮带告诉你"这儿能走进去"（第 2 轮评判）。平铺、不投影
+    // 门槛：一截硬地球场色的地垫（俱乐部的球场蓝，两边白边线）横过门洞，从门外两米半伸进前台的院子 —— 从上往下看门柱只是一条竖线，
+    // 这块横过去的地垫说"这儿能走进去"，颜色就是俱乐部的球场（第 2 轮评判要地面信号；第 3 轮：别像调试高亮条，短、用场地的颜色和边线）。
+    // 平铺、不投影
     {
       const ctx = mapCtxRef();
-      const x0 = GATE.x - 7;
-      const x1 = GATE.x + 6;
+      const x0 = GATE.x - 4;
+      const x1 = GATE.x + 2.6;
       const strip = (z0: number, z1: number, key: PalKey) => {
         const m = new THREE.Mesh(
           new THREE.BoxGeometry(x1 - x0, 0.03, z1 - z0).translate((x0 + x1) / 2, 0.035, (z0 + z1) / 2),
           valleyMat(ctx, key),
         );
         m.receiveShadow = true;
-        m.name = 'valley:gate-runner';
+        m.name = 'valley:gate-mat';
         a.scene.add(m);
       };
-      strip(-1.5, 1.5, 'green');
-      strip(-1.75, -1.5, 'stucco');
-      strip(1.5, 1.75, 'stucco');
+      strip(-1.2, 1.2, 'court');
+      strip(-1.36, -1.2, 'clothWhite');
+      strip(1.2, 1.36, 'clothWhite');
     }
     gateStep = () => {
       const p = a.director.position;

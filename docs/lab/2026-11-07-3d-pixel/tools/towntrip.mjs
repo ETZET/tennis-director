@@ -93,7 +93,11 @@ const townPos = () =>
   });
 const sameState = (a, b, what) => {
   ok(a.money === b.money, `${what}：钱没丢（${a.money} → ${b.money}）`);
-  ok(a.fav === b.fav, `${what}：好感、心情没丢`);
+  const fa = JSON.parse(a.fav);
+  const fb = JSON.parse(b.fav);
+  // 新认识的人（演员表第一次记下他）不算丢；记过的人好感、心情变了或者没了才算
+  const diff = Object.keys(fa).filter((k) => JSON.stringify(fa[k]) !== JSON.stringify(fb[k]));
+  ok(diff.length === 0, `${what}：好感、心情没丢${diff.length ? `（变了：${diff.slice(0, 4).map((k) => `${k} ${JSON.stringify(fa[k])}→${JSON.stringify(fb[k])}`).join('，')}）` : ''}`);
   const ta = a.day * 1440 + a.minute;
   const tb = b.day * 1440 + b.minute;
   ok(tb >= ta, `${what}：时钟不倒退（${a.day}天 ${a.minute.toFixed(0)}分 → ${b.day}天 ${b.minute.toFixed(0)}分）`);
