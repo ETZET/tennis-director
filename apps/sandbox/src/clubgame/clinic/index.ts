@@ -17,6 +17,8 @@ import type { Anchor, Interactable } from '../../clubsite/play';
 import type { AssetCtx } from '../../clubvista/ctx';
 import type { VistaApi } from '../../clubvista/world';
 import type { GameHost, Presenter, RingItem } from '../../clubwalk/game/host';
+import { mountPortraitPreview } from '../portrait';
+import { clinicRoom } from '../sets';
 import { DATA_ICON, GIVE_ICON, ITEM_ICON, registerClinicPlayIcons } from './icons';
 import { itemMesh } from './props';
 import { checkStage, fitStage, portraitStage, type StageDeps, shelfStage, stringerStage, videoStage } from './stages';
@@ -64,6 +66,7 @@ function mountClinic(host: GameHost, vista: VistaApi) {
       }
     },
   };
+  mountPortraitPreview(host, ctx, () => clinicRoom(deps, 'hall'));
   const st = () => g.st<CL.ClinicState>('clinic');
   const ox = lobby.ox;
   const spot = (id: string): V2 => {
@@ -799,6 +802,7 @@ function mountClinic(host: GameHost, vista: VistaApi) {
               who: u.who,
               name: nameZh(u.who),
               look: u.kind === 'heat' ? 'red' : 'sweat',
+              urgent: u.kind,
               facts: CL.CASES[0].racket,
               hurt: u.kind === 'cramp',
             }),
@@ -817,6 +821,7 @@ function mountClinic(host: GameHost, vista: VistaApi) {
         who: u.who,
         name: nameZh(u.who),
         look: u.kind === 'heat' ? 'red' : 'sweat',
+        urgent: u.kind,
         facts: CL.CASES[0].racket,
         hurt: u.kind === 'cramp',
         give: {

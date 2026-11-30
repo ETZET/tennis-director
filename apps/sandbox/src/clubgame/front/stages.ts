@@ -10,13 +10,15 @@
 import * as THREE from 'three';
 import type { Cloth } from '../../clubsite/cast/types';
 import type { CourtId, Give, Guest, LostItem } from '../../clubsite/game/front';
+import type { Portrait } from '../../clubsite/portrait';
 import type { StageScene, StageSpec } from '../../clubsite/stage/stage';
 import { COL, FACE, ROUND, sk, TOP } from '../../clubvista/assets/stage-kit';
 import type { AssetCtx } from '../../clubvista/ctx';
 import type { GameHost } from '../../clubwalk/game/host';
 import { boxIn } from '../clinic/props';
+import { frontClues, frontRacket, portraitOf, portraitView } from '../portrait';
 import { frontSet, SKY } from '../sets-front';
-import { bagMesh, clothRamp, dressGuest } from './props';
+import { clothRamp } from './props';
 import { bagItem, claimItem, courtTagItem, cupItem, lostItem, towelItem } from './stage-items';
 
 export interface StageDeps {
@@ -88,33 +90,12 @@ function bobAll(s: StageScene, dt: number) {
   for (const f of (s.root.userData.bobs ?? []) as ((t: number) => void)[]) f(t);
 }
 
-/** 一个客人（他自己 + 身上的样子）+ 旁边跟着的（孩子 / 球友 / 箱子） */
-function guestGroup(d: StageDeps, x: Guest): { group: THREE.Group; fig: THREE.Object3D } {
+/** 一个客人：近景人像（clubsite/portrait），身上 / 手里 / 身边看得出他要什么（孩子、球友、箱子都在人像里） */
+function guestGroup(d: StageDeps, x: Guest): { group: THREE.Group; fig: THREE.Object3D; p: Portrait } {
   const group = new THREE.Group();
-  const fig = d.host.makePerson(x.who);
-  fig.name = 'stage-person';
-  dressGuest(d.ctx, fig, x);
-  fig.userData.pose?.('idle', 0.3);
-  fig.userData.stageAnim = false;
-  group.add(fig);
-  if (x.need === 'book') {
-    const pal = d.host.makePerson(null, x.kid ? 'kid' : 'adult');
-    pal.name = 'stage-pal';
-    pal.position.set(0.62, 0, -0.3);
-    pal.rotation.y = -0.25;
-    pal.userData.setProp?.(x.kid ? null : 'racket');
-    pal.userData.pose?.('idle', 0.6);
-    pal.userData.stageAnim = false;
-    group.add(pal);
-  }
-  if (x.need === 'bag') {
-    const b = bagMesh(d.ctx, !!x.big, x.n);
-    b.name = 'stage-bag';
-    b.position.set(-0.5, 0, 0.1);
-    b.rotation.y = 0.3;
-    group.add(b);
-  }
-  return { group, fig };
+  const p = portraitOf(d.ctx, x.who, { clues: frontClues(x), racket: frontRacket(x), big: !!x.big });
+  group.add(p.root);
+  return { group, fig: p.root, p };
 }
 
 // ── 看：正面全身像 ────────────────────────────────────────────────────────────────
@@ -126,7 +107,7 @@ export function portraitStage(d: StageDeps, o: { guest: Guest; name: string; lin
     arrows: true,
     spinDrag: true,
     bg: BG,
-    view: { target: [0.05, 0.9, 0], meters: 2.5, pitch: 0.16 },
+    view: portraitView(frontClues(o.guest)),
     build(s) {
       s.root.add(frontSet(d, 'out', 0.16));
       const { group } = guestGroup(d, o.guest);
@@ -167,7 +148,7 @@ export function counterStage(
     build(s) {
       // 背后：从柜台里往外看（凉棚沿、露台、草坪、球场）；柜台是近景版（clubvista/assets/stage-counter）
       s.root.add(frontSet(d, 'out', 0.5));
-      const { group, fig } = guestGroup(d, o.guest);
+      const { group, fig, p } = guestGroup(d, o.guest);
       group.position.z = -0.75;
       s.root.add(group);
       const counter = d.asset('stage-counter');
@@ -263,10 +244,12 @@ export function counterStage(
               x.obj.scale.setScalar(1);
               x.obj.position.set(0, -0.08, 0.08);
               hand.add(x.obj);
+              p.expr('happy');
               s.line(o.name, res.line);
               setTimeout(() => s.close(true, x.it.item), 1300);
             } else if (res.r === 'wrong') {
               x.obj.position.copy(home);
+              p.expr('blank');
               s.line(o.name, res.line);
             }
           },

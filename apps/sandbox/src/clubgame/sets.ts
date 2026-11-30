@@ -234,20 +234,20 @@ export function clinicRoom(d: SetDeps, room: ClinicRoom): THREE.Group {
   const out = new THREE.Group();
   out.name = `set-${room}`;
   if (room === 'hall') {
-    const c = corner(d, { at: [-0.95, -1.5], phi: 0.42, floor: 'floorCool', dado: [0x7aa0a8, 0x5a7e94, 0x34486e] });
+    // 全身像的镜头近（人像 portraitView：一屏宽 1.3～1.5 米、看到地上 2.2 米高），墙上的东西都摆在人头两边、画面里：
+    // 墙角在左边缘，左边一只钟、右边门牌（理疗的十字）、右边门框露半扇；人身后一条长椅、右下一盆龙舌兰
+    const c = corner(d, { at: [-0.62, -1.35], phi: 0.42, floor: 'floorCool', dado: [0x7aa0a8, 0x5a7e94, 0x34486e] });
     out.add(c.g);
-    // 长椅贴着背墙（在人的左后方），上面一块告示板、钟；右边一扇门 + 门牌
-    c.onBack(A(d, 'bench'), 0.55, 0.32);
-    c.onBack(noticeBoard(d.ctx), 0.65, 0.03, 1.35);
-    c.onBack(wallClock(d.ctx), 1.55, 0.03, 2.15);
-    c.onBack(door(d.ctx), 2.7, 0.0);
-    c.onBack(A(d, 'clinic-plaque', 4, 0.8), 2.05, 0.08, 1.55);
-    // 墙角一盆龙舌兰、侧墙上一只灭火器
-    c.onBack(A(d, 'pot', 0, 0.9), 0.32, 0.3);
-    c.onBack(A(d, 'agave', 0, 0.5), 0.32, 0.3, 0.75);
-    c.onSide(extinguisher(d.ctx), 1.2, 0.03, 0.55);
+    c.onBack(A(d, 'bench'), 0.5, 0.32);
+    // （画面上沿 15% 是界面：日钟、名牌、钱，墙上的东西都放在 1.75 米以下）
+    c.onBack(wallClock(d.ctx, 0.12), 0.14, 0.03, 1.5);
+    c.onBack(A(d, 'clinic-plaque', 4, 0.75), 1.12, 0.08, 1.38);
+    c.onBack(door(d.ctx), 1.75, 0.0);
+    c.onBack(A(d, 'pot', 0, 0.7), 1.3, 0.35);
+    c.onBack(A(d, 'agave', 0, 0.4), 1.3, 0.35, 0.6);
+    // 侧墙（左边缘一条暗的）：一只灭火器
+    c.onSide(extinguisher(d.ctx), 0.9, 0.03, 0.5);
     out.add(runner(d.ctx));
-    c.onSide(noticeBoard(d.ctx, 0.5, 0.7), 2.4, 0.03, 1.25);
   } else if (room === 'video') {
     const c = corner(d, { at: [-1.05, -1.9], phi: 0.38, floor: 'floorOak', back: 8 });
     out.add(c.g);
@@ -263,6 +263,7 @@ export function clinicRoom(d: SetDeps, room: ClinicRoom): THREE.Group {
     c.onBack(A(d, 'clinic-video-desk'), 3.3, 0.45);
     c.onBack(A(d, 'clinic-softbox'), 0.45, 0.5, 0, 0.6);
     c.onSide(A(d, 'ball-cart', 0, 0.85), 2.2, 0.5);
+    c.onSide(noticeBoard(d.ctx, 0.6, 0.5), 3.2, 0.03, 1.3);
     c.onSide(A(d, 'clinic-plaque', 2, 0.8), 1.0, 0.08, 1.5);
   } else if (room === 'fit') {
     const c = corner(d, { at: [-1.0, -1.7], phi: 0.4, floor: 'gymMat', back: 8 });

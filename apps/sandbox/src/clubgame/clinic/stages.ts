@@ -6,14 +6,15 @@
 //   器材库 = 货架正面（点哪一层，那一层的东西拿到手上）
 // 都不写结论：屏上、纸上只写看到的事实（"62 磅 · 硬线 · 新的"、"慢放：手腕一甩一甩"），哪个事实指向哪种给法要玩家自己攒。
 import * as THREE from 'three';
-import type { Item, LookTell, RacketFacts, SwingClue } from '../../clubsite/game/clinic';
+import type { Item, LookTell, RacketFacts, SwingClue, UrgentKind } from '../../clubsite/game/clinic';
 import type { StageScene, StageSpec } from '../../clubsite/stage/stage';
 import type { AssetCtx } from '../../clubvista/ctx';
 import type { GameHost } from '../../clubwalk/game/host';
+import { clinicClues, portraitOf, portraitView, racketOf } from '../portrait';
 import { clinicRoom } from '../sets';
 import { flatRacket, flatStringsMat, reelMesh } from './flat-racket';
-import { ballMesh, boxIn, dress, itemMesh } from './props';
-import { FIT_CURVE, racketFacts, SWING_FACT } from './text';
+import { ballMesh, boxIn, itemMesh } from './props';
+import { FIT_CURVE, racketFacts, SWING_FACT, TXT } from './text';
 
 export interface StageDeps {
   host: GameHost;
@@ -127,23 +128,27 @@ export interface PortraitOpts {
   hurt: boolean;
   /** 底下那句（他刚说过的话） */
   line?: string | null;
+  /** 急的：中暑 / 抽筋（看得出的样子换成那一种） */
+  urgent?: UrgentKind;
   /** 递东西：手里那样东西摆在他面前，拖到他身上 / 拍子上 = give() → 他说一句（返回那句），一会儿自己收 */
   give?: { item: Item; give(): string };
 }
 
 export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
+  const clues = clinicClues(o.look, o.hurt, o.urgent);
   return {
     f: 'clinic',
     title: o.name,
     arrows: !o.give,
     spinDrag: true,
-    view: { target: [0, 0.92, 0], meters: 2.3, pitch: 0.16 },
+    view: portraitView(clues),
     bg: 0x2c2848,
     build(s) {
+      // 背景：门诊走廊的一角（sets.ts，按人像镜头摆：门牌、钟、告示板在人头两边）
       s.root.add(clinicRoom(d, 'hall'));
-      const fig = d.host.makePerson(o.who);
-      fig.name = 'stage-person';
-      const dr = dress(d.ctx, fig, { look: o.look, facts: o.facts, hurt: o.hurt });
+      // 近景人像（clubsite/portrait）：同一个人的长相，身上 / 手里看得出的样子
+      const p = portraitOf(d.ctx, o.who, { clues, racket: racketOf(o.facts) });
+      const fig = p.root;
       s.spin.add(fig);
       if (o.line) s.line(o.name, o.line);
       if (o.give) {
@@ -172,23 +177,22 @@ export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
         };
         let gone = false;
         s.drag(it, {
-          onto: dr.racket ? [fig, dr.racket] : [fig],
+          onto: p.racket ? [fig, p.racket] : [fig],
           drop: (_x, _y, over) => {
             if (gone || !over) return;
             gone = true;
-            // 东西到他手里（左手）/ 装到拍子上
+            // 东西到他身上：装到拍子上（避震器、手胶）/ 戴上（护肘、肌贴、绷带、冰袋、毛巾）/ 拿在左手
             it.removeFromParent();
-            const hand = dr.bones?.armL.hand ?? fig;
-            if ((g.item === 'damp' || g.item === 'grip') && dr.racket) {
+            if ((g.item === 'damp' || g.item === 'grip') && p.racket) {
               it.scale.setScalar(0.5);
-              it.position.set(0, g.item === 'damp' ? -0.32 : -0.1, 0.03);
-              dr.racket.add(it);
-            } else {
+              it.position.set(0, g.item === 'damp' ? 0.33 : 0.02, 0.03);
+              p.racket.add(it);
+            } else if (!p.wear(g.item)) {
               it.scale.setScalar(1);
-              it.position.set(0, -0.08, 0.08);
-              hand.add(it);
+              p.wear('hand', it);
             }
             const said = g.give();
+            p.expr(said === TXT.wrongItem ? 'blank' : 'happy');
             s.line(o.name, said);
             setTimeout(() => s.close(true, 'given'), 1500);
           },
@@ -203,6 +207,9 @@ export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
 }
 
 // ── 录像室：摄像机取景 ──────────────────────────────────────────────────────────
+
+/** 录像室、体能室里他手里那把（挥拍看的是动作，不看拍子） */
+const SWING_RACKET = { str: 'poly', wear: 'new', grip: 'ok', damp: true, frame: 'ok' } as const;
 
 export function videoStage(d: StageDeps, o: { who: string; name: string; swing: SwingClue; done(): void }): StageSpec {
   css();
@@ -220,8 +227,7 @@ export function videoStage(d: StageDeps, o: { who: string; name: string; swing: 
         line.position.set(0, 0.0, -0.4);
         s.root.add(line);
       }
-      const fig = d.host.makePerson(o.who);
-      fig.name = 'stage-person';
+      const fig = portraitOf(d.ctx, o.who, { racket: SWING_RACKET, expr: 'calm' }).root;
       fig.userData.setProp?.('racket');
       fig.userData.stageAnim = false;
       fig.rotation.y = 0.5;
@@ -333,7 +339,9 @@ export function videoStage(d: StageDeps, o: { who: string; name: string; swing: 
                 ? bk.getWorldPosition(new THREE.Vector3())
                 : o.swing === 'shake' || o.swing === 'clench'
                   ? hand().getWorldPosition(new THREE.Vector3())
-                  : hand().localToWorld(new THREE.Vector3(0, -0.5, 0));
+                  : hand().localToWorld(
+                      (hand().userData.head as THREE.Vector3 | undefined)?.clone() ?? new THREE.Vector3(0, -0.5, 0),
+                    );
             const p = s.project(target);
             hl.style.display = '';
             hl.style.left = `${p.x}px`;
@@ -382,8 +390,7 @@ export function fitStage(
         hrMon.rotation.y = 0.35;
         s.root.add(hrMon);
       }
-      const fig = d.host.makePerson(o.who);
-      fig.name = 'stage-person';
+      const fig = portraitOf(d.ctx, o.who, { racket: SWING_RACKET, expr: 'tired' }).root;
       fig.userData.setProp?.(null);
       fig.userData.stageAnim = false;
       fig.position.y = beltY;
