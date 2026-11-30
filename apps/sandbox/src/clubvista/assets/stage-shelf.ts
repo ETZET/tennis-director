@@ -31,7 +31,8 @@ export function build(ctx: AssetCtx): THREE.Object3D {
   const plank = k.m('metal', [0xe4e8f4, 0xb4b8d0, 0x5a5e90], TOP);
   const lip = k.m('metal', [0xfff8ea, 0xd8dcec, 0x7a7ea8], { ...FACE, lightUp: 1 });
   const hole = k.m('ironwork', [0x5a5e8a, 0x44486e, 0x2a2c4a], { ...FACE, edge: 0 });
-  const backM = k.m('ironwork', [0x9aa2c8, 0x7c84b0, 0x4c5282], { ...FACE, lightUp: 0.8, edge: 0.2 });
+  // 背板：会所蓝的洞洞板（世界里那架背后是一块灰蓝，近景里提一点彩度，整屏才不是一片灰）
+  const backM = k.m('ironwork', [0x86a0e0, 0x6a84c8, 0x3c4a8a], { ...FACE, lightUp: 0.8, edge: 0.2 });
   const tag = k.m('clothWhite', COL.paper, { ...FACE, lightUp: 1 });
   const ink = k.m('ironwork', COL.ink, { ...FACE, lightUp: 1, bands: [-2, -1.5], edge: 0 });
   const H = 16 * R + 0.05;

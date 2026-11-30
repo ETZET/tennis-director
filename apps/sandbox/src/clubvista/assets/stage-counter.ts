@@ -16,8 +16,19 @@ export function build(ctx: AssetCtx): THREE.Object3D {
   const k = sk(ctx);
   const stone = k.m('clothWhite', [0xf0e8d8, 0xd0c8bc, 0x7e7890], { ...TOP, edge: 0.3 });
   const stoneF = k.m('clothWhite', [0xf8f0e4, 0xd8d0c4, 0x8a84a0], { ...FACE, lightUp: 0.9 });
-  const teak = k.m('wood', [0xc08a60, 0x9a6a4a, 0x52384e], { ...FACE, noShadowReceive: false });
-  const teakDk = k.m('wood', [0x8a5a48, 0x6a4440, 0x3a2638], { ...FACE, noShadowReceive: false });
+  // 柜台里侧在棚影里（世界里朝镜头的竖面背光）：柚木落暗档的冷紫褐，格子里的东西照样彩色
+  const teak = k.m('wood', [0xc08a60, 0x9a6a4a, 0x6a4a5e], {
+    ...FACE,
+    lightUp: 0,
+    bands: [0.55, 1.5],
+    noShadowReceive: false,
+  });
+  const teakDk = k.m('wood', [0x8a5a48, 0x6a4440, 0x3a2a44], {
+    ...FACE,
+    lightUp: 0,
+    bands: [1.5, 2],
+    noShadowReceive: false,
+  });
   const club = k.m('counter', COL.club, FACE);
   const mat = (c: Ramp, o: object = FACE) => k.m('clothTeal', c, o);
   const W = 2.6;

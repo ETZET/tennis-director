@@ -584,7 +584,7 @@ export function lostStage(d: StageDeps, o: { items: readonly LostItem[]; take(id
     f: 'front',
     title: '失物招领',
     bg: BG,
-    view: { target: [0, 0.55, 0.2], meters: 1.9, pitch: 0.55 },
+    view: { target: [0, 0.48, 0.12], meters: 1.65, pitch: 0.55 },
     build(s) {
       s.root.add(frontSet(d, 'row', 0.55));
       const box = d.asset('stage-lostbox') ?? d.asset('desk-lostbox');

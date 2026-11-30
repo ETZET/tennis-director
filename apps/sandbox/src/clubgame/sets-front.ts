@@ -99,6 +99,51 @@ export function frontSet(d: SetDeps, kind: FrontSet, pitch = 0.16): THREE.Group 
     k.box(stone, 14, 0.55, 0.4, 0, -0.1, edge - 1.7);
     k.box(k.m('mesa', [0xf0d0a8, 0xc8a088, 0x7a6a8a], TOP), 14, 0.06, 0.46, 0, 0.45, edge - 1.7);
   }
+  // 冷的一块：凉棚底下的阴影池（out / shade：我们站在棚下，前景的露台在棚影里，后沿一排扇形 = 棚的垂边）；
+  // row：前景露台上几块硬边的树影（镜头外的一棵树）。影子是低彩度的冷灰紫，主角留在亮处（受光暖、背光冷）
+  const shade = k.m('clothWhite', [0x8a82a8, 0x8a82a8, 0x8a82a8], {
+    lightUp: 1,
+    bands: [-2, -1.5],
+    edge: 0,
+    convex: 0,
+  });
+  const pool = (pts: [number, number][]) => {
+    const v = pts.map(([x, z]) => new THREE.Vector2(x, -z));
+    if (THREE.ShapeUtils.isClockWise(v)) v.reverse();
+    k.geo(shade, new THREE.ShapeGeometry(new THREE.Shape(v)).rotateX(-Math.PI / 2).translate(0, 0.004, 0));
+  };
+  if (kind === 'out' || kind === 'shade') {
+    const z0 = kind === 'out' ? 0.55 : -0.7;
+    const pts: [number, number][] = [
+      [-7, 9],
+      [7, 9],
+    ];
+    // 后沿：一个个半圆的扇（同棚沿的垂边，0.4 米一个）
+    for (let i = 0; i < 35; i++) {
+      const cx = 7 - 0.2 - i * 0.4;
+      for (let j = 0; j <= 4; j++) {
+        const a = (j / 4) * Math.PI;
+        pts.push([cx + Math.cos(a) * 0.2, z0 - Math.sin(a) * 0.14]);
+      }
+    }
+    pool(pts);
+  } else {
+    const blob = (cx: number, cz: number, r: number, seed: number) => {
+      const pts: [number, number][] = [];
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2;
+        const rr = r * (0.75 + 0.3 * Math.abs(Math.sin(seed + i * 2.1)));
+        pts.push([cx + Math.cos(a) * rr * 1.4, cz + Math.sin(a) * rr * 0.8]);
+      }
+      pool(pts);
+    };
+    // 镜头外左右两棵树：影子落在前景的两个角上，中间（主角站的地方）留亮
+    blob(-1.05, 1.9, 0.42, 1);
+    blob(-0.75, 2.9, 0.36, 2);
+    blob(1.1, 2.3, 0.45, 3);
+    // 俯角大的几幕（失物：前景一大片露台）再一团压在正前方
+    if (pitch > 0.4) blob(0.25, 3.1, 0.75, 4);
+  }
   g.add(k.done('front-ground'));
   // 树：一排烟树在对面的围网后面（俯角大的几幕里它们被抬到画面中间、成了一大团暗影：不摆）
   for (const [x, dz, s] of pitch > 0.2 || kind === 'row'
