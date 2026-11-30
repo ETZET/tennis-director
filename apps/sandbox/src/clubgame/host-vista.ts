@@ -21,6 +21,7 @@ import type { AssetCtx } from '../clubsite/render/ctx';
 import type { VistaApi, VistaHooks } from '../clubvista/world';
 import { type GameMount, mountGame } from '../clubwalk/game/mount';
 import { presentClinic } from './clinic';
+import { type LifeGate, presentFront } from './front';
 
 /** clubwalk 的老锚点名 → 分图的 '<图>:<站位>'（玩法搬过来以前的对照；搬的时候各自改成图 + 站位） */
 export const ALIAS: Record<string, string> = {
@@ -93,7 +94,7 @@ type World = 'vista' | 'town';
 
 export interface VistaGame {
   /** 交给 mountVista 的口子（mountVista 之前拿） */
-  hooks: Pick<VistaHooks, 'step' | 'frame' | 'money' | 'earn' | 'seekBubbles'>;
+  hooks: Pick<VistaHooks, 'step' | 'frame' | 'money' | 'earn' | 'seekBubbles' | 'lifeClosed' | 'luggage'>;
   /** 分图建好以后挂游戏层（?game=0、没有像素界面 = 不挂，返回 null） */
   mount(vista: VistaApi): GameMount | null;
   gm(): GameMount | null;
@@ -120,6 +121,8 @@ export function createVistaGame(o: {
   let seekT = 0;
   /** 推进来访队列的找你的人：演员表 id → 来访 id */
   const seekVisits = new Map<string, string>();
+  /** 玩法要 life 让开的（前台一班：柜台前的队、拎行李）；玩法挂上时填 */
+  let lifeGate: LifeGate = {};
 
   /** 锚点 → 在哪张图、本图坐标（世界坐标 = 本图 + ox） */
   function resolve(name: string): { map: string; at: V2 | null } | null {
@@ -153,6 +156,8 @@ export function createVistaGame(o: {
 
   const hooks: VistaGame['hooks'] = {
     seekBubbles: false,
+    lifeClosed: (m, k) => lifeGate.closed?.(m, k) ?? false,
+    luggage: (m) => lifeGate.luggage?.(m) ?? true,
     money: () => (gm ? gm.game.s.cash : null),
     earn(key, money) {
       if (!gm) return;
@@ -258,8 +263,13 @@ export function createVistaGame(o: {
         region: () => null,
         regionIds: () => [],
         hasTown: true,
-        // 第 3 波起逐条挂玩法：球员门诊（取代 S6 穿线台，CLINIC-PLAY）
-        presenters: [presentClinic(v)],
+        // 第 3 波起逐条挂玩法：球员门诊（取代 S6 穿线台，CLINIC-PLAY）、前台一班（到达图的露天前台，DESK-VISTA）
+        presenters: [
+          presentClinic(v),
+          presentFront(v, (gt) => {
+            lifeGate = gt;
+          }),
+        ],
         anchor(name) {
           const r = resolve(name);
           return r?.at && r.map === here() ? r.at : null;

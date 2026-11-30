@@ -203,13 +203,14 @@ export function prepareLife(built: readonly BuiltMap[], kit: Kit): Prepared[] {
     b.def.props.forEach((pr, i) => {
       const r = pr.r ?? 0;
       if (pr.a === 'front-desk') {
-        const at = off(pr, 0, 1.55);
-        const d = off({ ...pr, x: 0, z: 0 }, 0, 0.85);
+        // 柜台是 clubdesk 的 L 形（朝东）：客人站在东段外面（本地 2.8, 3.15），队往南排（DESK-VISTA 改；原来 0, 1.55 在柜台里面）
+        const at = off(pr, 2.8, 3.15);
+        const d = off({ ...pr, x: 0, z: 0 }, 0.1, 0.85);
         desk = at;
         pois.push({
           id: `desk${i}`,
           kind: 'desk',
-          spot: { x: at[0], z: at[1], yaw: r + Math.PI, pose: 'idle' },
+          spot: { x: at[0], z: at[1], yaw: r - Math.PI / 2, pose: 'idle' },
           sec: [4, 8],
           queue: { dx: d[0], dz: d[1], n: 4 },
         });
@@ -430,6 +431,10 @@ export interface VistaLifeOpts {
   earn?(key: string, money: number): void;
   /** false = 找总监的人头上不画"！"泡（游戏层把他们推进来访队列，由来访画）；默认画 */
   seekBubbles?: boolean;
+  /** 游戏层：这张图上这种兴趣点这一刻关着（前台一班时柜台前的队、水站归游戏层）；不给 = 都开着 */
+  closed?(map: string, kind: string): boolean;
+  /** 游戏层：这张图这一刻有没有"拎行李"的活（前台一班时并进一班：客人自己拖着箱子来排队）；不给 = 有 */
+  luggage?(map: string): boolean;
 }
 
 /** 这一刻在当前图上找总监的人（游戏层的来访用） */
@@ -508,6 +513,7 @@ export function mountVistaLife(o: VistaLifeOpts): VistaLife {
         clock: o.clock,
         director: o.director,
         wander: [b.def.start.at, ...Object.values(b.def.entries).map((e) => e.at)],
+        closed: o.closed ? (poi) => o.closed?.(id, poi.kind) ?? false : undefined,
         on: (ev) => {
           for (const h of hs) h(ev);
         },
@@ -584,6 +590,7 @@ export function mountVistaLife(o: VistaLifeOpts): VistaLife {
     handlers.get(id)?.push((ev) => {
       if (ev.type !== 'spawn' || ev.gate !== p.shuttle || job || ev.actor.person.home || ev.actor.person.staff) return;
       if (o.cur() !== b || rng() > 0.6) return;
+      if (o.luggage && !o.luggage(id)) return;
       const a = ev.actor;
       const obj = o.kit.makeAsset('suitcase', 0).obj;
       b.root.add(obj);

@@ -70,6 +70,10 @@ export interface VistaHooks {
   earn?(key: string, money: number): void;
   /** false = 找总监的人头上不画"！"（游戏层的来访画） */
   seekBubbles?: boolean;
+  /** 这张图上这种兴趣点这一刻关着（life.ts 的 VistaLifeOpts.closed；前台一班的队归游戏层） */
+  lifeClosed?(map: string, kind: string): boolean;
+  /** 这张图这一刻有没有"拎行李"的活（VistaLifeOpts.luggage；前台一班时并进一班） */
+  luggage?(map: string): boolean;
 }
 export type VistaApi = ReturnType<typeof mountVista>;
 
@@ -555,6 +559,8 @@ export function mountVista(hooks: VistaHooks = {}) {
           autoCrowd: !params.has('crowd'),
           earn: hooks.earn ? (k, m) => hooks.earn?.(k, m) : undefined,
           seekBubbles: hooks.seekBubbles,
+          closed: hooks.lifeClosed ? (m, k) => hooks.lifeClosed?.(m, k) ?? false : undefined,
+          luggage: hooks.luggage ? (m) => hooks.luggage?.(m) ?? true : undefined,
         })
       : null;
   life?.enter();

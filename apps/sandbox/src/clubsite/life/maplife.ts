@@ -150,6 +150,8 @@ export interface MapLifeOpts {
   on?(ev: LifeEvent): void;
   /** 没地方可去的路过的人走到这些点里的一个、站一会儿再走（图的入口点：不然只有一个出口的图上，人进来就走） */
   wander?: readonly [number, number][];
+  /** 这一刻关着的兴趣点（别人在用：例如前台一班时柜台前的队归游戏层管）：路过的人不挑它；已经在的照旧做完 */
+  closed?(p: LifePoi): boolean;
 }
 
 export interface MapLife {
@@ -314,6 +316,7 @@ export function createMapLife(o: MapLifeOpts): MapLife {
   function freePois(kinds: readonly LifePoi['kind'][]): LifePoi[] {
     return o.pois.filter((p) => {
       if (!kinds.includes(p.kind)) return false;
+      if (o.closed?.(p)) return false;
       if (p.queue) return (queues.get(p)?.length ?? 0) < p.queue.n;
       return !occupied.has(p.spot);
     });
