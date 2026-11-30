@@ -142,7 +142,10 @@ export function frontSet(d: SetDeps, kind: FrontSet, pitch = 0.16): THREE.Group 
     blob(-0.75, 2.9, 0.36, 2);
     blob(1.1, 2.3, 0.45, 3);
     // 俯角大的几幕（失物：前景一大片露台）再一团压在正前方
-    if (pitch > 0.4) blob(0.25, 3.1, 0.75, 4);
+    if (pitch > 0.4) {
+      blob(-0.6, 1.45, 0.4, 4);
+      blob(0.62, 1.95, 0.48, 5);
+    }
   }
   g.add(k.done('front-ground'));
   // 树：一排烟树在对面的围网后面（俯角大的几幕里它们被抬到画面中间、成了一大团暗影：不摆）

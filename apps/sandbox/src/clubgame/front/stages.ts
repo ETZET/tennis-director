@@ -175,7 +175,8 @@ export function counterStage(
       const book = d.asset('desk-signbook');
       if (book) {
         book.scale.setScalar(1.6);
-        book.position.set(0.95, 1.05, 0.42);
+        // 签到本挪到右头（一半出画）：手里拿着的那一样放在它前面，不被盖住
+        book.position.set(1.12, 1.05, 0.42);
         book.rotation.y = -0.2;
         s.root.add(book);
       }
@@ -236,14 +237,15 @@ export function counterStage(
         const h = o.hand;
         let inner: THREE.Object3D;
         if (h.item === 'court') {
+          // 场地牌立着、往后靠一点（挂孔在上，牌面朝镜头，号一眼看得见）
           inner = courtTagItem(d.ctx, String(h.arg ?? '1'));
-          inner.rotation.x = -Math.PI / 2 + 0.35;
-          inner.position.set(0, 0.03, -0.2);
+          inner.rotation.x = -0.35;
+          inner.position.set(0, 0.41, -0.12);
         } else if (h.item === 'lost' && h.lost) inner = lostItem(d.ctx, h.lost.kind, clothRamp(h.lost.color));
         else if (h.item === 'towel') inner = towelItem(d.ctx);
         else if (h.item === 'cup') inner = cupItem(d.ctx);
         else inner = claimItem(d.ctx);
-        put(inner, h, 0.66, 0.32, h.item === 'court' ? 1.3 : 1.6, 0.16);
+        put(inner, h, 0.55, 0.42, h.item === 'court' ? 1.3 : 1.6, 0.16);
       }
       let gone = false;
       for (const x of items) {
