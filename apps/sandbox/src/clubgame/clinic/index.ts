@@ -1168,6 +1168,32 @@ function mountClinic(host: GameHost, vista: VistaApi) {
     },
     /** 脚本：直接开"看"那一幕（横屏截图用） */
     look: () => void look(),
+    /** 调试：直接开某一幕（截图、调构图用；不记账）：look / give / video / fit / check / stringer / shelf-A|B|C */
+    preview(kind: string) {
+      const who = CL.patientPool()[0] ?? 'harold';
+      const facts: CL.RacketFacts = {
+        lbs: 62,
+        str: 'poly',
+        wear: 'fray',
+        grip: 'small',
+        damp: false,
+        frame: 'scuffed',
+      };
+      const name = nameZh(who);
+      const nop = () => undefined;
+      if (kind === 'look') void host.stage(portraitStage(deps, { who, name, look: 'rub', facts, hurt: false }));
+      else if (kind === 'give')
+        void host.stage(
+          portraitStage(deps, { who, name, look: null, facts, hurt: false, give: { item: 'damp', give: () => '' } }),
+        );
+      else if (kind === 'video') void host.stage(videoStage(deps, { who, name, swing: 'shake', done: nop }));
+      else if (kind === 'fit')
+        void host.stage(fitStage(deps, { who, name, fit: 'drift', done: nop, fact: (b) => `心率 ${b}` }));
+      else if (kind === 'check') void host.stage(checkStage(deps, { facts, done: nop }));
+      else if (kind === 'stringer') void host.stage(stringerStage(deps, { facts, done: nop }));
+      else if (kind.startsWith('shelf-'))
+        void host.stage(shelfStage(deps, { letter: kind.slice(6) as 'A' | 'B' | 'C', take: nop }));
+    },
     /** 本图坐标 → 世界（脚本走路用） */
     world: (x: number, z: number) => [x + ox, z],
     pending: () => pending,

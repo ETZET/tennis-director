@@ -10,7 +10,9 @@ import type { Item, LookTell, RacketFacts, SwingClue } from '../../clubsite/game
 import type { StageScene, StageSpec } from '../../clubsite/stage/stage';
 import type { AssetCtx } from '../../clubvista/ctx';
 import type { GameHost } from '../../clubwalk/game/host';
-import { backdrop, ballMesh, boxIn, C, dress, itemMesh, racketMesh, spoolMesh, stringsMat } from './props';
+import { clinicRoom } from '../sets';
+import { flatRacket, flatStringsMat, reelMesh } from './flat-racket';
+import { ballMesh, boxIn, dress, itemMesh } from './props';
 import { FIT_CURVE, racketFacts, SWING_FACT } from './text';
 
 export interface StageDeps {
@@ -27,6 +29,18 @@ const CSS = `
 .cl-vf i.c{left:0;bottom:0;border-right:0;border-top:0}.cl-vf i.d{right:0;bottom:0;border-left:0;border-top:0}
 .cl-vf .rec{position:absolute;left:12px;top:12px;font:400 20px/24px "TD Pixel 12",system-ui;color:#ff6a5a;display:none}
 .cl-vf.on .rec{display:block;animation:cl-blink .6s steps(1) infinite}
+.cl-vf .bat{position:absolute;right:14px;top:14px;width:34px;height:16px;border:3px solid #fff6e6;display:flex;gap:2px;padding:2px;box-sizing:border-box}
+.cl-vf .bat::after{content:"";position:absolute;right:-7px;top:3px;width:4px;height:6px;background:#fff6e6}
+.cl-vf .bat b{flex:1;background:#8ce070}
+.cl-vf .tc{position:absolute;left:14px;bottom:12px;font:400 18px/22px "TD Pixel 12",system-ui;color:#fff6e6;letter-spacing:1px}
+.cl-vf.on .tc{color:#ff8a7a}
+.cl-vf .cross{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;
+  background:linear-gradient(#fff6e6,#fff6e6) center/2px 22px no-repeat,linear-gradient(#fff6e6,#fff6e6) center/22px 2px no-repeat;opacity:.75}
+.cl-vf .tick{position:absolute;background:#fff6e6;opacity:.55}
+.cl-vf .tick.t1,.cl-vf .tick.t2{top:0;width:2px;height:12px}.cl-vf .tick.t1{left:33.3%}.cl-vf .tick.t2{left:66.6%}
+.cl-vf .tick.t3,.cl-vf .tick.t4{left:0;width:12px;height:2px}.cl-vf .tick.t3{top:33.3%}.cl-vf .tick.t4{top:66.6%}
+.cl-vf .slow{position:absolute;right:14px;bottom:12px;font:400 18px/22px "TD Pixel 12",system-ui;color:#ffd860;display:none}
+.cl-vf.play .slow{display:block}
 @keyframes cl-blink{50%{opacity:0}}
 .cl-aim{position:absolute;width:128px;height:190px;border:4px dashed #ffd860;box-shadow:0 0 0 2px #171230;touch-action:none;cursor:grab}
 .cl-aim.ok{border-style:solid;border-color:#8ce070}
@@ -37,7 +51,13 @@ const CSS = `
 .cl-hl{position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border:4px solid #ff6a5a;box-shadow:0 0 0 2px #171230;pointer-events:none}
 .cl-mon{position:absolute;left:50%;top:max(64px,calc(env(safe-area-inset-top) + 56px));transform:translateX(-50%);width:min(330px,calc(100vw - 40px));padding:10px;
   background:#3a3a5e;border:4px solid #171230;box-shadow:0 5px 0 rgba(23,18,48,.5);pointer-events:none}
-.cl-mon canvas{display:block;width:100%;height:110px;image-rendering:pixelated;background:#1b2a2a}
+.cl-mon canvas{display:block;width:100%;height:110px;image-rendering:pixelated;background:#1b2a2a;box-shadow:inset 0 0 0 3px #12201f}
+.cl-mon::before,.cl-mon::after{content:"";position:absolute;top:4px;width:6px;height:6px;border-radius:3px;background:#8a88b0}
+.cl-mon::before{left:4px}.cl-mon::after{right:4px}
+.cl-mon .scale{position:absolute;left:14px;top:12px;height:110px;display:flex;flex-direction:column;justify-content:space-between;font:400 12px/12px "TD Pixel 12",system-ui;color:#5a9a8a;pointer-events:none}
+.cl-mon .keys{display:flex;gap:6px;margin-top:8px}
+.cl-mon .keys i{width:22px;height:10px;background:#5a5a86;border:2px solid #171230}
+.cl-mon .keys i:first-child{background:#58b058}.cl-mon .keys i:last-child{margin-left:auto;background:#d8404e}
 .cl-mon .row{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font:400 20px/24px "TD Pixel 12",system-ui;color:#8cf0a0}
 .cl-mon .bar{height:12px;margin-top:8px;background:#1b2a2a;border:2px solid #171230}
 .cl-mon .bar b{display:block;height:100%;width:0;background:#ffd860}
@@ -120,12 +140,7 @@ export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
     view: { target: [0, 0.92, 0], meters: 2.3, pitch: 0.16 },
     bg: 0x2c2848,
     build(s) {
-      s.root.add(backdrop(d.ctx, { floor: C.floor, wall: C.wall, w: 2.4, h: 3, back: -0.9 }));
-      const plaque = d.asset('clinic-plaque', 4);
-      if (plaque) {
-        plaque.position.set(0.85, 1.55, -0.82);
-        s.root.add(plaque);
-      }
+      s.root.add(clinicRoom(d, 'hall'));
       const fig = d.host.makePerson(o.who);
       fig.name = 'stage-person';
       const dr = dress(d.ctx, fig, { look: o.look, facts: o.facts, hurt: o.hurt });
@@ -138,6 +153,23 @@ export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
         it.position.set(0, 0.28, 0.95);
         it.name = 'stage-item';
         s.root.add(it);
+        // 能拖的：底下一块浅色的亮斑（"这个能拿起来"），东西轻轻浮着；递出去以后亮斑收掉
+        const pad = new THREE.Mesh(
+          new THREE.CircleGeometry(0.2, 18).rotateX(-Math.PI / 2),
+          d.ctx.mat('clothWhite', { ramp: [0xfffaf0, 0xfff4dc, 0xd8d0c8], lightUp: 1, bands: [-2, -1.5], edge: 0 }),
+        );
+        d.ctx.mats.prepare(pad, { cast: false });
+        pad.position.set(0, 0.006, 0.95);
+        s.root.add(pad);
+        let bobT = 0;
+        s.root.userData.tick = (dt: number) => {
+          bobT += dt;
+          const live = it.parent === s.root;
+          pad.visible = live;
+          // 只在原地浮（拖着走的时候不动它）
+          const home = Math.abs(it.position.x) < 1e-3 && Math.abs(it.position.z - 0.95) < 1e-3;
+          if (live && home) it.position.y = 0.3 + Math.sin(bobT * 2.6) * 0.012;
+        };
         let gone = false;
         s.drag(it, {
           onto: dr.racket ? [fig, dr.racket] : [fig],
@@ -164,6 +196,9 @@ export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
       }
       return () => fig.removeFromParent();
     },
+    frame(dt, s) {
+      (s.root.userData.tick as ((dt: number) => void) | undefined)?.(dt);
+    },
   };
 }
 
@@ -178,7 +213,7 @@ export function videoStage(d: StageDeps, o: { who: string; name: string; swing: 
     view: { target: [0, 0.95, 0], meters: 3.0, pitch: 0.2 },
     bg: 0x1e1a38,
     build(s) {
-      s.root.add(backdrop(d.ctx, { floor: C.court, wall: C.wall, w: 3, h: 3, back: -1.2, depth: 3.2 }));
+      s.root.add(clinicRoom(d, 'video'));
       // 发球区的白线
       const line = d.asset('clinic-serve-mat', 0);
       if (line) {
@@ -198,6 +233,15 @@ export function videoStage(d: StageDeps, o: { who: string; name: string; swing: 
       for (const c of ['a', 'b', 'c', 'd']) el(c, vf, 'i');
       const rec = el('rec', vf);
       rec.textContent = '● REC';
+      // 取景器上的东西（摄像机屏幕的样子）：电量、时间码、中心十字、三分线的小刻度、慢放时的 ×0.3
+      const bat = el('bat', vf);
+      for (let i = 0; i < 3; i++) el('', bat, 'b');
+      const tc = el('tc', vf);
+      tc.textContent = '00:00:00';
+      el('cross', vf);
+      for (const q of ['t1', 't2', 't3', 't4']) el(`tick ${q}`, vf);
+      const slow = el('slow', vf);
+      slow.textContent = '×0.3';
       const aim = el('cl-aim', s.el);
       aim.style.left = '24px';
       aim.style.top = '150px';
@@ -268,10 +312,15 @@ export function videoStage(d: StageDeps, o: { who: string; name: string; swing: 
           aim.classList.toggle('ok', ok);
           btn.classList.toggle('off', !ok);
         }
+        if (phase === 'rec') {
+          const fr = Math.floor(t * 30);
+          tc.textContent = `00:0${Math.floor(fr / 30)}:${String(fr % 30).padStart(2, '0')}`;
+        }
         if (phase === 'rec' && t > 2.6) {
           phase = 'play';
           t = 0;
           vf.classList.remove('on');
+          vf.classList.add('play');
           o.done();
           s.line(null, SWING_FACT[o.swing]);
         }
@@ -313,22 +362,32 @@ export function fitStage(
     view: { target: [0, 0.9, 0.1], meters: 2.8, pitch: 0.22 },
     bg: 0x1e1a38,
     build(s) {
-      s.root.add(backdrop(d.ctx, { floor: C.blue, wall: C.wall, w: 2.6, h: 3, back: -1.1 }));
-      // 跑步机侧过来（扶手和屏在右边），人侧着身子朝右跑：从侧面看得见他跑
-      const tm = d.asset('house:gym-treadmill', 0);
+      s.root.add(clinicRoom(d, 'fit'));
+      // 跑步机侧过来、略朝里转（控制台斜着朝镜头，看得见屏和按钮），人在跑带上朝右跑；旁边立着世界里那台心率监视器
+      const TURN = 1.95;
+      const rig = new THREE.Group();
+      rig.rotation.y = TURN;
+      rig.position.set(0.05, 0, -0.1);
+      s.root.add(rig);
+      const tm = d.asset('stage-treadmill', 0) ?? d.asset('house:gym-treadmill', 0);
       let beltY = 0.28;
       if (tm) {
-        tm.rotation.y = Math.PI / 2;
-        s.root.add(tm);
+        tm.position.z = 0.1;
+        rig.add(tm);
+        beltY = (tm.userData.beltY as number | undefined) ?? 0.28;
       } else beltY = 0;
+      const hrMon = d.asset('clinic-hr-monitor', 0);
+      if (hrMon) {
+        hrMon.position.set(-1.05, 0, -0.55);
+        hrMon.rotation.y = 0.35;
+        s.root.add(hrMon);
+      }
       const fig = d.host.makePerson(o.who);
       fig.name = 'stage-person';
       fig.userData.setProp?.(null);
       fig.userData.stageAnim = false;
       fig.position.y = beltY;
-      fig.rotation.y = Math.PI / 2;
-      s.root.add(fig);
-
+      rig.add(fig);
       const mon = el('cl-mon', s.el);
       const cv = document.createElement('canvas');
       cv.width = 150;
@@ -341,6 +400,11 @@ export function fitStage(
       heart.style.color = '#ff6a5a';
       const bar = el('bar', mon);
       const fill = el('', bar, 'b');
+      // 监视器外壳上的东西：左边一列刻度（180 / 120 / 60）、底下一排实体键（绿的开、红的停）
+      const scale = el('scale', mon);
+      for (const n of ['180', '120', '60']) el('', scale, 'span').textContent = n;
+      const keys = el('keys', mon);
+      for (let i = 0; i < 4; i++) el('', keys, 'i');
       const btn = el('cl-hold', s.el, 'button') as HTMLButtonElement;
       btn.type = 'button';
       btn.textContent = '▲';
@@ -388,6 +452,7 @@ export function fitStage(
         hr += (target - hr) * Math.min(1, dt * (curve.kind === 'spike' ? 2.4 : 0.9));
         if (speed > 0.45 && !printed) prog = Math.min(1, prog + dt / 6);
         ph = (ph + dt * (0.6 + speed * 1.6)) % 1;
+        (tm?.userData.run as ((m: number) => void) | undefined)?.(dt * speed * 3);
         fig.userData.pose?.(speed > 0.05 ? 'walk' : 'idle', speed > 0.05 ? ph : 0.3);
         beat += dt * (hr / 60);
         pts.push(hr + (beat % 1 < 0.12 ? 16 : 0));
@@ -424,19 +489,17 @@ export function fitStage(
 // ── 穿线间：拍子放在穿线机上（查拍子 / 穿线） ────────────────────────────────────
 
 function machineScene(d: StageDeps, s: StageScene, facts: RacketFacts) {
-  s.root.add(backdrop(d.ctx, { floor: C.wood, wall: C.wall, w: 2, h: 3, back: -1.1 }));
-  const m = d.asset('lobby:stringing-machine', 0);
+  s.root.add(clinicRoom(d, 'string'));
+  const m = d.asset('stage-stringer', 0) ?? d.asset('lobby:stringing-machine', 0);
   let top = 0.95;
   if (m) {
     s.root.add(m);
-    top = boxIn(m, s.root).max.y;
+    top = (m.userData.bed as number | undefined) ?? boxIn(m, s.root).max.y;
   }
-  const r = racketMesh(d.ctx, facts, { big: true });
-  // 拍面朝上、拍头在机器正中，拍柄朝后
-  r.rotation.set(-Math.PI / 2, 0, 0);
-  r.position.set(0, top + 0.04, -0.5);
+  // 拍子平躺在穿线机的托上：拍头中心在转台正上方，拍柄朝后
+  const r = flatRacket(d.ctx, facts);
+  r.position.set(0, top, 0);
   s.root.add(r);
-  // 拍喉那儿一块看不见的地方：没有避震器时点它也算（"没有避震器"）
   return { racket: r, top };
 }
 
@@ -445,7 +508,7 @@ export function checkStage(d: StageDeps, o: { facts: RacketFacts; done(): void }
   return {
     f: 'clinic',
     title: '查拍子',
-    view: { target: [0, 0.95, 0], meters: 1.25, pitch: 0.85 },
+    view: { target: [0, 0.9, -0.06], meters: 0.86, pitch: 0.85 },
     bg: 0x2c2848,
     build(s) {
       const { racket } = machineScene(d, s, o.facts);
@@ -502,15 +565,14 @@ export function stringerStage(
     f: 'clinic',
     title: '穿线',
     confirm: true,
-    view: { target: [0, 0.95, 0], meters: 1.6, pitch: 0.85 },
+    view: { target: [0, 0.9, 0.08], meters: 1.3, pitch: 0.85 },
     bg: 0x2c2848,
     build(s) {
       const { racket, top } = machineScene(d, s, o.facts);
       // 两卷线：左边软线（奶白）、右边硬线（深灰）
       const spool = (it: 'soft' | 'poly', x: number) => {
-        const g = spoolMesh(d.ctx, it === 'soft' ? C.cream : C.dark);
-        g.scale.setScalar(1.5);
-        g.position.set(x, top + 0.02, 0.15);
+        const g = reelMesh(d.ctx, it === 'soft');
+        g.position.set(x, top - 0.02, 0.3);
         g.name = `spool-${it}`;
         s.root.add(g);
         s.drag(g, {
@@ -519,7 +581,7 @@ export function stringerStage(
             if (!over) return;
             last = it;
             const strings = racket.getObjectByName('strings');
-            const sm = stringsMat(d.ctx, it === 'soft');
+            const sm = flatStringsMat(d.ctx, it === 'soft');
             strings?.traverse((m) => {
               const mesh = m as THREE.Mesh;
               if (mesh.isMesh) mesh.material = sm;
@@ -582,12 +644,12 @@ export function shelfStage(d: StageDeps, o: { letter: 'A' | 'B' | 'C'; take(it: 
   return {
     f: 'clinic',
     title: `${o.letter} 架`,
-    view: { target: [0, 1.08, 0], meters: 2.3, pitch: 0.12 },
+    view: { target: [0, 1.12, 0], meters: 2.05, pitch: 0.12 },
     bg: 0x2c2848,
     build(s) {
-      s.root.add(backdrop(d.ctx, { floor: C.grey, wall: C.wall, w: 2.4, h: 3, back: -0.5 }));
+      s.root.add(clinicRoom(d, 'store'));
       const v = o.letter === 'A' ? 0 : o.letter === 'B' ? 1 : 2;
-      const sh = d.asset('clinic-shelf', v);
+      const sh = d.asset('stage-shelf', v) ?? d.asset('clinic-shelf', v);
       if (sh) s.root.add(sh);
       // 三层（底面高度，米）：1 上 1.40、2 中 0.76、3 下 0.13；每层 0.6 米高
       const T = 0.09 * Math.SQRT2;
