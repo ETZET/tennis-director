@@ -102,6 +102,31 @@ export default async ({ page, shot, game, log, sleep }) => {
     await until(async () => !(await stageOpen()), 3000);
   };
   const sw = (name) => game((G, n) => G.stageWhere(n), name);
+  // 推近（ZOOM-CLUES）：全身像里点放大镜点推近、✕ 拉回、点在点旁边落到最近那一处、点空白拉回
+  const zoomed = () => page.evaluate(() => document.querySelector('.stg')?.dataset.zoom ?? '');
+  const zoomCheck = async () => {
+    await until(async () => (await rects('.stg-spot:not(.off)')).length >= 5, 3000);
+    const n = (await rects('.stg-spot:not(.off)')).length;
+    check(n >= 5, '全身像里有放大镜点（≥ 5 处）', n);
+    const hand = await rect('.stg-spot[data-spot=hand]');
+    if (hand) await tap(hand.x, hand.y, '推近：手', 'probe');
+    await sleep(700);
+    check((await zoomed()) === 'hand', '点手上的点 = 推到手', await zoomed());
+    await shot('stage-zoom-hand');
+    const xb = await rect('.stg-btns .k2c-x');
+    if (xb) await tap(xb.x, xb.y, '✕ 拉回', 'probe');
+    await sleep(600);
+    check((await zoomed()) === '' && (await stageOpen()), '推近时 ✕ = 拉回全身，这一幕还开着');
+    await until(async () => !!(await rect('.stg-spot[data-spot=feet]:not(.off)')), 2000);
+    const ft = await rect('.stg-spot[data-spot=feet]');
+    if (ft) await tap(ft.x + 30, ft.y + 8, '推近：脚（点在旁边）', 'probe');
+    await sleep(700);
+    check((await zoomed()) === 'feet', '点在点旁边 = 推到最近的那一处', await zoomed());
+    await shot('stage-zoom-feet');
+    await tap(40, 300, '点空白拉回', 'probe');
+    await sleep(600);
+    check((await zoomed()) === '' && (await stageOpen()), '推近时点空白 = 拉回全身');
+  };
   const [innerW, innerH] = await page.evaluate(() => [innerWidth, innerHeight]);
   const inView = (w) => w && w.x > 14 && w.x < innerW - 14 && w.y > 70 && w.y < innerH - 90;
   /** 点地面走到某个东西 / 人附近（点地面不计数） */
@@ -265,6 +290,8 @@ export default async ({ page, shot, game, log, sleep }) => {
     check(await until(stageOpen, 4000), '看 = 正面全身像');
     await sleep(600);
     await shot('stage-portrait');
+    // 推近（ZOOM-CLUES）：点他身上一处的放大镜点 → 镜头推过去；✕ / 点空白 = 拉回全身（这一幕还开着）
+    await zoomCheck();
     const ar = await rect('.stg-arrow.r');
     if (ar) await tap(ar.x, ar.y, '›', 'probe');
     await sleep(500);

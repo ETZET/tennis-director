@@ -10,7 +10,7 @@ import type { Item, LookTell, RacketFacts, SwingClue, UrgentKind } from '../../c
 import type { StageScene, StageSpec } from '../../clubsite/stage/stage';
 import type { AssetCtx } from '../../clubvista/ctx';
 import type { GameHost } from '../../clubwalk/game/host';
-import { clinicClues, portraitOf, portraitView, racketOf } from '../portrait';
+import { clinicClues, portraitOf, portraitView, portraitZoom, racketOf } from '../portrait';
 import { clinicRoom } from '../sets';
 import { flatRacket, flatStringsMat, reelMesh } from './flat-racket';
 import { ballMesh, boxIn, itemMesh } from './props';
@@ -151,6 +151,8 @@ export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
       const fig = p.root;
       s.spin.add(fig);
       if (o.line) s.line(o.name, o.line);
+      // 看：点他身上那一处（手、肘、膝、脚、口袋、拍面、背）推近看；递东西那一幕不推（拖东西用手指）
+      if (!o.give) portraitZoom(s, p);
       if (o.give) {
         const g = o.give;
         const it = itemMesh(d.ctx, g.item);

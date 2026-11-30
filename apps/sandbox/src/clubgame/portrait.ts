@@ -1,6 +1,6 @@
 // 玩法和近景人像（clubsite/portrait）之间的一层：按演员表 id 建人像、把门诊 / 前台的线索换成人像的 Clue，
 // 加一个调试钩子 window.__portrait.open({...})（截图、盲测、调构图用：直接开一幕，只有这个人）。
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { CAST } from '../clubsite/cast';
 import type { CastLook } from '../clubsite/cast/types';
 import type { LookTell, RacketFacts, UrgentKind } from '../clubsite/game/clinic-cases';
@@ -8,7 +8,8 @@ import type { Guest } from '../clubsite/game/front';
 import { GAGS } from '../clubsite/game/front';
 import { type Clue, type Expr, makePortrait, PLAIN, type Portrait, type RacketLook } from '../clubsite/portrait';
 import type { AssetCtx } from '../clubsite/render/ctx';
-import type { StageSpec } from '../clubsite/stage/stage';
+import type { StageScene, StageSpec } from '../clubsite/stage/stage';
+import { mountZoom, type ZoomCtl } from '../clubsite/stage/zoom';
 import type { GameHost } from '../clubwalk/game/host';
 
 /** 演员表里这个人的长相（找不到 = 一个普通的人） */
@@ -68,6 +69,26 @@ export function portraitView(clues: readonly Clue[] = []): StageSpec['view'] {
   return { target: [wide ? 0.06 : 0, meters * 0.6, 0], meters, pitch: 0.1 };
 }
 
+/**
+ * 全身像里"点他身上那一处推近看"（ZOOM-CLUES）：手、肘、膝、脚、口袋、拍面（拿着拍子的）、背（转过去才有）。
+ * 只动镜头，不记任何东西；门诊、前台的"看"都接这个
+ */
+export function portraitZoom(s: StageScene, p: Portrait): ZoomCtl {
+  const q = new THREE.Quaternion();
+  return mountZoom(
+    s,
+    p.spots.map((sp) => ({
+      id: sp.id,
+      at: () => p.root.localToWorld(sp.at()),
+      meters: sp.meters * p.root.scale.x,
+      pitch: sp.pitch,
+      facing: sp.facing
+        ? () => (sp.facing as () => THREE.Vector3)().applyQuaternion(p.root.getWorldQuaternion(q))
+        : undefined,
+    })),
+  );
+}
+
 /** 调试：window.__portrait.open({ who, clues, racket, expr, yaw, meters, y }) 开一幕只有这个人（不写名牌、不写字） */
 export function mountPortraitPreview(host: GameHost, ctx: AssetCtx, backdrop: () => THREE.Object3D | null) {
   (window as unknown as Record<string, unknown>).__portrait = {
@@ -83,6 +104,10 @@ export function mountPortraitPreview(host: GameHost, ctx: AssetCtx, backdrop: ()
       bg?: number;
       title?: string;
       line?: string;
+      /** 开了直接推到这一处（截图） */
+      zoom?: string;
+      /** false = 不画放大镜点（盲测截图） */
+      hints?: boolean;
     }): void {
       const spec: StageSpec = {
         f: 'clinic',
@@ -100,6 +125,13 @@ export function mountPortraitPreview(host: GameHost, ctx: AssetCtx, backdrop: ()
           s.spin.add(p.root);
           if (o.yaw) s.turn(o.yaw);
           if (o.line) s.line(o.title ?? null, o.line);
+          const z = portraitZoom(s, p);
+          if (o.hints === false) z.hints(false);
+          if (o.zoom) {
+            const id = o.zoom;
+            // 等转到位、人站定再推（截图用：不走动画）
+            setTimeout(() => z.zoom(id, true), o.yaw ? 450 : 60);
+          }
           return () => p.root.removeFromParent();
         },
       };

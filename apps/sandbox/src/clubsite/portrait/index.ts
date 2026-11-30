@@ -82,8 +82,24 @@ export interface PortraitOpts {
   color?: Cloth;
 }
 
+/** 推近能看的几处（ZOOM-CLUES）：每个人都一样有（拍子只给拿着拍子的人，背上那一处转过去才看得见） */
+export type SpotId = 'hand' | 'elbow' | 'knee' | 'feet' | 'pocket' | 'racket' | 'back';
+export interface PortraitSpot {
+  id: SpotId;
+  /** 那一处现在在哪（人像坐标；每帧跟着姿势走） */
+  at(): THREE.Vector3;
+  /** 推近后一屏短边多少米（大人的尺寸；孩子按人像的缩放乘） */
+  meters: number;
+  /** 推近后的俯角 */
+  pitch?: number;
+  /** 那一处朝哪（人像坐标的方向）；不给 = 哪个角度都看得见 */
+  facing?(): THREE.Vector3;
+}
+
 export interface Portrait {
   root: THREE.Group;
+  /** 推近能看的几处 */
+  spots: PortraitSpot[];
   rig: Rig;
   /** 拍子组（名字 racket；查拍子的部件在里面）；没拿 = null */
   racket: THREE.Group | null;
@@ -218,7 +234,7 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
       orientZ(side, V(s * 0.3, 1, 0), V(0, 0, 1));
     } else if (has('knuckle')) {
       rig.reach(side, sp(s * 0.1 + jit, 0.16, 0.3), V(s * 0.8, -0.6, -0.3));
-      orientZ(side, V(s * 0.6, 1, 0), V(s, 0, -0.25));
+      orientZ(side, V(s * 0.6, 1, 0), V(s * 0.45, 0, 1));
     } else {
       rig.reach(
         side,
@@ -231,21 +247,30 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
   };
   if (racketSide) poseFns.push((t) => holdRacket(racketSide, t));
 
-  // 揉手肘：身子侧过来一点，右臂弯着、肘往外支；左手捂着右肘一圈圈地揉
-  const elbowAt = () => rig.toFig(arm.R.b);
+  // 揉手肘：身子右半边转过来对着你，右臂折成一个尖朝外的"<"（拳头收在胸前、肘尖往外下支出去），左手从前面捂着肘尖一圈圈地揉；
+  // 头歪过去看着那个肘（推近看：上臂、前臂两截夹出肘尖，手掌盖着肘尖，一块揉红的皮从手边露出来）
+  const elbowTip = (out = 0.034) => {
+    const e = rig.toFig(arm.R.b);
+    const up = e.clone().sub(rig.toFig(arm.R.a)).normalize();
+    const fo = e.clone().sub(rig.toFig(arm.R.c)).normalize();
+    const n = up.add(fo).normalize();
+    return { at: e.clone().addScaledVector(n, out), dir: n };
+  };
   if (has('rub')) {
     poseFns.push((t) => {
-      // 右臂折起来（手到胸口、肘尖朝下往外支出来，一个清楚的拐角），左手从下面托着肘、一圈圈地揉；头歪向疼的那边
-      rig.body.rotation.y = -0.22;
-      rig.headG.rotation.set(0.18, -0.2, -0.16);
-      rig.reach('R', sp(-0.04, 0.34, 0.2), V(-0.7, -1, 0.1));
-      orient('R', V(0.4, 0.5, 0.2), V(0, 0.2, 1));
+      rig.body.rotation.y = 0.32;
+      rig.headG.rotation.set(0.26, -0.55, -0.12);
+      rig.reach('R', sp(-0.06, 0.3, 0.2), V(-1, -0.5, 0.2));
+      orient('R', V(0.35, 0.8, 0.3), V(-0.3, 0, 1));
       rig.hand('R', 'fist');
-      const e = elbowAt();
-      const r = 0.014;
-      rig.reach('L', e.add(V(0.03 + Math.cos(t * 6) * r, -0.06 + Math.sin(t * 6) * r, 0.07)), V(0.6, -1, 0.1));
-      orient('L', V(-0.9, 0.3, 0.2), V(0, -0.6, 1));
+      // 左手掌盖在肘尖前面，手指往外包过去；一圈圈地揉
+      const tip = elbowTip(0.02).at;
+      const r = 0.007;
+      const want = tip.add(V(0.03 + Math.cos(t * 6) * r, 0.026 + Math.sin(t * 6) * r, 0.036));
       rig.hand('L', 'open');
+      reachPoint('L', arm.L.c, V(0, -0.07, 0), want, V(0.6, -1, -0.2), () =>
+        orient('L', V(-0.85, -0.15, -0.45), V(0.25, 0.2, 1)),
+      );
     });
   }
   // 抽筋：侧过身来（看得见腿往前伸）、弯腰、右手抓着小腿
@@ -258,7 +283,7 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
       rig.step('R', V(-0.12, 0.1, 0.24), V(0, 0.2, 1));
       rig.step('L', V(0.1, 0.13, -0.08), V(0, 0, 1));
       leg.R.c.rotation.x = -0.4 + Math.sin(t * 20) * 0.03;
-      const calf = rig.toFig(leg.R.b, V(0, -0.12, 0.05));
+      const calf = rig.toFig(leg.R.b, V(0, -0.06, 0.05));
       rig.reach('R', calf.add(V(-0.05, 0.02, 0.05)), V(-1, 0.3, 0));
       orient('R', V(0.2, -1, 0), V(-1, 0, 0.3));
       rig.reach('L', rig.toFig(leg.R.a, V(0.05, -0.26, 0.08)), V(1, 0.3, 0));
@@ -303,9 +328,27 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
     const tw = new THREE.Group();
     tw.name = 'soaked-towel';
     const tb = k.bin();
-    const tm = k.m('clothBlue', [0xc8d8ec, 0x98aacc, 0x56628e], { ...CLOTH_O, convex: 0.3 });
-    const stripe = k.m('clothBlue', [0x9ab0d8, 0x6a7eb0, 0x3a4678], CLOTH_O);
+    // 白毛巾（湿透了：灰一档），两头一道青条、带穗；中间拧成一股，两头从拳头外面耷拉下来
+    const tm = k.m('clothWhite', [0xe6e2ee, 0xbcb6cc, 0x6e6890], { ...CLOTH_O, convex: 0.3 });
+    const stripe = k.m('clothWhite', [0xc4cad8, 0x9aa2b8, 0x5a6080], CLOTH_O);
+    const band = k.m('clothBlue', CLOTH.teal, CLOTH_O);
     tb.add(tm, capsule(V(-0.11, 0, 0), V(0.11, 0, 0), 0.032, 10));
+    for (const sd of [-1, 1]) {
+      const x0 = sd * 0.165;
+      // 耷拉下来的一截：扁的布，下摆一道青条 + 一排穗
+      tb.add(tm, rbox(0.075, 0.13, 0.012, V(x0, -0.075, 0.012), 0.008).rotateZ(sd * 0.12));
+      tb.add(band, rbox(0.077, 0.016, 0.014, V(x0 + sd * 0.012, -0.112, 0.012), 0.004).rotateZ(sd * 0.12));
+      for (let f = 0; f < 6; f++)
+        tb.add(
+          stripe,
+          capsule(
+            V(x0 - 0.03 + f * 0.012 + sd * 0.02, -0.14, 0.012),
+            V(x0 - 0.03 + f * 0.012 + sd * 0.022, -0.158, 0.012),
+            0.0028,
+            4,
+          ).rotateZ(sd * 0.12),
+        );
+    }
     for (let i = -4; i <= 4; i++)
       tb.add(
         stripe,
@@ -470,14 +513,59 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
   }
   // 找东西：两个裤兜翻出来（白兜布耷拉在外面）、两手一摊、头一歪："……"
   if (has('search')) {
-    const pm = k.m('clothWhite', [0xfaf6ee, 0xdcd8e4, 0x8a88b0], { ...SMALL_O, convex: 0.3 });
-    const pb = k.bin();
-    const zs2 = 0.7 * (0.85 + stout * 0.15);
-    for (const s2 of [-1, 1]) {
-      const x = s2 * 0.172 * stout;
-      pb.add(pm, rbox(0.04, 0.12, 0.1, V(x + s2 * 0.02, -0.08, 0.035 * zs2), 0.016));
+    // 兜布：从兜口翻出来、耷拉着的白布袋（扁的、底下圆），一圈缝线、底上两粒棉絮；兜口张着一道黑
+    const pm = k.m('clothWhite', [0xfaf6ee, 0xdcd8e4, 0x8a88b0], { ...SMALL_O, convex: 0.25 });
+    const seam = k.m('clothWhite', [0x9a96b0, 0x8a86a4, 0x5a5878], { ...SMALL_O, edge: 0, convex: 0 });
+    const lint = k.m('clothWhite', [0xb8b4c4, 0x9894a8, 0x6a6680], { ...SMALL_O, edge: 0.1 });
+    const hole = k.flat(0x1c1830);
+    for (const side of ['R', 'L'] as Side[]) {
+      const pk = rig.pockets[side];
+      const s2 = SX[side];
+      const lg = new THREE.Group();
+      lg.name = 'pocket-lining';
+      const pb = k.bin();
+      // 布袋：本地坐标 = 兜口中点，+z 朝表面外，往 −y 耷拉
+      const bag = new THREE.Shape();
+      bag.moveTo(-0.034, 0.006);
+      bag.lineTo(0.034, 0.006);
+      bag.bezierCurveTo(0.042, -0.04, 0.036, -0.1, 0.004, -0.112);
+      bag.bezierCurveTo(-0.03, -0.11, -0.046, -0.05, -0.034, 0.006);
+      pb.add(
+        pm,
+        new THREE.ExtrudeGeometry(bag, {
+          depth: 0.008,
+          bevelEnabled: true,
+          bevelThickness: 0.006,
+          bevelSize: 0.006,
+          bevelSegments: 2,
+          curveSegments: 6,
+        }),
+      );
+      // 缝线：沿布袋边一圈虚线
+      const edge = new THREE.Shape();
+      edge.moveTo(0.03, 0.0);
+      edge.bezierCurveTo(0.036, -0.04, 0.03, -0.092, 0.003, -0.102);
+      edge.bezierCurveTo(-0.026, -0.1, -0.04, -0.05, -0.03, 0.0);
+      const ep = edge.getSpacedPoints(26);
+      for (let i = 0; i + 1 < ep.length; i += 2)
+        pb.add(seam, capsule(V(ep[i].x, ep[i].y, 0.0145), V(ep[i + 1].x, ep[i + 1].y, 0.0145), 0.0016, 4));
+      // 一道折痕 + 两粒棉絮
+      pb.add(seam, capsule(V(-0.012, -0.02, 0.0146), V(0.008, -0.07, 0.0146), 0.0014, 4));
+      pb.add(lint, ellipsoid([0.0055, 0.005, 0.004], V(0.012, -0.088, 0.016), 6, 4));
+      pb.add(lint, ellipsoid([0.004, 0.0035, 0.003], V(-0.008, -0.095, 0.016), 6, 4));
+      // 兜口张开：一道黑
+      pb.add(hole, ellipsoid([0.036, 0.007, 0.004], V(0, 0.01, 0.001), 10, 4));
+      pb.done(lg, 'pocket-lining');
+      lg.position.copy(pk.at);
+      // 布袋贴着胯往外、往下耷拉：+z 对着那儿的表面朝向，稍微往外歪
+      const n = pk.n.clone();
+      const up = V(0, 1, 0);
+      const xA = up.clone().cross(n).normalize();
+      lg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, up, n));
+      lg.rotateZ(s2 * -0.25);
+      lg.rotateX(0.2);
+      rig.hips.add(lg);
     }
-    pb.done(rig.hips, 'pockets');
     poseFns.push((t) => {
       const b = Math.sin(t * 2) * 0.012;
       for (const side of ['R', 'L'] as Side[]) {
@@ -492,11 +580,10 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
   }
   // 球鞋左右穿反：两只鞋左右对调（鞋头的鼓包朝外、外侧的条纹到了里面），脚尖往外撇，低头看着
   if (has('shoes')) {
-    for (const side of ['R', 'L'] as Side[])
-      for (const m of leg[side].c.children) if (m.name === 'shoe') m.scale.x = -1;
+    // 鞋本身在 buildFigure（swapShoes）里就左右对调了
     poseFns.push(() => {
       for (const side of ['R', 'L'] as Side[]) {
-        leg[side].c.rotation.y = SX[side] * 0.45;
+        leg[side].c.rotation.y = SX[side] * 0.32;
         leg[side].a.rotation.z = SX[side] * 0.09;
       }
       rig.headG.rotation.set(0.3, 0, 0);
@@ -536,10 +623,8 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
       edge: 0.5,
     });
     const b = k.bin();
-    for (const z of KNUCKLE_Z) b.add(pale, ellipsoid([0.0175, 0.018, 0.0145], V(s * 0.018, -0.088, z), 10, 8));
-    // 指节之间攥出来的红印、手背两道绷着的筋
-    const tendon = k.m('skinLight', tintRamp(SKIN[look.skin], 0xffffff, 0.4), SMALL_O);
-    void tendon;
+    // 四个指节绷得发白：一排四个分得开的白疙瘩（比平常的指节鼓、亮），疙瘩之间留着肤色的缝
+    for (const z of KNUCKLE_Z) b.add(pale, ellipsoid([0.0155, 0.0165, 0.0095], V(s * 0.02, -0.088, z), 10, 8));
     const fistG = arm[side].c.getObjectByName('hand-fist');
     if (fistG) b.done(fistG, 'tell-knuckle');
     const mk = markGeo(k, 'shake');
@@ -562,6 +647,24 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
       billboard(mk);
       mk.scale.setScalar(1 + Math.sin(t * 20) * 0.08);
     });
+    // 拍头也在嗡嗡地震：拍头两边各两道弧（推近拍面时看得见：线床没有避震器、整个拍头在抖）
+    if (racket) {
+      const rk = racket;
+      const hm = markGeo(k, 'shake');
+      hm.name = 'tell-buzz';
+      root.add(hm);
+      const head = rk.userData.head as THREE.Vector3;
+      const q0 = rk.quaternion.clone();
+      const qz = new THREE.Quaternion();
+      const zAx = V(0, 0, 1);
+      anims.push((t) => {
+        const p = rig.toFig(rk, head);
+        hm.position.set(p.x, p.y, p.z + 0.05);
+        billboard(hm, Math.PI / 2);
+        hm.scale.setScalar(2.05 + Math.sin(t * 24) * 0.12);
+        rk.quaternion.copy(q0).multiply(qz.setFromAxisAngle(zAx, Math.sin(t * 61) * 0.03));
+      });
+    }
   }
   // 疼的地方一跳一跳的红线：肘（揉）、脚踝（跛）、小腿（抽筋）
   const throb = (at: () => THREE.Vector3, rot: number, dx: number) => {
@@ -575,9 +678,45 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
       mk.scale.setScalar(1 + Math.max(0, Math.sin(t * 7)) * 0.25);
     });
   };
-  if (has('rub')) throb(() => elbowAt().add(V(-0.02, -0.02, 0)), Math.PI * 0.85, -0.03);
+  if (has('rub')) {
+    throb(() => elbowTip(0.05).at.add(V(-0.03, 0.01, 0)), Math.PI * 0.85, -0.03);
+    // 肘尖一块揉红了的皮（从捂着的手边露出来）
+    const sore = k.m('skinLight', tintRamp(SKIN[look.skin], 0xe83a3a, 0.55), { ...SKIN_O, convex: 0.1 });
+    const sg = new THREE.Group();
+    sg.name = 'tell-sore';
+    const sb = k.bin();
+    // 一个比肘略大一圈的球，中心往肘尖偏：只在肘尖那一块冒出皮肤 = 肘尖整块发红
+    sb.add(sore, ellipsoid([0.037, 0.037, 0.037], V(0, 0, 0), 16, 12));
+    sb.done(sg, 'tell-sore');
+    root.add(sg);
+    const zAxis = V(0, 0, 1);
+    anims.push(() => {
+      const { at, dir } = elbowTip(0.02);
+      sg.position.copy(at);
+      sg.quaternion.setFromUnitVectors(zAxis, dir);
+    });
+  }
   if (has('limp')) throb(() => rig.toFig(leg.R.b, V(0, 0, 0.03)), Math.PI * 0.8, -0.05);
-  if (has('cramp')) throb(() => rig.toFig(leg.R.b, V(0, -0.12, 0)), Math.PI * 0.85, -0.07);
+  if (has('cramp')) {
+    throb(() => rig.toFig(leg.R.b, V(0.07, -0.15, -0.03)), Math.PI * 0.15, 0.05);
+    // 小腿肚抽成一个硬疙瘩：后面鼓起一团（偏红），四周几道绷紧的褶
+    const knotM = k.m('skinLight', tintRamp(SKIN[look.skin], 0xe04848, 0.35), { ...SKIN_O, convex: 0.35 });
+    const tight = k.m('skinLight', tintRamp(SKIN[look.skin], 0x6a2a3a, 0.5), { ...SMALL_O, edge: 0, convex: 0 });
+    const kb = k.bin();
+    // 疙瘩在小腿肚内后侧（侧过身来正对镜头的那一面）
+    kb.add(knotM, ellipsoid([0.042, 0.058, 0.04], V(0.038, -0.15, -0.03), 12, 8));
+    for (const [y, a] of [
+      [-0.1, 0.4],
+      [-0.2, -0.4],
+      [-0.12, 1.6],
+      [-0.18, 1.9],
+    ] as const)
+      kb.add(
+        tight,
+        capsule(V(0.06, y, -0.01 - a * 0.012), V(0.07, y + (y < -0.15 ? -0.014 : 0.014), -0.02 - a * 0.02), 0.0026, 4),
+      );
+    kb.done(leg.R.b, 'tell-knot');
+  }
 
   // 晒伤 / 脸通红：脸红、胳膊脖子也红，头顶冒热气
   if (has('red')) {
@@ -675,8 +814,37 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
   };
   tick(0.6);
 
+  // ── 推近能看的几处（ZOOM-CLUES）：都挂在骨骼上 ──
+  const spots: PortraitSpot[] = [
+    { id: 'hand', at: () => rig.toFig(arm.R.c, V(0, -0.045 * 1.18, 0)), meters: 0.3 },
+    { id: 'elbow', at: () => elbowTip(0.02).at, meters: 0.4 },
+    { id: 'knee', at: () => rig.toFig(leg.R.b, V(0, -0.07, 0.02)), meters: 0.44, pitch: 0.16 },
+    {
+      id: 'feet',
+      at: () => rig.toFig(leg.R.c, V(0, -0.02, 0.06)).lerp(rig.toFig(leg.L.c, V(0, -0.02, 0.06)), 0.5),
+      meters: 0.56,
+      pitch: 0.62,
+    },
+    { id: 'pocket', at: () => rig.toFig(rig.hips, V(0, -0.06, 0.08)), meters: 0.5, pitch: 0.14 },
+  ];
+  if (racket) {
+    const rk = racket;
+    spots.push({ id: 'racket', at: () => rig.toFig(rk, rk.userData.head as THREE.Vector3), meters: 0.46 });
+  }
+  spots.push({
+    id: 'back',
+    at: () => rig.toFig(spine, V(0, 0.24, -0.16)),
+    meters: 0.66,
+    facing: () =>
+      rig
+        .toFig(spine, V(0, 0, -1))
+        .sub(rig.toFig(spine))
+        .normalize(),
+  });
+
   const portrait: Portrait = {
     root,
+    spots,
     rig,
     racket,
     expr: (e) => head.expr(e),
