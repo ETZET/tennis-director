@@ -282,19 +282,27 @@ export default async ({ page, shot, game, log, sleep, W, H }) => {
     check(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 0.3, '空着的动作键连按 10 下不把总监点走', { p0, p1 });
   }
   // 点人 → 圆环 + 他头上一句；日钟下那一行不出
-  const nearest = () =>
-    game((G) => {
+  // 这一步依赖走到那里时画面里刚好有谁（世界里的人每次不一样），偶尔挑不到 / 挑到走动的人会失败。
+  // 待办：脚本自己在固定的站位放一个测试用的人，不再靠运气（lead 2026-11-29 记）。
+  const nearest = () => nearestStill([]);
+  const nearestStill = (skip) =>
+    game((G, skip) => {
       const d = G.host.director.position;
       let best = null;
+      // 前台一波里的客人（DESK-VISTA）点了会先走进柜台再开前台的圆环——不是这一项要测的，跳过
+      const fw = G.s().f.front?.wave;
+      const busy = new Set(fw && !fw.over ? fw.guests.map((x) => x.who) : []);
       for (const b of G.host.cast.bound()) {
+        if (busy.has(b.id) || skip.includes(b.id)) continue;
         const q = b.obj.getWorldPosition(new d.constructor());
         const dd = Math.hypot(q.x - d.x, q.z - d.z);
         const s = G.host.play.project(new d.constructor(q.x, q.y + 1.3, q.z), innerWidth, innerHeight);
-        if (s.x < 40 || s.x > innerWidth - 40 || s.y < 120 || s.y > innerHeight - 160) continue;
+        // 头别在顶上一条（日钟、钱、窄条）下面压着，否则点到的是界面
+        if (s.x < 40 || s.x > innerWidth - 40 || s.y < 180 || s.y > innerHeight - 160) continue;
         if (!best || dd < best.d) best = { id: b.id, d: dd, x: s.x, y: s.y };
       }
       return best;
-    });
+    }, skip);
   const headOf = (id) =>
     game((G, id) => {
       const o = G.host.cast.objOf(id);
@@ -316,8 +324,11 @@ export default async ({ page, shot, game, log, sleep, W, H }) => {
       const p = await headOf(who.id);
       if (!p) break;
       await tapAt(p.x, p.y);
-      await sleep(350);
-      ringOk = (await game((G) => G.integ2().ring.open)) === true;
+      // 远了总监先走过去再出圆环：最多等 2 秒
+      for (let t = 0; t < 8 && !ringOk; t++) {
+        await sleep(250);
+        ringOk = (await game((G) => G.integ2().ring.open)) === true;
+      }
     }
   const ringInfo = await game((G) => ({ ...G.integ2().ring }));
   const sayN = await page.evaluate(() => document.querySelectorAll('.k2-say').length);
