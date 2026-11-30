@@ -367,7 +367,7 @@ export function fitStage(
   return {
     f: 'clinic',
     title: '体能',
-    view: { target: [0, 0.9, 0.1], meters: 2.8, pitch: 0.22 },
+    view: { target: [0, 1.22, 0.1], meters: 2.8, pitch: 0.22 },
     bg: 0x1e1a38,
     build(s) {
       s.root.add(clinicRoom(d, 'fit'));
