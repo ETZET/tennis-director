@@ -52,6 +52,10 @@ export interface StageScene {
   close(ok?: boolean, data?: unknown): void;
   /** 转 spin 到某个角度（弧度，0.25 秒过去） */
   turn(yaw: number): void;
+  /** ✕ 先问它：返回 true = 它自己接了（比如推近的镜头拉回全身），这一幕不收 */
+  onBack: (() => boolean) | null;
+  /** 点到空白（没点到 tap / drag 的东西，也没拖）：屏幕 CSS 像素 */
+  onBlank: ((x: number, y: number) => void) | null;
 }
 
 export interface StageDrag {
@@ -129,7 +133,7 @@ const CSS = `
 .stg-arrow.down{transform:translateY(2px)}
 .stg-btns{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));display:flex;gap:12px}
 body.game-stage #labels,body.game-stage .k2-ring,body.game-stage .k2-say,body.game-stage .pxh-sign,body.game-stage .play-root,
-body.game-stage .kit-mark,body.game-stage .kit-ring,body.game-stage .pxh-edge,body.game-stage .pxh-way,body.game-stage .pxh-dock,body.game-stage .pxh-mark,body.game-stage .pxh-job{visibility:hidden!important}
+body.game-stage .kit-mark,body.game-stage .kit-ring,body.game-stage .pxh-edge,body.game-stage .pxh-way,body.game-stage .pxh-dock,body.game-stage .pxh-mark,body.game-stage .pxh-job,body.game-stage .pxh-hint{visibility:hidden!important}
 `;
 
 let cssDone = false;
@@ -315,6 +319,8 @@ export function mountStage(
         turn(yaw) {
           spinTo = yaw;
         },
+        onBack: null,
+        onBlank: null,
       };
 
       // ── 手指：点 / 拖东西 / 空白处横拖转 ──
@@ -408,6 +414,7 @@ export function mountStage(
         if (performance.now() - pp.t0 > 600) return;
         const t = owner(pp.obj, taps);
         if (t) t[1]();
+        else s.onBlank?.(e.clientX, e.clientY);
       };
       shade.addEventListener('pointerup', up);
       shade.addEventListener('pointercancel', (e) => {
@@ -449,7 +456,11 @@ export function mountStage(
       const btns = document.createElement('div');
       btns.className = 'stg-btns k2c-btns';
       if (spec.confirm) btns.appendChild(ui.button('ok', () => finish(true)));
-      btns.appendChild(ui.button('x', () => finish(false)));
+      btns.appendChild(
+        ui.button('x', () => {
+          if (!s.onBack?.()) finish(false);
+        }),
+      );
       uiEl.appendChild(btns);
       document.body.appendChild(shade);
       document.body.classList.add('game-stage', 'k2-closeup');

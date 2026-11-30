@@ -16,7 +16,7 @@ import { COL, FACE, ROUND, sk, TOP } from '../../clubvista/assets/stage-kit';
 import type { AssetCtx } from '../../clubvista/ctx';
 import type { GameHost } from '../../clubwalk/game/host';
 import { boxIn } from '../clinic/props';
-import { frontClues, frontRacket, portraitOf, portraitView } from '../portrait';
+import { frontClues, frontRacket, portraitOf, portraitView, portraitZoom } from '../portrait';
 import { frontSet, SKY } from '../sets-front';
 import { clothRamp } from './props';
 import { bagItem, claimItem, courtTagItem, cupItem, lostItem, towelItem } from './stage-items';
@@ -110,9 +110,11 @@ export function portraitStage(d: StageDeps, o: { guest: Guest; name: string; lin
     view: portraitView(frontClues(o.guest)),
     build(s) {
       s.root.add(frontSet(d, 'out', 0.16));
-      const { group } = guestGroup(d, o.guest);
+      const { group, p } = guestGroup(d, o.guest);
       s.spin.add(group);
       if (o.line) s.line(o.name, o.line);
+      // 点他身上那一处推近看（手、肘、膝、脚、口袋、拍面、背）
+      portraitZoom(s, p);
       return () => group.removeFromParent();
     },
   };
