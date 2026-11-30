@@ -474,7 +474,8 @@ export default async ({ page, shot, game, log, sleep }) => {
   if (only('gate')) {
     // ═════ 四、手指门槛②③ ═════
     await game((G) => G.host.play.teleport(...window.__front.world(21.15, 12.9), Math.PI / 2));
-    await setDay(2, 16.9);
+    // 傍晚高峰里（17:00 以后）站在柜台里 = 马上开班：上一段教出的员工就让开，不替总监接这一波
+    await setDay(2, 17.02);
     await sleep(800);
     await Fr((F) => F.calm());
     await Fr((F) => F.spawn(['sign', 'towel', 'water']));

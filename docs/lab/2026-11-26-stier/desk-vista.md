@@ -62,7 +62,7 @@
 **main 的"拎行李"并进这一岗**：一波人在的时候到达图不出拎行李的活（`VistaLifeOpts.luggage`），寄行李的人自己拖着箱子来排队；柜台前的队和桌前的兴趣点归这一班（`closed`），路过的人不来挤。
 平时（没有这一波）main 的拎行李、路过的人在柜台前排队照旧（life 的柜台兴趣点挪到了柜台东边，原来在柜台里面）。
 
-## 一件事从看见到办完点了几下（r7，竖屏真触摸）
+## 一件事从看见到办完点了几下（r8，竖屏真触摸）
 
 点按、拖、按住各算一下；点地面走路不算；"查"的（对话、看、转、✕）另记。
 
@@ -96,7 +96,7 @@
 
 ```
 PORT=5370 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-stier/tools/scen/desk-vista.mjs \
-  ~/workspace/tennis-director-refs/stier/desk-vista/r7 "http://localhost:5370/clubvista.html?gamereset=1&settle=0"
+  ~/workspace/tennis-director-refs/stier/desk-vista/r8 "http://localhost:5370/clubvista.html?gamereset=1&settle=0"
 # ONLY=walk,wave,day2,gate,land 只跑其中几段
 ```
 
@@ -105,7 +105,7 @@ PORT=5370 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-st
 
 | 量 | 结果 | 要求 |
 | --- | --- | --- |
-| ① 公交站下车到站进柜台（点地面走，不传送） | 15.4 秒 | — |
+| ① 公交站下车到站进柜台（点地面走，不传送） | 15.6 秒 | — |
 | ② 退开 3 米再点队头，10 次出五个图标的圆环 | 10 / 10 | ≥ 9 |
 | ③ 水站跟前连按动作键 30 下，误开人物卡 | 0 | 0 |
 | 控制台报错 | 0 | 0 |
@@ -113,7 +113,7 @@ PORT=5370 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-11-26-st
 
 `vista-game.mjs`（第 1 波）22 项 ok、0 FAIL、0 报错；`clinic-vista.mjs` 47 项 ok、0 FAIL、0 报错（截图在 `…/desk-vista/vista-game/`、`clinic-vista/`）。
 
-截图（不进仓库）：`~/workspace/tennis-director-refs/stier/desk-vista/r7/`（每一幕一张 + 7 米全景 + 一班中 / 一班完 / 第二天来访 + 横屏）、`prev/`（五种客人的全身像、各站的一幕）。
+截图（不进仓库）：`~/workspace/tennis-director-refs/stier/desk-vista/r8/`（每一幕一张 + 7 米全景 + 一班中 / 一班完 / 第二天来访 + 横屏）、`prev/`（五种客人的全身像、各站的一幕）。
 数（`stats.mjs` / `hues.mjs`，7 米全景 7:01 / 一班中 7:22）：饱和 0.51 / 0.49、强边 0.024 / 0.027、冷 46% / 49%、暖 53% / 50%、平静 71% / 70%（草地场景暖 ≤ 55%、冷 ≥ 25%、平静 ≥ 65%）。
 
 ## 新资产（`clubvista/assets/`，clinic-kit 的画法）

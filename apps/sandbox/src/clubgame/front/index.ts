@@ -968,14 +968,16 @@ function mountFront(host: GameHost, vista: VistaApi, gate: (g: LifeGate) => void
     if (e.f === 's1' && e.type === 'shift-end' && e.data?.post === 'desk') {
       const res = e.data as unknown as ShiftResult;
       host.done('前台', res.coins, { stars: res.stars, icon: 'sign' });
-      // 这一波最后走的那位当场说一句
-      const p = lastOut != null ? [...pts.values()].find((q) => q.n === lastOut) : null;
-      if (p)
-        sayLong(
-          p.obj,
-          guestLine('desk', res.stars, res.dims),
-          res.stars >= 3 ? 'happy' : res.stars <= 1 ? 'sad' : undefined,
-        );
+      // 这一波里一位当场说一句：说的是最差的那一项（要的没拿到 / 自己签的），就让吃了亏、还没走远的那位说；不然最后走的那位
+      const line = guestLine('desk', res.stars, res.dims);
+      const worst = Object.entries(res.dims).sort((a, b) => a[1] - b[1])[0]?.[0];
+      const wronged = (F.wave(g)?.guests ?? [])
+        .filter((x) => (worst === 'needs' ? x.need !== 'sign' && !x.met : !x.signed))
+        .map((x) => [...pts.values()].find((q) => q.n === x.n))
+        .find((q) => !!q);
+      const speaker = res.stars < 3 && wronged ? wronged : null;
+      const p = speaker ?? (lastOut != null ? [...pts.values()].find((q) => q.n === lastOut) : null);
+      if (p) sayLong(p.obj, line, res.stars >= 3 ? 'happy' : res.stars <= 1 ? 'sad' : undefined);
       later(offerMentor, 2500);
     }
     if (e.f === 's2' && e.type === 'unlock') {
