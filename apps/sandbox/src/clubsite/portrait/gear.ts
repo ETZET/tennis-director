@@ -348,34 +348,95 @@ export function sleeveLowGeo(k: PKit, lower: number): THREE.Group {
   return g;
 }
 
-/** 肌贴：前臂外侧两条彩色贴布（Y 形，从腕上到肘下）+ 肘上一道横的。前臂组坐标（原点 = 肘，沿 −y） */
+/**
+ * 贴在圆柱（前臂）表面上的一条带子：path(t) 给 t∈[0,1] 时带子中线的角度（0 = 正前方 +z，往 side·x 转）和 y；
+ * 宽 w 米，两头圆（半圆收口）。原点 = 圆柱轴，半径 r（贴着皮肤再抬一点）
+ */
+function skinStrip(path: (t: number) => [number, number], side: number, w: number, r: number, n = 24) {
+  const across = 5;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const half = w / 2;
+  // 带子总长（米，按表面量）
+  let total = 0;
+  for (let i = 1; i <= 40; i++) {
+    const p0 = path((i - 1) / 40);
+    const p1 = path(i / 40);
+    total += Math.hypot((p1[0] - p0[0]) * r, p1[1] - p0[1]);
+  }
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const [a, y] = path(t);
+    // 中线的切向（表面上：角度 × r、y）→ 横向 = 切向转 90°
+    const p0 = path(Math.max(0, t - 0.02));
+    const p1 = path(Math.min(1, t + 0.02));
+    let tx = (p1[0] - p0[0]) * r;
+    let ty = p1[1] - p0[1];
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    // 两头收成半圆
+    const d = Math.min(t, 1 - t) * total;
+    const k = d >= half ? 1 : Math.sqrt(Math.max(0.03, 1 - ((half - d) / half) ** 2));
+    for (let j = 0; j <= across; j++) {
+      const u = (j / across - 0.5) * 2 * half * k;
+      const aa = a + (-ty * u) / r;
+      const yy = y + tx * u;
+      pos.push(side * Math.sin(aa) * r, yy, Math.cos(aa) * r);
+    }
+  }
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < across; j++) {
+      const q = i * (across + 1) + j;
+      const q2 = q + across + 1;
+      if (side > 0) idx.push(q, q2, q + 1, q + 1, q2, q2 + 1);
+      else idx.push(q, q + 1, q2, q + 1, q2 + 1, q2);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * 肌贴（运动贴布）：前臂外侧一条 Y 形的亮蓝贴布——腕上一截底、往肘那边分成两条尾巴包着肌肉，肘下再横贴一条短的；
+ * 贴布是平的、贴着皮肤、四角圆，上面一道浅色波浪纹（肌贴的胶纹）。前臂组坐标（原点 = 肘，沿 −y）
+ */
 export function tapeGeo(k: PKit, side: number, len: number): THREE.Group {
   const g = new THREE.Group();
   g.name = 'tape';
-  const m = k.m('clothWhite', [0x7ae8ff, 0x3ab4e8, 0x2a5a9a], {
+  const m = k.m('clothBlue', [0x7ad8ff, 0x2e9ee6, 0x1c4c8e], {
     ...SMALL_O,
-    lightUp: 0.8,
-    bands: [-0.7, -0.1],
-    edge: 0.6,
+    lightUp: 0.7,
+    bands: [-0.6, -0.05],
+    edge: 0.55,
+    convex: 0.15,
   });
+  const wave = k.m('clothBlue', [0xc8f0ff, 0xa0dcf8, 0x6aa8d8], { ...SMALL_O, edge: 0, convex: 0 });
   const b = k.bin();
-  const r = 0.045;
-  // 贴布顺着前臂表面走：在前面（+z）和外侧（side·x）之间
-  for (const [a0, a1] of [
-    [0.2, 0.55],
-    [0.95, 0.6],
-  ] as const) {
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 10; i++) {
-      const t = i / 10;
-      const a = THREE.MathUtils.lerp(a0, a1, t) * (Math.PI / 2);
-      pts.push(V(side * Math.sin(a) * r, -0.03 - t * (len - 0.07), Math.cos(a) * r));
+  const r = 0.0445;
+  const y = (t: number) => -0.035 - t * (len - 0.07);
+  const strips: { path: (t: number) => [number, number]; w: number }[] = [
+    // 底（腕上）：t 0.55 → 1
+    { path: (t) => [0.55, y(0.55 + t * 0.42)], w: 0.03 },
+    // 两条尾巴：从分叉处往肘那边分开
+    { path: (t) => [0.55 - t * 0.55, y(0.58 - t * 0.56)], w: 0.022 },
+    { path: (t) => [0.55 + t * 0.6, y(0.58 - t * 0.56)], w: 0.022 },
+    // 肘下横的一条
+    { path: (t) => [-0.25 + t * 1.6, y(0.16)], w: 0.024 },
+  ];
+  for (const st of strips) {
+    b.add(m, skinStrip(st.path, side, st.w, r));
+    // 胶纹：两道细波浪顺着贴布走
+    for (const off of [0]) {
+      const wp = (t: number): [number, number] => {
+        const [a, yy] = st.path(0.08 + t * 0.84);
+        return [a + (off * st.w + Math.sin(t * 14) * st.w * 0.22) / r, yy];
+      };
+      b.add(wave, skinStrip(wp, side, 0.0028, r + 0.0012, 40));
     }
-    b.add(m, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.014, 6, false));
   }
-  // 肘下一圈横的
-  b.add(m, frustum(V(0, -0.012, 0), V(0, -0.05, 0), 0.047, 0.047, 14));
-  b.add(m, frustum(V(0, -len + 0.03, 0), V(0, -len + 0.06, 0), 0.042, 0.043, 14));
   b.done(g, 'tape');
   return g;
 }

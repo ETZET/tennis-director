@@ -5,7 +5,21 @@ import * as THREE from 'three';
 import { CLOTH, SKIN } from '../cast/colors';
 import type { CastLook, Cloth } from '../cast/types';
 import { buildHead, type Head } from './head';
-import { CLOTH_O, capsule, clothKey, ellipsoid, frustum, type Mat, type PKit, rbox, SKIN_O, SMALL_O, V } from './kit';
+import {
+  barShape,
+  CLOTH_O,
+  capsule,
+  clothKey,
+  ellipsoid,
+  frustum,
+  type Mat,
+  type PKit,
+  rbox,
+  SKIN_O,
+  SMALL_O,
+  slab,
+  V,
+} from './kit';
 
 /** 尺寸（米，大人；孩子整体缩） */
 export const DIM = {
@@ -57,6 +71,8 @@ export interface Rig {
   mats: { shirt: Mat; skin: Mat; bottom: Mat };
   /** 上衣、手臂、腿的网格（换材质用） */
   meshes: { shirt: THREE.Mesh[]; skinArms: THREE.Mesh[] };
+  /** 裤兜口（臀组坐标）：兜口中点 + 那儿的表面朝向（翻兜、推近看口袋用） */
+  pockets: Record<Side, { at: THREE.Vector3; n: THREE.Vector3 }>;
   /** 肩的静止角 */
   rest(): void;
   /** 手臂 IK：腕到 target（人像坐标），肘朝 pole 方向（人像坐标的方向） */
@@ -74,6 +90,99 @@ export const HAND = 1.18;
 /** 拳头上四个指节沿拳心那条轴（手的 z）排开 */
 export const KNUCKLE_Z = [-0.031, -0.0105, 0.0105, 0.031];
 
+/**
+ * 一只鞋（踝组坐标：原点 = 踝，脚尖 +z，鞋底 y ≈ −0.084）。inner = 大脚趾那边是 +x 还是 −x（穿反了就给反的）
+ */
+function shoeParts(
+  fb: ReturnType<PKit['bin']>,
+  inner: number,
+  m: { shoeM: Mat; soleM: Mat; stripeM: Mat; laceM: Mat },
+) {
+  // 鞋底轮廓（俯视；u = 往内侧，f = 往前）：内侧直、外侧收，鞋尖偏内
+  const outline: [number, number][] = [
+    [0.04, -0.075],
+    [0.05, -0.02],
+    [0.053, 0.05],
+    [0.058, 0.11],
+    [0.05, 0.155],
+    [0.032, 0.18],
+    [0.008, 0.19],
+    [-0.018, 0.178],
+    [-0.04, 0.15],
+    [-0.056, 0.1],
+    [-0.056, 0.04],
+    [-0.05, -0.02],
+    [-0.045, -0.072],
+    [-0.028, -0.09],
+    [0.0, -0.096],
+    [0.026, -0.09],
+  ];
+  const shape = (k: number, du = 0, df = 0.05) => {
+    const pts = outline.map(([u, f]) => new THREE.Vector2(inner * (u * k + du), -(df + (f - df) * k)));
+    if (inner < 0) pts.reverse();
+    const sh = new THREE.Shape();
+    sh.moveTo(pts[0].x, pts[0].y);
+    sh.splineThru([...pts.slice(1), pts[0]]);
+    return sh;
+  };
+  const lift = (sh: THREE.Shape, depth: number, y0: number, bevel: number) =>
+    new THREE.ExtrudeGeometry(sh, {
+      depth,
+      bevelEnabled: bevel > 0,
+      bevelThickness: bevel,
+      bevelSize: bevel,
+      bevelSegments: 2,
+      curveSegments: 4,
+    })
+      .rotateX(-Math.PI / 2)
+      .translate(0, y0 + bevel, 0);
+  // 鞋底（白）
+  fb.add(m.soleM, lift(shape(1.04), 0.014, -0.086, 0.004));
+  // 鞋面：一层低的（脚趾那段）+ 脚背到鞋跟高起来的一块（前低后高，往脚尖斜下去）
+  fb.add(m.shoeM, lift(shape(0.9), 0.026, -0.066, 0.01));
+  const SL = 0.18;
+  const top = (f: number) => 0.004 - (f - 0.02) * Math.tan(SL);
+  fb.add(
+    m.shoeM,
+    rbox(0.094, 0.074, 0.22, V(0, 0, 0), 0.02)
+      .rotateX(SL)
+      .translate(inner * 0.002, -0.033, 0.02),
+  );
+  // 鞋尖包一块白橡胶（鞋尖往哪儿指一眼看得出）
+  fb.add(m.soleM, ellipsoid([0.036, 0.018, 0.022], V(inner * 0.012, -0.062, 0.172), 10, 6));
+  // 鞋带：脚背上三道交叉（偏内一点），顺着脚背斜下去（袜口挡不住：在袜子前面）
+  const lx = inner * 0.006;
+  for (const f of [0.058, 0.083, 0.108]) {
+    const y = top(f) + 0.002;
+    fb.add(m.laceM, capsule(V(lx - 0.02, y + 0.0016, f - 0.009), V(lx + 0.02, y - 0.0016, f + 0.009), 0.0036, 5));
+    fb.add(m.laceM, capsule(V(lx + 0.02, y + 0.0016, f - 0.009), V(lx - 0.02, y - 0.0016, f + 0.009), 0.0036, 5));
+  }
+  // 鞋带的结：两个圈 + 两根带头，耷拉在外侧（招牌色）
+  const out = -inner;
+  const by = top(0.045) + 0.005;
+  const bow = (r: number, x: number, z: number, tilt: number) =>
+    fb.add(
+      m.stripeM,
+      new THREE.TorusGeometry(r, 0.0042, 5, 10)
+        .rotateX(Math.PI / 2 - SL)
+        .rotateZ(out * tilt)
+        .translate(lx + out * x, by, z),
+    );
+  bow(0.015, 0.019, 0.044, 0.35);
+  bow(0.012, -0.004, 0.04, -0.2);
+  fb.add(m.stripeM, capsule(V(lx + out * 0.006, by - 0.002, 0.046), V(out * 0.054, by - 0.034, 0.06), 0.0036, 5));
+  fb.add(m.stripeM, capsule(V(lx + out * 0.004, by - 0.002, 0.042), V(out * 0.052, by - 0.044, 0.034), 0.0036, 5));
+  // 外侧的勾（招牌）：一长一短两笔，长的往后上挑
+  const check = (a: [number, number], b: [number, number], t: number, x: number, yaw: number) => {
+    const g = slab(barShape(-a[0], a[1], -b[0], b[1], t), 0.004)
+      .rotateY(Math.PI / 2 + out * yaw)
+      .translate(out * x, 0, 0);
+    fb.add(m.stripeM, g);
+  };
+  check([0.1, -0.052], [0.055, -0.064], 0.013, 0.066, 0);
+  check([0.055, -0.064], [-0.065, -0.026], 0.013, 0.056, 0.06);
+}
+
 export function buildFigure(k: PKit, look: CastLook, o: { swapShoes?: boolean } = {}): Rig {
   const kid = look.body === 'kid';
   const teen = look.body === 'teen';
@@ -84,15 +193,28 @@ export function buildFigure(k: PKit, look: CastLook, o: { swapShoes?: boolean } 
   root.add(body);
   const stout = THREE.MathUtils.clamp(look.stout ?? 1, 0.9, 1.32);
   const skin = k.m('skinLight', SKIN[look.skin], SKIN_O);
+  /** 皮肤上的缝、褶（手指之间）：肤色最暗一档 */
+  const crease = k.m('skinLight', [SKIN[look.skin][1], SKIN[look.skin][2], SKIN[look.skin][2]], {
+    ...SMALL_O,
+    edge: 0,
+    convex: 0,
+  });
   const shirtM = k.m(clothKey(look.shirt), CLOTH[look.shirt], CLOTH_O);
   const bottomM = k.m(clothKey(look.bottom), CLOTH[look.bottom], CLOTH_O);
   const shoeM = k.m(clothKey(look.shoes), CLOTH[look.shoes], { ...SMALL_O, edge: 0.45 });
-  const soleM = k.m('clothWhite', CLOTH.white, SMALL_O);
+  // 白鞋的鞋底、鞋尖橡胶压暗一点（不然整只鞋白成一团，看不出鞋尖往哪儿）
+  const soleM = k.m('clothWhite', look.shoes === 'white' ? [0xdcd6e6, 0xb2aac6, 0x746c96] : CLOTH.white, SMALL_O);
   const sockM = k.m('clothWhite', CLOTH.white, CLOTH_O);
   const trimC: Cloth | undefined = look.trim;
   const trimM = trimC ? k.m(clothKey(trimC), CLOTH[trimC], SMALL_O) : null;
-  const accentC: Cloth = look.shoes === 'white' ? (look.trim ?? look.accent ?? 'navy') : 'white';
+  const acc0: Cloth = look.shoes === 'white' ? (look.trim ?? look.accent ?? 'navy') : 'white';
+  // 鞋上的勾和鞋带结要和鞋面分得开（白鞋配白勾就看不见了）
+  const accentC: Cloth = acc0 === look.shoes ? (look.shoes === 'white' ? 'navy' : 'white') : acc0;
   const stripeM = k.m(clothKey(accentC), CLOTH[accentC], SMALL_O);
+  const laceM = k.m('clothWhite', look.shoes === 'white' ? [0xc8c2dc, 0xa49cc0, 0x6e6694] : CLOTH.white, {
+    ...SMALL_O,
+    edge: 0.2,
+  });
 
   // ── 骨骼 ──
   const hips = new THREE.Group();
@@ -256,6 +378,11 @@ export function buildFigure(k: PKit, look: CastLook, o: { swapShoes?: boolean } 
         hb.add(skin, rbox(0.036, 0.05, 0.086, V(-s * 0.028, -0.068, 0), 0.016));
         for (const z of KNUCKLE_Z) hb.add(skin, ellipsoid([0.014, 0.014, 0.0115], V(s * 0.016, -0.086, z), 8, 6));
         hb.add(skin, capsule(V(-s * 0.018, -0.03, 0.046), V(-s * 0.036, -0.068, 0.034), 0.0145, 8));
+        // 蜷着的四根手指之间三道缝（推近看得出是四根手指攥着，不是一块）
+        for (const z of [-0.0205, 0, 0.0205]) {
+          hb.add(crease, capsule(V(s * 0.002, -0.0932, z), V(-s * 0.04, -0.0932, z), 0.0015, 4));
+          hb.add(crease, capsule(V(-s * 0.0462, -0.088, z), V(-s * 0.0462, -0.05, z), 0.0015, 4));
+        }
       }
       hb.done(g, `hand-${kind}`);
       g.scale.setScalar(HAND);
@@ -275,6 +402,7 @@ export function buildFigure(k: PKit, look: CastLook, o: { swapShoes?: boolean } 
   }
 
   // ── 下装、腿、鞋 ──
+  const pockets = {} as Record<Side, { at: THREE.Vector3; n: THREE.Vector3 }>;
   {
     const b = k.bin();
     const kind = look.bottomKind;
@@ -309,6 +437,51 @@ export function buildFigure(k: PKit, look: CastLook, o: { swapShoes?: boolean } 
       );
     }
     b.done(hips, 'bottom');
+    // 裤兜口：前胯两道斜的兜口（深一档的细线）——每个人都有，推近看口袋时和"翻出来的兜"比
+    const prof: [number, number][] =
+      kind === 'skirt'
+        ? [
+            [0.1, 0.165],
+            [0.02, 0.18],
+            [-0.22, 0.255],
+          ]
+        : [
+            [0.1, 0.168],
+            [0.0, 0.178],
+            [-0.09, 0.16],
+          ];
+    const rAt = (y: number) => {
+      for (let i = 1; i < prof.length; i++) {
+        const [y0, r0] = prof[i - 1];
+        const [y1, r1] = prof[i];
+        if (y >= y1) return THREE.MathUtils.lerp(r0, r1, (y0 - y) / (y0 - y1));
+      }
+      return prof[prof.length - 1][1];
+    };
+    const zz = kind === 'skirt' ? zs + 0.05 : zs;
+    const surf = (side: number, phi: number, y: number, lift: number) => {
+      const r = rAt(y) + lift;
+      return V(side * stout * r * Math.sin(phi), y, zz * r * Math.cos(phi));
+    };
+    const slitM = k.m('hair', [CLOTH[look.bottom][2], CLOTH[look.bottom][2], CLOTH[look.bottom][2]], {
+      ...SMALL_O,
+      edge: 0,
+      convex: 0,
+    });
+    const pb = k.bin();
+    for (const side of ['R', 'L'] as Side[]) {
+      const sd = SX[side];
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 6; i++) {
+        const t = i / 6;
+        pts.push(surf(sd, THREE.MathUtils.lerp(0.66, 1.14, t), THREE.MathUtils.lerp(-0.004, -0.07, t), 0.003));
+      }
+      pb.add(slitM, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.0042, 5, false));
+      const mid = surf(sd, 0.9, -0.035, 0.004);
+      const n = V((sd * Math.sin(0.9)) / stout, 0, Math.cos(0.9) / zz).normalize();
+      pockets[side] = { at: mid, n };
+    }
+    pb.done(hips, 'pocket-slits');
     for (const side of ['R', 'L'] as Side[]) {
       const L = leg[side];
       const s = SX[side];
@@ -328,14 +501,11 @@ export function buildFigure(k: PKit, look: CastLook, o: { swapShoes?: boolean } 
         sb.add(sockM, frustum(V(0, -L.lb + 0.07, 0), V(0, -L.lb + 0.0, 0), 0.047, 0.05, 12));
       }
       sb.done(L.b, 'shin');
-      // 鞋：鞋头往内侧鼓一点（大脚趾那边），外侧一道条纹；鞋底白
-      const fb = k.bin();
-      fb.add(shoeM, rbox(0.11, 0.07, 0.25, V(0, -0.045, 0.045), 0.03));
-      // 鞋头往大脚趾那边（内侧）弯：左右脚一眼分得出（穿反了 = 鞋头朝外撇）
+      // 鞋：照真的鞋楦做——大脚趾那边（内侧）直、小脚趾那边往回收，鞋尖偏向内侧；鞋尖包一块白橡胶；
+      // 外侧一道勾（招牌）、鞋带的结和两根带头也偏外侧。穿反了（swapShoes）= 整只鞋左右对调：鞋尖往外撇、勾和结到了里面
       const ss = o.swapShoes ? -s : s;
-      fb.add(shoeM, ellipsoid([0.05, 0.036, 0.06], V(-ss * 0.03, -0.045, 0.15), 10, 8));
-      fb.add(soleM, rbox(0.116, 0.024, 0.262, V(0, -0.072, 0.047), 0.01));
-      fb.add(stripeM, rbox(0.012, 0.03, 0.12, V(ss * 0.054, -0.038, 0.04), 0.006));
+      const fb = k.bin();
+      shoeParts(fb, -ss, { shoeM, soleM, stripeM, laceM });
       fb.done(L.c, 'shoe');
     }
   }
@@ -407,6 +577,7 @@ export function buildFigure(k: PKit, look: CastLook, o: { swapShoes?: boolean } 
     },
     mats: { shirt: shirtM, skin, bottom: bottomM },
     meshes: { shirt: shirtMeshes, skinArms },
+    pockets,
     rest() {
       body.position.set(0, 0, 0);
       body.rotation.set(0, 0, 0);
