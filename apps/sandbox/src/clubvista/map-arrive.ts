@@ -126,7 +126,6 @@ export const arrive: MapDef = {
   D,
   // 第五轮：往南多看 2 米（马路对面的路口）
   view: { ...VIEW(D), z1: D + 4 },
-  portraitZoom: 1.2,
   plates: [
     { id: 'ground', pts: rect(-30, -34, 60, 80), h: 0, top: 'floor', el: 'floor', wall: 'none', smooth: 0 },
     {
@@ -356,10 +355,28 @@ export const arrive: MapDef = {
     ...lot,
     // 目的地：露天前台（台地上一块石板小广场）
     { a: 'front-desk', x: 20, z: 10 },
-    { a: 'water-station', x: 24.6, z: 9.4, r: -0.4 },
-    { a: 'pot', x: 16.6, z: 13.4 },
-    { a: 'pot', x: 24, z: 14, v: 1 },
-    { a: 'coach', x: 19.6, z: 8.9, pose: 'idle' },
+    // 前台一班（DESK-VISTA，7 米镜头加密）：柜台东边是客人的一侧（队从柜台前往南排，右边一道排队栏），
+    // 柜台里和西南角是总监的站：台面上签到本、水杯托盘 + 寄存牌、预约电脑；凉棚西南角毛巾车；
+    // 柜台西南、进柜台那条路的南边一排：行李寄存架、场地牌挂板、失物招领箱、水站（不挡路：从台阶走进柜台不会点到它们）
+    { a: 'desk-signbook', x: 21.9, z: 12.5, y: 2.25 },
+    { a: 'desk-cup-tray', x: 21.9, z: 11.6, y: 2.25 },
+    { a: 'desk-pc', x: 21.35, z: 13.72, y: 2.25 },
+    { a: 'towel-cart', x: 19.3, z: 12.95 },
+    { a: 'water-station', x: 21.85, z: 16.4 },
+    { a: 'desk-pegboard', x: 18.95, z: 16.75 },
+    { a: 'desk-lostbox', x: 20.4, z: 16.35, r: -0.15 },
+    { a: 'desk-luggage-rack', x: 17.45, z: 16.75, r: 0.3 },
+    { a: 'clinic-queue-posts', x: 24.05, z: 14.9 },
+    { a: 'clinic-queue-posts', x: 24.05, z: 17.35 },
+    { a: 'pot', x: 16.3, z: 14.3 },
+    // 站的那一排南边：一辆行李推车（寄存架旁边，收箱子用）、一只拍包、一盆花、一根排队栏（队拐弯的地方）
+    { a: 'arrive:bag-trolley', x: 17.9, z: 18.35, r: 0.4 },
+    { a: 'kit-bag', x: 19.75, z: 17.55, r: -0.5, v: 1 },
+    { a: 'pot', x: 16.4, z: 17.6, v: 1 },
+    { a: 'clinic-queue-posts', x: 24.05, z: 19.8 },
+    { a: 'pot', x: 24.6, z: 12.3, v: 1 },
+    // 前台的老员工（life 的 desk-clerk）：凉棚里接待位后面（离毛巾车远一点：点她不会点到毛巾车）
+    { a: 'coach', x: 20.2, z: 11.2, r: 0.4, pose: 'idle' },
     // 歇脚：前台西边、北崖脚下的树荫（崖的影子落在这里）+ 长椅
     { a: 'palo-verde', x: 12.2, z: 6, s: 1.15, v: 1 },
     { a: 'bench', x: 12.8, z: 7.9 },
@@ -692,8 +709,10 @@ export const arrive: MapDef = {
     { id: 'door-plaza', kind: 'door', at: [-8, 28], yaw: PI / 2, note: '西口（→ 喷泉广场）' },
     { id: 'door-road', kind: 'door', at: [27.2, 39], yaw: PI, note: '停车场开口（车从马路进来）' },
     { id: 'desk', kind: 'work', at: [19.6, 8.8], yaw: 0, note: '前台后面（总监 / 前台员工）' },
-    { id: 'desk-queue', kind: 'queue', at: [20.2, 12], yaw: PI, note: '前台前面排队的队头，往南排' },
-    { id: 'water', kind: 'work', at: [24.2, 10.6], yaw: PI * 0.85, note: '水站（补水、换杯子）' },
+    // DESK-VISTA：柜台朝东（clubdesk 的 L 形柜台，客人站在东段外面），队头挪到柜台东边（原来 20.2, 12 在柜台里面）
+    { id: 'desk-queue', kind: 'queue', at: [22.8, 13.15], yaw: PI, note: '柜台东边客人站的地方（队头），往南排' },
+    { id: 'water', kind: 'work', at: [21.85, 15.55], yaw: PI, note: '水站（补水、换杯子；前台一班接水也站这儿）' },
+    { id: 'desk-stand', kind: 'work', at: [21.15, 12.9], yaw: PI / 2, note: '柜台里的接待位（前台一班总监站这儿）' },
     { id: 'bench-shade', kind: 'rest', at: [12.8, 8.5], yaw: 0, seat: 0.47, note: '树荫长椅' },
     { id: 'steps-top', kind: 'watch', at: [15.4, 12.2], yaw: PI * 0.8, note: '石阶顶上往下看桥和停车场' },
     { id: 'bridge', kind: 'watch', at: [13.1, 17.8], yaw: -PI / 2, note: '桥上靠着栏杆看河床' },

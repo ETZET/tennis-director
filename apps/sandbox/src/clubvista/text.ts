@@ -54,3 +54,14 @@ export const CAST_SCENE: Record<string, SceneId> = {
   academy: 'clubcourts',
   golf: 'clubgolf',
 };
+
+/**
+ * 一张图上还有别的场景的人（本图坐标的矩形）：摆在矩形里的人按那个场景选角（life.ts 的 prepareLife）。
+ * 球场街南边两块匹克球场 = clubpickle（匹克球的人、巡查的第三组）；到达图下半屏的停车场 = clubpark（代客、下车的会员）。
+ * 几张图对同一个场景（会所三层 = clubhouse，练习场 / 青训场 = clubcourts）时人位按场景共用、不重复：同一个人只出在一张图上
+ */
+export const CAST_EXTRA: Record<string, readonly { scene: SceneId; x0: number; x1: number; z0: number; z1: number }[]> =
+  {
+    street: [{ scene: 'clubpickle', x0: -4, x1: 32, z0: 50.5, z1: 80 }],
+    arrive: [{ scene: 'clubpark', x0: 14, x1: 40, z0: 30, z1: 60 }],
+  };

@@ -468,7 +468,6 @@ export const food: MapDef = {
   W: 28,
   D,
   view: { x0: -15, x1: 43, z0: -3, z1: D + 2 },
-  portraitZoom: 1.2,
   plates: [
     { id: 'ground', pts: rect(-30, -16, 60, 70), h: 0, top: 'floor', el: 'floor', wall: 'none', smooth: 0 },
     // 院子：暖一点的红砂碎石一整块（clubfood 的 yardGranite）

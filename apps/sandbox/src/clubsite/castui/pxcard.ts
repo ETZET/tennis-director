@@ -13,13 +13,16 @@ import {
   createSheet,
   dayBand,
   type GlyphId,
+  giveChip,
   glyph,
   hearts,
   hudScale,
   lang,
+  miniSpriteOf,
   named,
   pips5,
   px,
+  spriteCanvas,
   type TKey,
   t,
   tap,
@@ -67,6 +70,30 @@ const SLOTS: ActionId[] = ['chat', 'treat', 'rally', 'ask', 'gift', 'message'];
 const OPEN = 6;
 const CLOSE = 22;
 
+/**
+ * 游戏层在人物卡第一层加的一行（大脚怪 S 档：S7 他想做的事 + 陪他去 / 叫他过来、S5 前科……）：放在 6 个固定槽的上面，
+ * 一个小图标 + 一句 + 几个按钮（同槽的凸起小按钮，代价用 kit 的 giveChip）。演员表的 cast.cardRow(fn) 登记，返回移除函数。
+ */
+export interface CardRowButton {
+  id: string;
+  icon: string;
+  label: string;
+  gives?: { icon: string; value: number | string }[];
+  onTap(): void;
+}
+export interface CardRow {
+  icon: string;
+  text: string;
+  buttons?: CardRowButton[];
+}
+export type CardRowFn = (personId: string) => CardRow | null;
+const ROWS = new Set<CardRowFn>();
+export function addCardRow(fn: CardRowFn): () => void {
+  ROWS.add(fn);
+  return () => ROWS.delete(fn);
+}
+const miniPx = (icon: string) => px(spriteCanvas(miniSpriteOf(icon), `kit-mini-${icon}`, true));
+
 const CSS = `
 .pxs-card { padding-top: calc(var(--s) * 4px); }
 .pxc-top { display: flex; gap: calc(var(--s) * 5px); align-items: flex-start; }
@@ -91,7 +118,17 @@ const CSS = `
 .pxc-line2 { display: flex; align-items: center; gap: calc(var(--s) * 4px); flex-wrap: wrap; }
 .pxc-ties { display: flex; gap: calc(var(--s) * 3px); flex-wrap: wrap; margin-bottom: calc(var(--s) * 4px); }
 .pxc-tie { position: relative; }
+/* 学到的认识：一排小图标按钮（≥ 44 px 的点击区），浅纸底 */
+.pxc-learned { display: flex; gap: calc(var(--s) * 2px); flex-wrap: wrap; }
+.pxc-learn { min-width: 44px; min-height: 44px; display: grid; place-items: center; background: #f8e4b4; box-shadow: 2px 0 0 0 #2c2848, -2px 0 0 0 #2c2848, 0 2px 0 0 #2c2848, 0 -2px 0 0 #2c2848; }
 .pxc-tie .k { position: absolute; right: -6px; bottom: -6px; }
+/* 游戏行：槽上面一条，暗纸色的底（和槽分开），图标 + 一句 + 按钮 */
+.pxc-game { display: flex; flex-direction: column; gap: calc(var(--s) * 2px); margin-top: calc(var(--s) * 3px); padding: calc(var(--s) * 3px); background: #f8e4b4; box-shadow: 2px 0 0 0 #2c2848, -2px 0 0 0 #2c2848, 0 2px 0 0 #2c2848, 0 -2px 0 0 #2c2848; }
+.pxc-game .hd { display: flex; align-items: center; gap: calc(var(--s) * 3px); }
+.pxc-game .hd .pxs-line { flex: 1; min-width: 0; }
+.pxc-game .bs { display: flex; gap: calc(var(--s) * 3px); }
+.pxc-game .bs .pxs-big { flex: 1 1 0; min-width: 0; min-height: 52px; flex-direction: row; gap: calc(var(--s) * 2px); padding: 0 calc(var(--s) * 3px); font: 700 13px/1.2 "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif; margin: 0 2px 4px; }
+.pxc-game .bs .gv { display: flex; gap: calc(var(--s) * 2px); margin-left: auto; }
 `;
 
 function headCrop(id: string, p: CastPerson, size = 22): HTMLCanvasElement {
@@ -109,6 +146,11 @@ function headCrop(id: string, p: CastPerson, size = 22): HTMLCanvasElement {
 export { headCrop };
 
 const hexN = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+
+/** 卡头的像素肖像（32×32，招牌色暗档的底）：kit 的结果卡讲的是谁时也用它（KitCard.who） */
+export function portraitOf(p: CastPerson): HTMLCanvasElement {
+  return portrait(p.id, p);
+}
 
 function portrait(id: string, p: CastPerson): HTMLCanvasElement {
   const src = portraitCanvas(id, p.look, p.age);
@@ -204,6 +246,7 @@ export function createPxCard(ctx: CastCtx, onShow?: (id: string | null) => void)
 
     const parts: HTMLElement[] = [top, band];
     if (more) parts.push(second(p, m.met, wd));
+    for (const g of gameRows(p.id)) parts.push(g);
     parts.push(acts(p, n));
     const fold = btn('pxc-fold', more ? t('less') : t('more'));
     const tabEl = div('pxs-tab');
@@ -220,6 +263,48 @@ export function createPxCard(ctx: CastCtx, onShow?: (id: string | null) => void)
     // 好感变了：心那里飘一颗心 + 点阵的 +0.8
     if (favorShown >= 0 && Math.abs(m.favor - favorShown) > 0.01) floatDelta(hc, m.favor - favorShown);
     favorShown = m.favor;
+  }
+
+  /** 游戏层登记的行（cast.cardRow）：在 6 个槽上面 */
+  function gameRows(pid: string): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    for (const fn of ROWS) {
+      let r: CardRow | null = null;
+      try {
+        r = fn(pid);
+      } catch (e) {
+        console.error('[cast] cardRow failed', e);
+      }
+      if (!r) continue;
+      const box = div('pxc-game');
+      const hd = div('hd');
+      hd.append(miniPx(r.icon), div('pxs-line', r.text));
+      box.appendChild(hd);
+      if (r.buttons?.length) {
+        const bs = div('bs');
+        for (const b of r.buttons) {
+          const be = btn('pxs-big', b.label);
+          be.appendChild(miniPx(b.icon));
+          const lb = document.createElement('span');
+          lb.textContent = b.label;
+          be.appendChild(lb);
+          if (b.gives?.length) {
+            const gv = div('gv');
+            for (const g of b.gives) gv.appendChild(giveChip(g));
+            be.appendChild(gv);
+          }
+          tap(be, () => {
+            sheet.say(b.label);
+            b.onTap();
+            if (sheet.isOpen()) render();
+          });
+          bs.appendChild(be);
+        }
+        box.appendChild(bs);
+      }
+      out.push(box);
+    }
+    return out;
   }
 
   function second(p: CastPerson, met: boolean, _wd: number): HTMLElement {
@@ -239,6 +324,18 @@ export function createPxCard(ctx: CastCtx, onShow?: (id: string | null) => void)
       if (tr) l2.appendChild(div('pxs-chip', tr.name));
     }
     box.appendChild(l2);
+    // 学到的认识（cast.learn）：一排小图标，点了在卡上说出那一句
+    const learned = ctx.mem(p.id).learned ?? [];
+    if (learned.length) {
+      const lr = div('pxc-learned');
+      for (const l of learned) {
+        const b = btn('pxc-learn', l.text);
+        b.appendChild(miniPx(l.icon));
+        tap(b, () => sheet.say(l.text, 3));
+        lr.appendChild(b);
+      }
+      box.appendChild(lr);
+    }
     // 属性：只留最突出的 3 项（离一般最远的），长条，高绿 / 中黄 / 低红
     const vals = ATTR_ROWS.map((a) => ({
       ...a,

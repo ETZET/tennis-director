@@ -15,7 +15,7 @@
 //   层：地板 0 / 各店的地板 0.01 / 地毯 · 垫子 0.02 / 隔墙 1.3 / 外墙 · 柱子 2.6 / 南墙脚 0.45 / 上楼平台 1.5 / 下楼井 −1.5。
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { CUT_H, FOOT_H, flight, floor, pillar, T, TI, WALL_H, wall, wallX, wallZ } from './house-kit';
-import { type MapDef, type Prop, rect } from './mapdef';
+import { type MapDef, type Prop, rect, type Spot } from './mapdef';
 
 const PI = Math.PI;
 /** 楼层（墙里面）：x X0…X1、z Z0…Z1 */
@@ -44,6 +44,33 @@ const DOWN = flight('stair-down', 19.3, 21.1, 17.6, 20.8, 'down');
 const LIFT: [number, number] = [22.2, 16.3];
 const CARGO: [number, number] = [6.8, 16.3];
 
+// ── 东翼 · 球员门诊（CLINIC-SPACE，2026-11-29；房间、锚点、交接见 docs/lab/2026-11-26-stier/clinic-space.md）──
+// 原来的东墙（x X1…X1+T）留着当大堂和东翼之间的墙：商店街那道门洞照旧（街一直往东通到东翼外墙上新开的拱廊门 → 餐车院子），
+// 南头新开一道宽口进候诊。东翼 x X1+T…XE（7.8 米），从北到南：
+//   器材库（"药房"，z Z0…ZQ）：北墙 A / B / C 三架带号的货架，窗口开在商店街上（管器材的人在窗口里），门口一本器材手册；
+//   商店街（接着往东，到东翼外墙的拱廊门）；
+//   诊室走廊（西边 x X1+T…XC，南北向）+ 走廊东边三间：录像分析（"X 光"）| 体能（"心电"）| 理疗（"病床"），门开在走廊上，门牌是立在墙头的图标牌；
+//   候诊（南头一整间，和大堂之间一道宽口）。
+const XE = 31.4;
+const XC = 26.0;
+/** 器材库的南墙（窗口）、三间诊室的北墙线（录像 | 体能 | 理疗 | 候诊） */
+const ZQ = 10.5;
+const RZ = [ZS, 21.8, 28.4, 35.0] as const;
+/** 器材库的门、窗口（商店街上）；诊室的门（走廊上，门洞中心 z）；大堂 → 候诊的宽口 */
+const EQ_DOOR = 24.5;
+const EQ_WIN = 28.2;
+const ROOM_DOOR = [18.8, 25.6, 33.9] as const;
+const WAIT_Z = 37.6;
+const WAIT_W = 3.6;
+/** 器材库三架货架每层放什么（1 = 上层、2 = 中层、3 = 下层；货架资产 clinic-shelf 的 v 0/1/2 = A/B/C 照这张表画） */
+export const SHELF = {
+  A: ['线（一卷卷）', '避震器（小盒）', '手胶（一筒筒）'],
+  B: ['护肘', '肌贴（一卷卷）', '护腕 · 绷带'],
+  C: ['冰袋', '电解质（瓶 · 粉罐）', '毛巾'],
+} as const;
+/** 门牌：立在墙头（隔墙顶 CUT_H）的图标牌，朝镜头。v：0 穿线 1 器材 2 录像 3 体能 4 理疗 */
+const plaque = (x: number, z: number, v: number): Prop => ({ a: 'clinic-plaque', x, z, y: CUT_H, v, block: false });
+
 // ── A 排：专卖店 | 穿线 · 试拍吧 | 咖啡吧 | 便利店 ──
 const rowA: Prop[] = [
   // 专卖店：拍子墙（北墙）、鞋墙（西墙朝东）、一架衣服、收银台（店员在台后，客人在街上排）
@@ -57,13 +84,19 @@ const rowA: Prop[] = [
   { a: 'lobby:window-display', x: 9.0, z: 9.8 },
   { a: 'player', x: 6.6, z: 6.4, r: PI, pose: 'idle', v: 2 },
   // 穿线 · 试拍吧：试拍墙（北墙）、穿线机、送穿架（东隔墙朝西）、试挥垫上一个人在试拍、穿线柜台（穿线师在台后）
-  { a: 'house:shop-demo-wall', x: 12.25, z: Z0 + 0.2, s: 0.9 },
+  // 门诊的穿线间（CLINIC-SPACE）：北墙西头一架线（一卷卷线），试拍墙往东挪；西墙边一张小台（避震器盒、握把皮）；
+  // 柜台上老教练的平板；墙头一块门牌（球拍）
+  { a: 'clinic-string-wall', x: 10.85, z: Z0 + 0.2 },
+  { a: 'house:shop-demo-wall', x: 12.95, z: Z0 + 0.2, s: 0.9 },
   { a: 'lobby:stringing-machine', x: 10.6, z: 9.8 },
+  { a: 'clinic-string-bench', x: 10.55, z: 7.3, r: PI / 2 },
   { a: 'house:shop-dropoff-rack', x: AX[2] - 0.35, z: 6.6, r: -PI / 2 },
   { a: 'house:shop-swing-mat', x: 12.4, z: 7.5, s: 0.7, r: PI / 2, block: false },
   { a: 'player', x: 12.4, z: 7.6, r: 0.4, pose: 'ready', prop: 'racket', v: 3 },
   { a: 'house:shop-string-counter', x: 12.2, z: 10 },
+  { a: 'clinic-tablet', x: 12.95, z: 9.9, y: 1.0, block: false },
   { a: 'coach', x: 12.6, z: 9.2, r: 0, pose: 'idle', v: 2 },
+  plaque(AX[2], ZA - 0.75, 0),
   // 咖啡吧：后吧 + 咖啡机（北墙）、吧台朝南 + 糕点柜，咖啡师在台后；台前两张吧凳一个人坐着
   { a: 'house:back-bar', x: 17, z: Z0 + 0.3, s: 0.9 },
   { a: 'lobby:cafe-counter', x: 17, z: 9.9 },
@@ -132,12 +165,81 @@ const arcade: Prop[] = [
   { a: 'player', x: 9.2, z: 23.4, r: -PI / 2, pose: 'walk', v: 1 },
 ];
 
+// ── 东翼 · 球员门诊（CLINIC-SPACE）──
+const clinic: Prop[] = [
+  // 门诊里看病的人（窗口前要东西的、发球区上挥拍的、跑步机上跑的、网前打的、理疗床上坐的）由玩法生成（CLINIC-PLAY：clubgame/clinic）；
+  // 这里只留员工：管器材的（窗口里）、摄像的教练、理疗师。
+  // 器材库（"药房"）：北墙 A / B / C 三架货架（每架三层：1 上、2 中、3 下），东墙一只冰柜，中间一张分拣台，西北角一摞箱子；
+  // 南墙上的窗口（管器材的人站在窗口里、脸朝街），门口（街上）一本器材手册
+  { a: 'clinic-shelf', x: 25.2, z: Z0 + 0.3, v: 0 },
+  { a: 'clinic-shelf', x: 27.5, z: Z0 + 0.3, v: 1 },
+  { a: 'clinic-shelf', x: 29.8, z: Z0 + 0.3, v: 2 },
+  { a: 'clinic-ice-chest', x: XE - 0.35, z: 7.4, r: -PI / 2 },
+  // 中间一排大货（备货：一桶桶水、纸箱、一筐筐球；B1 储藏间那种架子），西边留一条从门到货架的过道
+  { a: 'house:gym-store-shelves', x: 27.2, z: 7.1 },
+  { a: 'house:gym-store-shelves', x: 29.6, z: 7.1 },
+  { a: 'house:shop-box-stack', x: XE - 0.6, z: 9.7, s: 0.6 },
+  { a: 'clinic-window-counter', x: EQ_WIN, z: ZQ + 0.15 },
+  { a: 'umpire', x: EQ_WIN + 0.3, z: ZQ - 0.75, r: 0, pose: 'idle', v: 1 },
+  plaque(26.1, ZQ + 0.15, 1),
+  { a: 'clinic-manual-stand', x: 25.9, z: ZQ + 1.0 },
+  // 走廊（西边）：靠墙三条长椅（等着进诊室的人），北口一盆龙舌兰；每间门边墙头一块门牌
+  { a: 'pot', x: X1 + T + 0.45, z: ZS + 0.7, s: 0.8 },
+  { a: 'agave', x: X1 + T + 0.45, z: ZS + 0.7, y: 0.7, s: 0.45, block: false },
+  { a: 'bench', x: X1 + T + 0.35, z: 22.6, r: PI / 2 },
+  { a: 'player', x: X1 + T + 0.4, z: 22.1, r: PI / 2, pose: 'sit', v: 3, block: false },
+  { a: 'bench', x: X1 + T + 0.35, z: 29.6, r: PI / 2 },
+  { a: 'coach', x: X1 + T + 0.4, z: 30.1, r: PI / 2, pose: 'sit', v: 1, block: false },
+  plaque(XC + TI / 2, ROOM_DOOR[0] - 1.0, 2),
+  plaque(XC + TI / 2, ROOM_DOOR[1] - 1.0, 3),
+  plaque(XC + TI / 2, ROOM_DOOR[2] - 1.0, 4),
+  // 录像分析室（"X 光"）：中间一块发球区地胶（一个人在上面挥拍），东南一台三脚架摄像机对着他；东北角录像桌 + 两块显示器（朝镜头）；
+  // 西北一盏补光灯，西南一筐球
+  { a: 'clinic-serve-mat', x: 28.6, z: 18.9, block: false },
+  { a: 'clinic-cam-tripod', x: 30.7, z: 19.4, r: -PI / 2 },
+  { a: 'coach', x: 30.9, z: 20.5, r: -PI / 2, pose: 'idle', v: 0 },
+  { a: 'clinic-video-desk', x: 30.2, z: RZ[0] + TI + 0.4 },
+  { a: 'clinic-softbox', x: 26.95, z: 16.2, r: 0.6 },
+  { a: 'ball-cart', x: 27.0, z: 21.0, s: 0.8 },
+  // 体能室（"心电"）：西北一台跑步机（一个人在跑、脸朝镜头）+ 旁边的心率监视器；东北一张击球网，网前一个人，
+  // 背后测速雷达（读数朝镜头）；地上一条敏捷梯
+  { a: 'house:gym-treadmill', x: 27.1, z: 23.4 },
+  { a: 'clinic-hr-monitor', x: 28.25, z: 23.1 },
+  { a: 'clinic-hit-net', x: 30.3, z: RZ[1] + TI + 0.4 },
+  { a: 'clinic-radar', x: 29.6, z: 26.2 },
+  // 敏捷梯铺在南边（再往南 1.3 米会被隔墙挡住）
+  { a: 'clinic-ladder', x: 27.75, z: 26.0, r: PI / 2, s: 0.8, block: false },
+  // 理疗室（"病床"）：北墙老教练的小黑板 + 挂着的弹力带；两张理疗床（西边一张上坐着人，理疗师在旁边）；
+  // 东墙泡沫轴架、毛巾架，南边一只冰敷桶
+  { a: 'clinic-coach-board', x: 27.5, z: RZ[2] + TI + 0.05, y: 0.35, block: false },
+  { a: 'clinic-band-hooks', x: 30.1, z: RZ[2] + TI + 0.05, y: 0.3, block: false },
+  { a: 'house:physio-table', x: 27.5, z: 31.3 },
+  { a: 'coach', x: 28.4, z: 31.4, r: -PI / 2, pose: 'idle', v: 2 },
+  { a: 'house:physio-table', x: 29.9, z: 31.3 },
+  { a: 'house:gym-roller-rack', x: XE - 0.25, z: 30.2, r: -PI / 2 },
+  { a: 'clinic-towel-rack', x: XE - 0.25, z: 32.8, r: -PI / 2 },
+  { a: 'clinic-supply-cart', x: 28.7, z: 33.0 },
+  // 老教练的第二块平板（CLINIC-PLAY：穿线间柜台上一块、理疗室小推车上一块，"虚拟医生"）
+  { a: 'clinic-tablet', x: 28.7, z: 33.0, y: 0.95, block: false },
+  { a: 'clinic-ice-bucket', x: 30.3, z: 33.4 },
+  // 候诊（南头）：两排连排椅朝北（对着诊室），北墙一台饮料柜，东墙饮水机，西南一张放杂志的矮桌，东南角一盆树
+  { a: 'clinic-wait-chairs', x: 29.2, z: 36.7, r: PI },
+  { a: 'clinic-wait-chairs', x: 29.2, z: 38.3, r: PI },
+  { a: 'player', x: 28.6, z: 36.65, r: PI, pose: 'sit', seat: [0.45, 0], v: 0, block: false },
+  { a: 'player', x: 29.8, z: 38.25, r: PI, pose: 'sip', prop: 'cup', seat: [0.45, 0], v: 1, block: false },
+  { a: 'house:shop-drinks-fridge', x: 26.9, z: RZ[3] + TI + 0.4 },
+  { a: 'lobby:coffee-table', x: 26.6, z: 38.7 },
+  { a: 'house:gym-water', x: XE - 0.35, z: 36.4, r: -PI / 2 },
+  { a: 'tree-planter', x: XE - 0.6, z: 39.2, s: 0.6 },
+  { a: 'fan-palm', x: XE - 0.6, z: 39.2, y: 0.36, s: 0.45, block: false },
+];
+
 // ── 大堂：前台、壁炉 + 等候长椅、休息区、奖杯柜、小圆桌、树池、橱窗 ──
 const outside: Prop[] = [
   // 门外一角：正门外两盏广场灯、东门外一把餐车院子的伞、后门外一张泳池躺椅
   { a: 'plaza-lamp', x: DOOR_X - 3.4, z: Z1 + 2.2, block: false },
   { a: 'plaza-lamp', x: DOOR_X + 3.4, z: Z1 + 2.2, block: false },
-  { a: 'patio-umbrella', x: X1 + 2.8, z: EAST_Z + 2.0, s: 0.8, block: false },
+  { a: 'patio-umbrella', x: XE + 2.8, z: EAST_Z + 2.0, s: 0.8, block: false },
   { a: 'deck-lounger', x: X0 - 2.6, z: BACK_Z - 1.6, r: PI / 2, s: 0.85, block: false },
 ];
 
@@ -151,6 +253,26 @@ const lobbyHall: Prop[] = [
   { a: 'lobby:counter', x: DOOR_X + 1, z: 28.2 },
   { a: 'coach', x: DOOR_X - 0.6, z: 27.3, r: 0, pose: 'idle', v: 1 },
   { a: 'player', x: DOOR_X + 0.7, z: 29.4, r: PI, pose: 'idle', v: 2, prop: 'racket' },
+  // 门诊的叫号（CLINIC-SPACE）：前台东头一块红字叫号牌；台前一条排队栏（往南排）；台南两组候诊连排椅（朝北对着前台），中间留出正门 → 前台的路
+  { a: 'clinic-call-board', x: DOOR_X + 2.6, z: 27.7 },
+  { a: 'clinic-queue-posts', x: DOOR_X - 1.6, z: 30.9 },
+  { a: 'clinic-queue-posts', x: DOOR_X + 0.1, z: 30.9 },
+  { a: 'clinic-wait-chairs', x: 11.4, z: 33.2, r: PI },
+  { a: 'clinic-wait-chairs', x: 11.4, z: 34.8, r: PI },
+  { a: 'clinic-wait-chairs', x: 11.6, z: 36.4, r: PI },
+  { a: 'clinic-wait-chairs', x: 17.0, z: 33.2, r: PI },
+  { a: 'clinic-wait-chairs', x: 17.0, z: 34.8, r: PI },
+  { a: 'clinic-wait-chairs', x: 17.0, z: 36.4, r: PI },
+  { a: 'player', x: 10.8, z: 33.15, r: PI, pose: 'sit', seat: [0.45, 0], v: 1, prop: 'racket', block: false },
+  { a: 'coach', x: 12.0, z: 34.8, r: PI, pose: 'sit', seat: [0.45, 0], v: 3, block: false },
+  { a: 'player', x: 16.4, z: 33.15, r: PI, pose: 'sip', prop: 'cup', seat: [0.45, 0], v: 0, block: false },
+  { a: 'kid', x: 17.6, z: 34.8, r: PI, pose: 'sit', seat: [0.45, 0], v: 3, block: false },
+  { a: 'player', x: 17.0, z: 36.35, r: PI, pose: 'sit', seat: [0.45, 0], v: 2, block: false },
+  { a: 'kit-bag', x: 15.6, z: 35.6, r: 0.2, v: 1 },
+  // 正门和前台之间一个矮树池岛（两丛龙舌兰，不挡前台；进门的人从两边绕过去）
+  { a: 'tree-planter', x: DOOR_X, z: 34.8, s: 0.9 },
+  { a: 'agave', x: DOOR_X - 0.2, z: 34.7, y: 0.5, s: 0.75, v: 1, block: false },
+  { a: 'agave', x: DOOR_X + 0.35, z: 35.0, y: 0.5, s: 0.5, v: 2, block: false },
   // 壁炉前：红地毯 + 茶几 + 两张对着的沙发（侧对镜头）
   { a: 'lobby:rug', x: 9.0, z: 30.4, y: 0.02, s: 0.6, block: false },
   { a: 'lobby:coffee-table', x: 9.0, z: 30.0 },
@@ -182,11 +304,10 @@ const lobbyHall: Prop[] = [
 export const lobby: MapDef = {
   id: 'lobby',
   name: '会所 1F',
-  W: 28,
+  W: 36,
   D: 44,
-  // 镜头不左右挪：楼层整宽正好一屏（竖屏），站在哪都看到两边的墙
-  view: { x0: X0 - 1.2, x1: X1 + 1.2, z0: 1, z1: 45 },
-  portraitZoom: 1.1,
+  // 室内图的镜头范围按台面算（cover.ts，CAMFIX 2026-11-29），这个 view 只留着当远镜头时代的记录，不用（东翼加上以后 x1 到 XE）
+  view: { x0: X0 - 1.2, x1: XE + 1.2, z0: 1, z1: 45 },
   interior: true,
   plates: [
     // 地板：整层浅石板（安静的大面；大堂、商店街），三个门洞外各伸出一块
@@ -194,12 +315,12 @@ export const lobby: MapDef = {
       id: 'floor',
       pts: [
         [X0 - T, Z0 - T],
-        [X1 + T, Z0 - T],
-        [X1 + T, EAST_Z - EAST_W / 2],
-        [X1 + 2.4, EAST_Z - EAST_W / 2],
-        [X1 + 2.4, EAST_Z + EAST_W / 2],
-        [X1 + T, EAST_Z + EAST_W / 2],
-        [X1 + T, Z1 + T],
+        [XE + T, Z0 - T],
+        [XE + T, EAST_Z - EAST_W / 2],
+        [XE + 2.4, EAST_Z - EAST_W / 2],
+        [XE + 2.4, EAST_Z + EAST_W / 2],
+        [XE + T, EAST_Z + EAST_W / 2],
+        [XE + T, Z1 + T],
         [DOOR_X + DOOR_W / 2, Z1 + T],
         [DOOR_X + DOOR_W / 2, Z1 + 2.4],
         [DOOR_X - DOOR_W / 2, Z1 + 2.4],
@@ -228,27 +349,58 @@ export const lobby: MapDef = {
     floor('f-arcade', rect(X0, ZB, X1, ZC + 0.3), 'floorTile'),
     // 大堂：灰青水磨石（冷一档，和商店街的暖石板、拱廊的陶砖分开）
     { id: 'f-lobby', pts: rect(X0, ZC + 0.3, X1, Z1), h: 0.01, top: 'lobbyLime', el: 'flag', wall: 'none', smooth: 0 },
+    // 东翼 · 门诊的地：器材库水泥、走廊 + 候诊冷灰砖、录像橡木、体能蓝胶垫、理疗木地板（每间一种，一眼分开）
+    floor('f-equip', rect(X1 + T, Z0, XE, ZQ), 'floorConcrete'),
+    floor('f-hall', rect(X1 + T, ZS, XC, RZ[3]), 'floorCool'),
+    floor('f-wait', rect(X1 + T, RZ[3], XE, Z1), 'floorCool'),
+    floor('f-video', rect(XC + TI, RZ[0], XE, RZ[1]), 'floorOak'),
+    floor('f-fit', rect(XC + TI, RZ[1], XE, RZ[2]), 'gymMat'),
+    floor('f-physio', rect(XC + TI, RZ[2], XE, RZ[3]), 'floorWood'),
     // 壁炉前地上一块火光（这一屏唯一最暖的点）
     floor('fire-glow', rect(7.2, ZC + 1.4, 10.8, ZC + 2.4), 'fireGlow', 0.015),
     // 东门、后门里面地上一块照进来的亮光（门外是室外）
-    floor('sun-e', rect(X1 - 4.1, EAST_Z - 1.1, X1 - 1.1, EAST_Z + 1.1), 'curb', 0.015),
+    floor('sun-e', rect(XE - 4.1, EAST_Z - 1.1, XE - 1.1, EAST_Z + 1.1), 'curb', 0.015),
     floor('sun-w', rect(X0 + 1.0, BACK_Z - 0.75, X0 + 3.4, BACK_Z + 0.75), 'curb', 0.015),
     // 东门、后门里面一块门垫（同正门外那块）
-    floor('mat-e', rect(X1 - 1.1, EAST_Z - 0.9, X1, EAST_Z + 0.9), 'rubber', 0.02),
+    floor('mat-e', rect(XE - 1.1, EAST_Z - 0.9, XE, EAST_Z + 0.9), 'rubber', 0.02),
     floor('mat-w', rect(X0, BACK_Z - 0.7, X0 + 1.0, BACK_Z + 0.7), 'rubber', 0.02),
     // 门外露出一角下一张图的地（亮的，室外）：正门外喷泉广场的石板、东门外餐车院子的石板、后门外泳池的池边石
     floor('out-s', rect(DOOR_X - 4.5, Z1 + T, DOOR_X + 4.5, Z1 + 3.4), 'paving', 0),
-    floor('out-e', rect(X1 + T, EAST_Z - 2.6, X1 + 3.6, EAST_Z + 2.6), 'paving', 0),
+    floor('out-e', rect(XE + T, EAST_Z - 2.6, XE + 3.6, EAST_Z + 2.6), 'paving', 0),
     floor('out-w', rect(X0 - 3.6, BACK_Z - 2.2, X0 - T, BACK_Z + 2.2), 'poolStone', 0),
     floor('f-mat', rect(DOOR_X - 1, Z1 + 0.2, DOOR_X + 1, Z1 + 1.6), 'rubber', 0.02),
     // 楼梯：上楼的平台、下楼的井（井在台阶跑的北头）
     ...UP.plates,
     ...DOWN.plates,
     // 外墙：北墙（高）、西墙（后门）、东墙（拱廊门）、南墙脚（矮，正门）
-    wall('wall-n', X0 - T, Z0 - T, X1 + T, Z0, WALL_H),
+    wall('wall-n', X0 - T, Z0 - T, XE + T, Z0, WALL_H),
     ...wallZ('wall-w', Z0, Z1 + T, X0 - T, T, WALL_H, [[BACK_Z, BACK_W]]),
-    ...wallZ('wall-e', Z0, Z1 + T, X1, T, WALL_H, [[EAST_Z, EAST_W]]),
-    ...wallX('wall-s', X0, X1, Z1, T, FOOT_H, [[DOOR_X, DOOR_W]]),
+    // 原来的东墙 = 大堂和东翼之间的墙：商店街的门洞照旧、南头一道宽口进候诊
+    ...wallZ('wall-e', Z0, Z1 + T, X1, T, WALL_H, [
+      [EAST_Z, EAST_W],
+      [WAIT_Z, WAIT_W],
+    ]),
+    ...wallZ('wall-e2', Z0, Z1 + T, XE, T, WALL_H, [[EAST_Z, EAST_W]]),
+    ...wallX('wall-s', X0, XE, Z1, T, FOOT_H, [[DOOR_X, DOOR_W]]),
+    // 东翼：器材库的南墙（门 + 窗口，窗口里是柜台）、诊室的西墙（每间一道门，开在走廊上）、北墙线（隔墙）
+    // 器材库的门 1.5 米（CLINIC-PLAY：1.2 米时总监斜着进门会卡在门框上，进不去拿货）
+    ...wallX('eq-s', X1 + T, XE, ZQ, TI, CUT_H, [
+      [EQ_DOOR, 1.5],
+      [EQ_WIN, 3.0],
+    ]),
+    ...wallZ(
+      'cl-w',
+      RZ[0],
+      RZ[3] + TI,
+      XC,
+      TI,
+      CUT_H,
+      ROOM_DOOR.map((z): [number, number] => [z, 1.2]),
+    ),
+    wall('cl-n0', XC, RZ[0], XE, RZ[0] + TI),
+    wall('cl-n1', XC + TI, RZ[1], XE, RZ[1] + TI),
+    wall('cl-n2', XC + TI, RZ[2], XE, RZ[2] + TI),
+    wall('cl-n3', XC, RZ[3], XE, RZ[3] + TI),
     // A 排的隔墙（店面朝南敞着）
     wall('a1', AX[1] - TI / 2, Z0, AX[1] + TI / 2, ZA - 0.6),
     wall('a2', AX[2] - TI / 2, Z0, AX[2] + TI / 2, ZA - 0.6),
@@ -273,11 +425,11 @@ export const lobby: MapDef = {
   strips: [],
   stairs: [UP.stair, DOWN.stair],
   courts: [],
-  props: [...rowA, ...street, ...rowB, ...arcade, ...lobbyHall, ...outside],
+  props: [...rowA, ...street, ...rowB, ...arcade, ...lobbyHall, ...clinic, ...outside],
   noWalk: [],
   exits: [
     { to: 'plaza', entry: 'fromLobby', at: [DOOR_X, Z1 + 2], r: 0.9 },
-    { to: 'food', entry: 'fromHouse', at: [X1 + 2, EAST_Z], r: 0.9 },
+    { to: 'food', entry: 'fromHouse', at: [XE + 2, EAST_Z], r: 0.9 },
     { to: 'oasis', entry: 'fromLobby', at: [X0 - 2, BACK_Z], r: 0.8 },
     { to: 'house2f', entry: 'fromStairs', at: UP.top, r: 0.6 },
     { to: 'houseb1', entry: 'fromStairs', at: DOWN.top, r: 0.6 },
@@ -286,7 +438,7 @@ export const lobby: MapDef = {
   ],
   entries: {
     fromPlaza: { at: [DOOR_X, Z1 - 1.6], yaw: PI },
-    fromFood: { at: [X1 - 1.6, EAST_Z], yaw: -PI / 2 },
+    fromFood: { at: [XE - 1.6, EAST_Z], yaw: -PI / 2 },
     fromOasis: { at: [X0 + 1.4, BACK_Z], yaw: PI / 2 },
     // 从 2F 下来：站在上楼那一跑的脚下；从 B1 上来：站在下楼那一跑的口上
     fromUp: { at: [18.6, 22.4], yaw: 0 },
@@ -299,7 +451,7 @@ export const lobby: MapDef = {
   shot: { port: [DOOR_X, 22], land: [DOOR_X, 24] },
   spots: [
     { id: 'door-plaza', kind: 'door', at: [DOOR_X, Z1 + 1], yaw: PI, note: '正门（← 喷泉广场）' },
-    { id: 'door-food', kind: 'door', at: [X1 + 1, EAST_Z], yaw: -PI / 2, note: '东墙拱廊门（← 餐车院子）' },
+    { id: 'door-food', kind: 'door', at: [XE + 1, EAST_Z], yaw: -PI / 2, note: '东翼外墙的拱廊门（← 餐车院子）' },
     { id: 'door-oasis', kind: 'door', at: [X0 - 1, BACK_Z], yaw: PI / 2, note: '后门（← 歇脚 · 泳池）' },
     { id: 'reception', kind: 'work', at: [DOOR_X + 0.6, 27.3], yaw: 0, note: '前台后面（前台员工 / 总监）' },
     { id: 'reception-q', kind: 'queue', at: [DOOR_X - 0.6, 29.4], yaw: PI, note: '前台前排队，往南排' },
@@ -327,6 +479,85 @@ export const lobby: MapDef = {
     { id: 'chat-table', kind: 'rest', at: [19.7, 29.9], yaw: -PI / 2, seat: 0.47, note: '奖杯柜前的小圆桌' },
     { id: 'trophy', kind: 'watch', at: [19.0, 27.0], yaw: PI, note: '看奖杯柜' },
     { id: 'fire', kind: 'watch', at: [9.0, 27.4], yaw: PI, note: '烤火' },
+    // ── 球员门诊（CLINIC-SPACE）：给玩法的锚点 'lobby:<id>'（表和"专门画的一幕"的说明在 docs/lab/2026-11-26-stier/clinic-space.md）──
+    // 门诊的站都用 work（life 不派闲人去站；chores 只认自己的 id），坐的地方用 rest
+    { id: 'desk-queue', kind: 'work', at: [13.25, 29.7], yaw: PI, note: '门诊：排队栏的队头（往南排）' },
+    { id: 'call-board', kind: 'work', at: [DOOR_X + 2.6, 28.6], yaw: PI, note: '门诊：叫号牌前' },
+    { id: 'wait-w', kind: 'rest', at: [11.4, 33.2], yaw: PI, seat: 0.45, note: '门诊：大堂西边的候诊椅' },
+    { id: 'wait-e', kind: 'rest', at: [17.6, 33.2], yaw: PI, seat: 0.45, note: '门诊：大堂东边的候诊椅' },
+    { id: 'stringer', kind: 'work', at: [10.6, 9.0], yaw: 0, note: '门诊 · 穿线间：穿线机后面' },
+    { id: 'string-wall', kind: 'work', at: [10.85, 5.1], yaw: PI, note: '门诊 · 穿线间：线架前（挑线）' },
+    { id: 'string-bench', kind: 'work', at: [11.3, 7.3], yaw: -PI / 2, note: '门诊 · 穿线间：避震器 / 握把皮台' },
+    { id: 'racket-rack', kind: 'work', at: [13.6, 6.6], yaw: PI / 2, note: '门诊 · 穿线间：送穿架（拍子架）' },
+    { id: 'coach-tablet', kind: 'work', at: [12.95, 10.9], yaw: PI, note: '门诊 · 穿线间：柜台上老教练的平板' },
+    { id: 'equip-window', kind: 'work', at: [EQ_WIN, ZQ + 1.0], yaw: PI, note: '门诊 · 器材库：窗口前（总监要东西）' },
+    {
+      id: 'equip-keeper',
+      kind: 'work',
+      at: [EQ_WIN + 0.3, ZQ - 0.75],
+      yaw: 0,
+      note: '门诊 · 器材库：管器材的人（窗口里）',
+    },
+    { id: 'equip-manual', kind: 'work', at: [25.9, ZQ + 1.6], yaw: PI, note: '门诊 · 器材库：门口的器材手册' },
+    { id: 'equip-door', kind: 'work', at: [EQ_DOOR, ZQ + 0.9], yaw: PI, note: '门诊 · 器材库：门口' },
+    ...(['A', 'B', 'C'] as const).flatMap((c, i) =>
+      [1, 2, 3].map(
+        (n): Spot => ({
+          id: `equip-shelf-${c}${n}`,
+          kind: 'work',
+          at: [25.2 + 2.3 * i, Z0 + 1.2],
+          yaw: PI,
+          note: `门诊 · 器材库：${c} 架第 ${n} 层（${SHELF[c][n - 1]}）`,
+        }),
+      ),
+    ),
+    { id: 'equip-chest', kind: 'work', at: [XE - 1.1, 7.4], yaw: PI / 2, note: '门诊 · 器材库：冰柜（冰袋）' },
+    {
+      id: 'video-door',
+      kind: 'work',
+      at: [XC - 0.7, ROOM_DOOR[0]],
+      yaw: -PI / 2,
+      note: '门诊 · 录像分析：门口（走廊上）',
+    },
+    { id: 'video-mat', kind: 'work', at: [28.6, 19.6], yaw: 0, note: '门诊 · 录像分析：发球区上（病人挥拍）' },
+    { id: 'video-cam', kind: 'work', at: [30.95, 20.5], yaw: -PI / 2, note: '门诊 · 录像分析：摄像机后面' },
+    { id: 'video-screen', kind: 'work', at: [30.2, 17.2], yaw: PI, note: '门诊 · 录像分析：显示器前' },
+    { id: 'fit-door', kind: 'work', at: [XC - 0.7, ROOM_DOOR[1]], yaw: -PI / 2, note: '门诊 · 体能：门口（走廊上）' },
+    { id: 'fit-treadmill', kind: 'work', at: [27.1, 23.4], yaw: 0, note: '门诊 · 体能：跑步机上（跑带顶 y 0.28）' },
+    { id: 'fit-monitor', kind: 'work', at: [28.25, 23.9], yaw: PI, note: '门诊 · 体能：心率监视器前' },
+    { id: 'fit-net', kind: 'work', at: [30.3, 24.6], yaw: PI, note: '门诊 · 体能：击球网前（病人打）' },
+    { id: 'fit-radar', kind: 'work', at: [29.6, 26.9], yaw: PI, note: '门诊 · 体能：测速雷达后面' },
+    {
+      id: 'physio-door',
+      kind: 'work',
+      at: [XC - 0.7, ROOM_DOOR[2]],
+      yaw: -PI / 2,
+      note: '门诊 · 理疗：门口（走廊上）',
+    },
+    { id: 'physio-bed-1', kind: 'rest', at: [27.5, 31.7], yaw: 0, seat: 0.75, note: '门诊 · 理疗：西边那张床' },
+    { id: 'physio-bed-2', kind: 'rest', at: [29.9, 31.7], yaw: 0, seat: 0.75, note: '门诊 · 理疗：东边那张床' },
+    { id: 'physio-therapist', kind: 'work', at: [28.4, 31.4], yaw: -PI / 2, note: '门诊 · 理疗：理疗师' },
+    { id: 'physio-board', kind: 'work', at: [27.5, 29.7], yaw: PI, note: '门诊 · 理疗：老教练的小黑板前' },
+    { id: 'physio-bands', kind: 'work', at: [30.1, 29.7], yaw: PI, note: '门诊 · 理疗：弹力带' },
+    { id: 'physio-towels', kind: 'work', at: [XE - 0.9, 32.8], yaw: PI / 2, note: '门诊 · 理疗：毛巾架' },
+    { id: 'physio-ice', kind: 'work', at: [30.3, 32.6], yaw: 0, note: '门诊 · 理疗：冰敷桶' },
+    {
+      id: 'hall-bench-n',
+      kind: 'rest',
+      at: [X1 + T + 0.4, 22.6],
+      yaw: PI / 2,
+      seat: 0.45,
+      note: '门诊：走廊北边的长椅',
+    },
+    {
+      id: 'hall-bench-s',
+      kind: 'rest',
+      at: [X1 + T + 0.4, 29.6],
+      yaw: PI / 2,
+      seat: 0.45,
+      note: '门诊：走廊南边的长椅',
+    },
+    { id: 'wait-clinic', kind: 'rest', at: [29.2, 36.7], yaw: PI, seat: 0.45, note: '门诊：候诊（南头）的椅子' },
   ],
   walks: [
     { name: '正门 → 前台', from: [DOOR_X, Z1 - 1.6], to: [DOOR_X - 0.6, 29.6] },
@@ -334,12 +565,20 @@ export const lobby: MapDef = {
     { name: '正门 → 咖啡吧前', from: [DOOR_X, Z1 - 1.6], to: [16.6, 11.8] },
     { name: '正门 → 壁炉前', from: [DOOR_X, Z1 - 1.6], to: [9.0, 32.2] },
     { name: '正门 → 拱廊（西口）', from: [DOOR_X, Z1 - 1.6], to: [6.0, 23.6] },
-    { name: '东门 → 奶昔吧前', from: [X1 - 1.6, EAST_Z], to: [15.8, 22.6] },
+    { name: '东门 → 奶昔吧前', from: [XE - 1.6, EAST_Z], to: [15.8, 22.6] },
     { name: '走出正门', from: [DOOR_X, 32], to: [DOOR_X, Z1 + 2], expect: 'plaza' },
-    { name: '走出东门（拱廊）', from: [14, EAST_Z], to: [X1 + 2, EAST_Z], expect: 'food' },
+    { name: '走出东门（拱廊）', from: [14, EAST_Z], to: [XE + 2, EAST_Z], expect: 'food' },
     { name: '走出后门', from: [7.6, 23], to: [X0 - 2, BACK_Z], expect: 'oasis' },
     { name: '上楼', from: [DOOR_X, 32], to: UP.top, expect: 'house2f' },
     { name: '下楼', from: [DOOR_X, 32], to: DOWN.top, expect: 'houseb1' },
     { name: '坐电梯', from: [DOOR_X, 32], to: [LIFT[0], LIFT[1] + 1.05], expect: 'house2f' },
+    // 门诊（CLINIC-SPACE）：前台 → 各站
+    { name: '前台 → 器材库窗口', from: [DOOR_X - 0.6, 29.6], to: [EQ_WIN, ZQ + 1.0] },
+    { name: '前台 → 器材库 B 架', from: [DOOR_X - 0.6, 29.6], to: [27.5, Z0 + 1.2] },
+    { name: '前台 → 录像分析（发球区）', from: [DOOR_X - 0.6, 29.6], to: [28.6, 20.4] },
+    { name: '前台 → 体能（雷达后）', from: [DOOR_X - 0.6, 29.6], to: [29.6, 26.9] },
+    { name: '前台 → 理疗（小黑板前）', from: [DOOR_X - 0.6, 29.6], to: [27.5, 29.7] },
+    { name: '前台 → 候诊（南头）', from: [DOOR_X - 0.6, 29.6], to: [26.4, 37.6] },
+    { name: '前台 → 穿线机', from: [DOOR_X - 0.6, 29.6], to: [10.6, 9.0] },
   ],
 };

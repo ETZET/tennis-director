@@ -46,6 +46,11 @@ export interface Interactable {
   /** 点它（点屏幕）时走到哪站着；不给 = at() 朝总监方向 radius·0.6 处附近能站的点 */
   stand?(): readonly [number, number] | null;
   priority?: number;
+  /**
+   * 和手里哪样东西相关（手里东西的 id 前缀，如 's6:spool'、'clay-drag'）：手里正拿着它时，动作键先给这一件（不看 priority），
+   * 同样相关的几件里离总监近的先。不给 = 照旧按 priority、距离（INTEG-2 的规矩：动作键给离总监最近、和手里工具相关的那件事）
+   */
+  tool?: string;
   /** 不显示头顶标记 */
   noMark?: boolean;
 
@@ -65,6 +70,20 @@ export interface Interactable {
   holdSpeed?: number;
   /** 点屏幕走到这里以后自动按一下（只对 onUse，默认 true） */
   autoUse?: boolean;
+  /**
+   * 点它 = 对它动手（INTEG-3，review-3 第十条）：默认 true —— 点屏幕上它的投影（40 px 内）：够得着就直接做（等同按它的动作键 / 拿放键），
+   * 够不着就自己走过去、到了再做（中途手指按住别处 = 取消）。false = 点它不算点到它（点击落到地面 = 走过去，不做事）
+   */
+  tapToUse?: boolean;
+  /**
+   * 点它（走到够得着以后）那一刻：给了就调这个、不再按动作键（开圆环、开特写……）。返回 false = 当没接，照旧按动作键
+   */
+  onTap?(play: Play): boolean | undefined;
+  /**
+   * 手里拿着别的东西时点它 = 放下手里的、拿起它（onPickUp 自己负责换手，比如 play.give）。不给 = 拿着东西时点它不算点到
+   * （JOBS-A：红土的水管喷头；地上的东西（Item）拿着别的时点它本来就换手）
+   */
+  swap?: boolean;
 
   // ── 拿/放键（小按钮 / F / 回车）──
   /** 空手时：按钮上的字（如 "拿毛巾"）；有 onPickUp 才生效 */
@@ -136,6 +155,83 @@ export interface BusySpec {
   /** 进度过半那一刻（拿起来、按铃、递过去） */
   mid?(play: Play): void;
   end?(play: Play): void;
+}
+
+// ── 手指在地上（INTEG-3）──
+/** 一根手指在画面上的点：CSS 像素 + 手指下面那块地（世界点，按总监的高度求交再按落点地面校一次；画面外 / 天上 = null） */
+export interface FingerPoint {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  world: THREE.Vector3 | null;
+}
+
+/**
+ * 工具手势（play.toolGesture）：手里拿着这件工具时，画面上一根手指的"按住 / 滑 / 画"交给它，而不是"往那儿走"。
+ * 轻点照旧是轻点（点人、点东西、点地面走过去）；手指过了轻点的门槛（按满 140 ms 或挪过 12 px）那一刻问 down。
+ */
+export interface ToolGesture {
+  /** 这一下要不要：false = 不要（退回按住走）；别的 = 这根手指归手势，直到抬手 */
+  down(p: FingerPoint): boolean | undefined;
+  /** 手指挪动：path = 按下以来手指下面的世界点（画过的路，相邻 ≥ 0.15 米） */
+  move?(p: FingerPoint, path: readonly THREE.Vector3[]): void;
+  /** 抬手 */
+  up?(p: FingerPoint, path: readonly THREE.Vector3[]): void;
+  /** 被打断（第二根手指落下 = 缩放、窗口失焦、手里的东西换了）：当抬手处理 */
+  cancel?(): void;
+}
+
+/** 拖东西到人身上（play.handoff）：起点 */
+export interface HandSource {
+  /** 加自己的前缀（'desk:stack'） */
+  id: string;
+  /** 递的是什么（玩法自己的 id：'towel'、'cup'；回调里原样给回去） */
+  thing: string;
+  /** 世界里的起点（柜台上那叠毛巾）：手指按在它的投影 px 以内、按住或挪开 = 开始拖。不给 = 只从手里拖（held） */
+  at?(): THREE.Vector3 | null;
+  /** 手里的东西（id 前缀）：拿着它时，HUD 上"拿 / 放"那一格按住拖 = 拖它 */
+  held?: string;
+  /** 世界起点的命中半径（CSS 像素，默认 40） */
+  px?: number;
+  /** 递得着多远的人（米，总监脚下到他，默认 3）：更远的不出圈、松手在他身上 = 放回（先走过去再拖） */
+  reach?: number;
+  /** 现在能不能拖（总监够不够得着、柜台上还有没有） */
+  can?(s: PlayState): boolean;
+  /** 跟着手指的小图标（DOM；不给 = 一个小圆点） */
+  ghost?(): HTMLElement | null;
+  /** 松手在一个人身上：true / 不返回 = 递过去了；false = 他不收（东西放回） */
+  give(to: HandTarget, play: Play): boolean | undefined;
+}
+/** 拖东西时能递的人 */
+export interface HandTarget {
+  /** 演员表 id 或玩法自己的 id */
+  id: string;
+  obj: THREE.Object3D;
+}
+export interface Handoff {
+  /** 登记一个起点；返回移除函数 */
+  source(s: HandSource): () => void;
+  /** 登记谁能收（每次开始拖时问一次，拖的时候每帧再问一次）；返回移除函数 */
+  targets(fn: (thing: string, src: HandSource) => readonly HandTarget[]): () => void;
+  /** 手指在 (x, y) 按下：世界里的起点命中了谁（只看 at 的） */
+  hitSource(x: number, y: number, w: number, h: number): HandSource | null;
+  /** 手里的东西能不能拖（HUD 的拿 / 放那一格用） */
+  heldSource(): HandSource | null;
+  begin(src: HandSource, x: number, y: number, w: number, h: number): void;
+  move(x: number, y: number): void;
+  /** 松手：'given' 递过去了 / 'back' 放回 */
+  end(x: number, y: number): 'given' | 'back' | null;
+  cancel(): void;
+  /** hud 每帧读：正在拖什么、手指在哪、能递的人、手指下面是谁 */
+  ui(): HandUi | null;
+}
+export interface HandUi {
+  src: HandSource;
+  x: number;
+  y: number;
+  targets: readonly HandTarget[];
+  over: HandTarget | null;
 }
 
 /** 气泡的锚：人（头顶上方）、世界点、或每帧求的点 */
@@ -247,6 +343,41 @@ export interface Play {
   drive(spec: DriveSpec | null): void;
   /** 画面不出这个世界范围（同 camera.view；null = 不限）：进到一个小房间（valley 的店内）时把镜头关在房间里 */
   setView(view: Rect | null): void;
+
+  // ── 动作搬到世界里（INTEG-3，说明：docs/lab/2026-11-26-stier/integ3.md） ──
+  /**
+   * 走到够得着再做：总监离 target.at() 的水平距离 ≤ radius 就马上 fn()，不然寻路走到 stand()（不给 = at() 朝总监一侧 radius·0.6 处），
+   * 到了再 fn()。中途手指按住别处 / 键盘走 / 再点别处 = 取消（fn 不调）。走不到 = false
+   */
+  approach(
+    target: { at(): THREE.Vector3; radius: number; stand?(): readonly [number, number] | null },
+    fn: () => void,
+  ): boolean;
+  /**
+   * 工具手势：手里拿着 id 以 toolPrefix 开头的东西时，画面上手指的按 / 滑 / 画交给 g（null = 撤掉）。几条前缀都对上 = 最长的那条。
+   * 没登记的工具 = 原来的按住走。返回移除函数
+   */
+  toolGesture(toolPrefix: string, g: ToolGesture | null): () => void;
+  /** hud 用：手里的东西现在对应的手势（没有 = null） */
+  gestureFor(): ToolGesture | null;
+  /** 屏幕点 → 手指下面那块地（同 tapScreen 的求交：按总监高度，再按落点地面校一次） */
+  fingerAt(cssX: number, cssY: number, cssW: number, cssH: number): FingerPoint;
+  /**
+   * 沿着一串世界点走（不寻路，边走边画用）：append = 接在现在这串后面。第一个点离总监远、直线不通 = 先寻路过去。
+   * 能站的点才收，相邻 ≥ 0.25 米。手指按住走 / 再点地面 = 停。null = 停下
+   */
+  trail(pts: readonly (readonly [number, number])[] | null, append?: boolean): void;
+  /** 手里东西的"用"（同动作键，但不看附近的互动点）：down = 开始按住，false = 松开 */
+  useHeld(down: boolean): void;
+  /** 转身面向 (x, z)（站着干活时每步调） */
+  face(x: number, z: number): void;
+  /**
+   * 手指在地上画的时候锁住镜头（JOBS-A：边走边画时镜头跟着走，手指下面的世界点会漂）：on = 镜头不跟着总监挪，
+   * 只在他快出画面（离镜头中心超过画面的 0.35 宽 / 0.3 高）时才跟过去；off = 照旧跟（平滑地挪回去）
+   */
+  holdCamera(on: boolean): void;
+  /** 拖东西到人身上：起点、谁能收、拖的状态（hud 画图标和圈） */
+  readonly handoff: Handoff;
 }
 
 export type { DriveSpec, DriveState } from './drive';
@@ -259,6 +390,10 @@ export interface PlayUi {
   bubbles: readonly Bubble[];
   stats: readonly { key: string; label: string; value: string }[];
   toast: { text: string; id: number } | null;
+  /** 边走边画（play.trail）还没走到的那串点（hud 画成地上一串小点）；没有 = [] */
+  trail: readonly THREE.Vector3[];
+  /** 点了一个东西、正走过去要对它动手：它在哪（hud 在它脚下画一圈）；没有 = null */
+  goal: THREE.Vector3 | null;
 }
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -307,7 +442,19 @@ export function createPlay(opts: PlayOpts): Play {
   const fingerAt = new THREE.Vector3();
   const keys = new Set<string>();
   let path: [number, number][] = [];
-  let pathTarget: { x: number; z: number; inter: Interactable | null; item: Item | null } | null = null;
+  /** fn：走到了要做的事（play.approach、点一个登记的东西）；手动走 / 换目标 = 不调 */
+  let pathTarget: {
+    x: number;
+    z: number;
+    inter: Interactable | null;
+    item: Item | null;
+    fn?: () => void;
+    goal?: THREE.Vector3;
+  } | null = null;
+  /** path 是边走边画的那串（play.trail）：走空了不算"到了" */
+  let trailing = false;
+  /** 工具手势（前缀 → 手势） */
+  const gestures = new Map<string, ToolGesture>();
   let stuckT = 0;
   let replans = 0;
 
@@ -377,8 +524,36 @@ export function createPlay(opts: PlayOpts): Play {
     }
     return best;
   };
-  const useTarget = () =>
-    nearby((it, s) => !!(it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true) && lab(it.label, s)));
+  /**
+   * 动作键的目标：范围里的互动点。手里拿着能用的工具时，priority < 0 的互动点（演员表里"和 X 说话"）让给工具的"用"，
+   * 免得在人多的地方干活按出别的东西（大脚怪 S 档第 1 轮评判）
+   */
+  const useOk = (it: Interactable, s: PlayState) => {
+    if (!(it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true) && lab(it.label, s))) return false;
+    if ((it.priority ?? 0) < 0) {
+      const u = held?.spec.use;
+      if (u && (u.canUse?.(s) ?? true) && lab(u.label, s)) return false;
+    }
+    return true;
+  };
+  const useTarget = () => {
+    // 手里拿着的东西有相关的活（it.tool）：先给它，相关的几件里近的先
+    const hid = held?.spec.id;
+    if (hid) {
+      let best: Interactable | null = null;
+      let bd = Infinity;
+      for (const it of inters.values()) {
+        if (!it.tool || !hid.startsWith(it.tool)) continue;
+        const d = flat(it.at());
+        if (d <= it.radius && d < bd && useOk(it, state())) {
+          best = it;
+          bd = d;
+        }
+      }
+      if (best) return best;
+    }
+    return nearby(useOk);
+  };
   const putTarget = (item: Item) => nearby((it, s) => !!(it.onPutDown && (it.accepts?.(item, s) ?? false)));
   const pickTarget = () => nearby((it, s) => !!(it.onPickUp && (it.canPickUp?.(s) ?? true) && lab(it.pickLabel, s)));
   const groundItem = (): Item | null => {
@@ -507,8 +682,7 @@ export function createPlay(opts: PlayOpts): Play {
   // ── 动作 ──
   const startBusy = (b: BusySpec) => {
     stopHold();
-    path = [];
-    pathTarget = null;
+    clearPath();
     if (b.face) {
       const f = b.face as THREE.Vector3;
       if ((f as THREE.Vector3).isVector3) faceTo(f.x, f.z);
@@ -574,8 +748,7 @@ export function createPlay(opts: PlayOpts): Play {
       const a = it.at();
       faceTo(a.x, a.z);
     }
-    path = [];
-    pathTarget = null;
+    clearPath();
     spec.onUse?.(api);
     if (spec.onHold && !busy) hold = { id: it?.id ?? held?.id ?? '', spec, face: it, t: 0 };
   };
@@ -629,21 +802,37 @@ export function createPlay(opts: PlayOpts): Play {
     }
     return 0;
   };
-  const plan = (x: number, z: number, inter: Interactable | null, item: Item | null): boolean => {
+  const clearPath = () => {
+    path = [];
+    pathTarget = null;
+    trailing = false;
+  };
+  const plan = (
+    x: number,
+    z: number,
+    inter: Interactable | null,
+    item: Item | null,
+    fn?: () => void,
+    goal?: THREE.Vector3,
+  ): boolean => {
     // 开车不寻路（车有转弯半径，按走路的折线开会打转）：只用手指按住 / 键盘
     if (drv) return false;
     const p = nav.findPath(pos.x, pos.z, x, z, circles());
     if (!p) {
-      path = [];
-      pathTarget = null;
+      clearPath();
       return false;
     }
     path = p;
-    pathTarget = { x, z, inter, item };
+    trailing = false;
+    pathTarget = { x, z, inter, item, fn, goal };
     stuckT = 0;
     return true;
   };
-  const standFor = (it: Interactable): [number, number] => {
+  const standFor = (it: {
+    at(): THREE.Vector3;
+    radius: number;
+    stand?(): readonly [number, number] | null;
+  }): [number, number] => {
     const s = it.stand?.();
     if (s) return [s[0], s[1]];
     const a = it.at();
@@ -658,10 +847,17 @@ export function createPlay(opts: PlayOpts): Play {
     const t = pathTarget;
     pathTarget = null;
     if (!t) return;
+    if (t.fn) {
+      if (t.goal) faceTo(t.goal.x, t.goal.z);
+      t.fn();
+      return;
+    }
     if (t.inter) {
       const a = t.inter.at();
       faceTo(a.x, a.z);
       if (flat(a) > t.inter.radius) return;
+      // 点了以后的钩子（开圆环、开特写）：接了就不按动作键
+      if (t.inter.onTap && t.inter.onTap(api) !== false) return;
       if (t.inter.onUse && t.inter.autoUse !== false && useTarget() === t.inter && !t.inter.onHold) {
         doUse(true);
         stopHold();
@@ -669,9 +865,17 @@ export function createPlay(opts: PlayOpts): Play {
       }
       if (!held && t.inter.onPickUp && pickTarget() === t.inter) doPick();
       else if (held && t.inter.onPutDown && putTarget(held) === t.inter) doPick();
-    } else if (t.item && t.item.where === 'ground' && !held) {
+      else if (held && t.inter.swap && t.inter.onPickUp && (t.inter.canPickUp?.(state()) ?? true)) {
+        const it = t.inter;
+        pickAct(it.at(), it.pickBusy, () => it.onPickUp?.(api));
+      }
+    } else if (t.item && t.item.where === 'ground') {
       faceTo(t.item.obj.position.x, t.item.obj.position.z);
-      if (groundItem() === t.item) doPick();
+      // 拿着别的东西点地上的东西 = 换手（放下手里的、拿起它）；拿着放不下的东西不换
+      const it = t.item;
+      if (!held && groundItem() === it) doPick();
+      else if (held && held.spec.droppable !== false && flat(it.obj.position) <= (it.spec.radius ?? 1))
+        pickAct(it.obj.position.clone(), undefined, () => it.where === 'ground' && giveItem(it));
     }
   };
 
@@ -692,6 +896,7 @@ export function createPlay(opts: PlayOpts): Play {
     cam.x = halfW * 2 >= V.x1 - V.x0 ? (V.x0 + V.x1) / 2 : THREE.MathUtils.clamp(cam.x, V.x0 + halfW, V.x1 - halfW);
     cam.z = halfD * 2 >= V.z1 - V.z0 ? (V.z0 + V.z1) / 2 : THREE.MathUtils.clamp(cam.z, V.z0 + halfD, V.z1 - halfD);
   };
+  let camHeld = false;
   const follow = (dt: number, snap = false) => {
     // 开车：往车速的方向多看出去（0.6 秒的路，最多 11 米），平滑地挪过去；没有死区（车一动镜头就跟）
     const lk = drv ? 0.6 : 0;
@@ -706,7 +911,14 @@ export function createPlay(opts: PlayOpts): Play {
     const ln = camOpts.lean?.(pos.x, pos.z) ?? [0, 0];
     const wx = pos.x + camLead.x + ln[0];
     const wz = pos.z + leadZ() + camLead.z + ln[1];
-    const [DX, DZ] = drv ? [0, 0] : (camOpts.dead ?? [0.8, 0.6]);
+    let [DX, DZ] = drv ? [0, 0] : (camOpts.dead ?? [0.8, 0.6]);
+    if (camHeld && !drv) {
+      // 画的时候：死区放大到画面的大半（总监快出画面才跟）
+      const low = pipe.lowSize;
+      const mpt = pipe.rig.metersPerTexel;
+      DX = Math.max(DX, low.x * mpt * 0.35);
+      DZ = Math.max(DZ, ((low.y * mpt) / Math.sin(pipe.rig.pitch)) * 0.3);
+    }
     const gx = wx - cam.x > DX ? wx - DX : wx - cam.x < -DX ? wx + DX : cam.x;
     const gz = wz - cam.z > DZ ? wz - DZ : wz - cam.z < -DZ ? wz + DZ : cam.z;
     if (snap) {
@@ -729,6 +941,151 @@ export function createPlay(opts: PlayOpts): Play {
     const lowH = low.y * pipe.px;
     pv.copy(p).project(pipe.camera);
     return { x: ((pv.x + 1) / 2) * lowW - (lowW - W) / 2, y: ((1 - pv.y) / 2) * lowH - (lowH - Hh) / 2 };
+  };
+
+  /** 屏幕点 → 地面：先按自己的高度求交，再按落点的地面高度求一次 */
+  const groundPick = (cssX: number, cssY: number, W: number, Hh: number): THREE.Vector3 | null => {
+    let p = pipe.pickGround(cssX, cssY, W, Hh, pos.y);
+    if (!p) return null;
+    const g = nav.height(p.x, p.z);
+    if (g !== null && Math.abs(g - pos.y) > 0.05) {
+      const p2 = pipe.pickGround(cssX, cssY, W, Hh, g);
+      if (p2 && nav.height(p2.x, p2.z) !== null) p = p2;
+    }
+    return p;
+  };
+  /** 点了一个东西、正走过去要对它动手：它脚下那块地 */
+  const goalAt = (): THREE.Vector3 | null => {
+    if (!pathTarget || !path.length) return null;
+    const g = pathTarget.goal ?? pathTarget.inter?.at() ?? pathTarget.item?.obj.position ?? null;
+    return g ? new THREE.Vector3(g.x, groundAt(g.x, g.z), g.z) : null;
+  };
+  /** 手里东西的"用"（不看附近的互动点） */
+  const doUseHeld = (down: boolean) => {
+    if (!down) {
+      if (hold && hold.face === null) stopHold();
+      return;
+    }
+    if (busy || hold || !held) return;
+    const u = held.spec.use;
+    if (!u || !(u.canUse?.(state()) ?? true)) return;
+    u.onUse?.(api);
+    if (u.onHold && !busy) hold = { id: held.id, spec: u, face: null, t: 0 };
+  };
+
+  // ── 拖东西到人身上（handoff）──
+  const hSources = new Map<string, HandSource>();
+  const hTargets = new Set<(thing: string, src: HandSource) => readonly HandTarget[]>();
+  let hDrag: {
+    src: HandSource;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    targets: HandTarget[];
+    over: HandTarget | null;
+  } | null = null;
+  const hv = v3();
+  const listTargets = (src: HandSource): HandTarget[] => {
+    const out: HandTarget[] = [];
+    const seen = new Set<THREE.Object3D>();
+    const reach = src.reach ?? 3;
+    for (const fn of hTargets) {
+      let r: readonly HandTarget[] = [];
+      try {
+        r = fn(src.thing, src);
+      } catch (e) {
+        console.error('[play] handoff targets failed', e);
+      }
+      for (const t of r)
+        if (t.obj && t.obj !== D && t.obj.visible && t.obj.parent && !seen.has(t.obj)) {
+          seen.add(t.obj);
+          t.obj.getWorldPosition(hv);
+          if (flat(hv) <= reach) out.push(t);
+        }
+    }
+    return out;
+  };
+  /** 手指下面是谁：人从脚到头顶那一段（投影）离手指 ≤ 36 像素，近的先 */
+  const overTarget = (x: number, y: number, W: number, Hh: number, list: readonly HandTarget[]): HandTarget | null => {
+    let best: HandTarget | null = null;
+    let bd = 36;
+    for (const t of list) {
+      t.obj.getWorldPosition(hv);
+      const a = project(hv, W, Hh);
+      hv.y += 1.7;
+      const b = project(hv, W, Hh);
+      const vx = b.x - a.x;
+      const vy = b.y - a.y;
+      const L = vx * vx + vy * vy || 1;
+      const k = THREE.MathUtils.clamp(((x - a.x) * vx + (y - a.y) * vy) / L, 0, 1);
+      const d = Math.hypot(x - (a.x + vx * k), y - (a.y + vy * k));
+      if (d < bd) {
+        bd = d;
+        best = t;
+      }
+    }
+    return best;
+  };
+  const handoff: Handoff = {
+    source(src) {
+      hSources.set(src.id, src);
+      return () => {
+        if (hSources.get(src.id) === src) hSources.delete(src.id);
+      };
+    },
+    targets(fn) {
+      hTargets.add(fn);
+      return () => hTargets.delete(fn);
+    },
+    hitSource(x, y, W, Hh) {
+      if (busy || drv) return null;
+      const s = state();
+      let best: HandSource | null = null;
+      let bd = Infinity;
+      for (const src of hSources.values()) {
+        const at = src.at?.();
+        if (!at || !(src.can?.(s) ?? true)) continue;
+        const p = project(at, W, Hh);
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d <= (src.px ?? 40) && d < bd) {
+          bd = d;
+          best = src;
+        }
+      }
+      return best;
+    },
+    heldSource() {
+      if (!held || busy) return null;
+      const s = state();
+      for (const src of hSources.values())
+        if (src.held && held.id.startsWith(src.held) && (src.can?.(s) ?? true)) return src;
+      return null;
+    },
+    begin(src, x, y, W, Hh) {
+      const targets = listTargets(src);
+      hDrag = { src, x, y, w: W, h: Hh, targets, over: overTarget(x, y, W, Hh, targets) };
+    },
+    move(x, y) {
+      if (!hDrag) return;
+      hDrag.x = x;
+      hDrag.y = y;
+      hDrag.targets = listTargets(hDrag.src);
+      hDrag.over = overTarget(x, y, hDrag.w, hDrag.h, hDrag.targets);
+    },
+    end(x, y) {
+      const d = hDrag;
+      if (!d) return null;
+      handoff.move(x, y);
+      hDrag = null;
+      if (!d.over) return 'back';
+      const r = d.src.give(d.over, api);
+      return r === false ? 'back' : 'given';
+    },
+    cancel() {
+      hDrag = null;
+    },
+    ui: () => (hDrag ? { src: hDrag.src, x: hDrag.x, y: hDrag.y, targets: hDrag.targets, over: hDrag.over } : null),
   };
 
   const api: Play = {
@@ -776,8 +1133,7 @@ export function createPlay(opts: PlayOpts): Play {
       }
       const manual = want.lengthSq() > 0.0025;
       if (manual && path.length) {
-        path = [];
-        pathTarget = null;
+        clearPath();
       }
       if (!manual && path.length && !busy) {
         const [px, pz] = path[0];
@@ -841,10 +1197,9 @@ export function createPlay(opts: PlayOpts): Play {
             if (stuckT > 0.45) {
               // 被人挡住了：按现在的位置重新规划一次，还不行就停
               const tg = pathTarget;
-              if (tg && replans < 2 && plan(tg.x, tg.z, tg.inter, tg.item)) replans++;
+              if (tg && replans < 2 && plan(tg.x, tg.z, tg.inter, tg.item, tg.fn, tg.goal)) replans++;
               else {
-                path = [];
-                pathTarget = null;
+                clearPath();
               }
               stuckT = 0;
             }
@@ -951,8 +1306,7 @@ export function createPlay(opts: PlayOpts): Play {
     teleport(x, z, ry) {
       pos.set(x, nav.height(x, z) ?? opts.nav.groundAt(x, z), z);
       if (ry !== undefined) yaw = ry;
-      path = [];
-      pathTarget = null;
+      clearPath();
       Object.assign(dst, newDriveState());
       D.position.copy(pos);
       D.rotation.y = yaw;
@@ -978,9 +1332,10 @@ export function createPlay(opts: PlayOpts): Play {
       let best: { d: number; inter: Interactable | null; item: Item | null } | null = null;
       const s = state();
       for (const it of inters.values()) {
+        if (it.tapToUse === false) continue;
         const usable =
           (it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true)) ||
-          (!held && it.onPickUp && (it.canPickUp?.(s) ?? true)) ||
+          ((!held || it.swap) && it.onPickUp && (it.canPickUp?.(s) ?? true)) ||
           (held && it.onPutDown && it.accepts?.(held, s));
         if (!usable) continue;
         const p = project(it.at(), W, Hh);
@@ -988,7 +1343,8 @@ export function createPlay(opts: PlayOpts): Play {
         if (d < 40 && (!best || d < best.d)) best = { d, inter: it, item: null };
       }
       for (const it of items.values()) {
-        if (it.where !== 'ground' || held) continue;
+        // 拿着东西也能点地上的别的东西（换手）；拿着放不下的东西不行
+        if (it.where !== 'ground' || held?.spec.droppable === false) continue;
         const p = project(it.obj.position, W, Hh);
         const d = Math.hypot(p.x - cssX, p.y - cssY);
         if (d < 36 && (!best || d < best.d)) best = { d, inter: null, item: it };
@@ -1003,18 +1359,15 @@ export function createPlay(opts: PlayOpts): Play {
       }
       if (best?.item) {
         const ip = best.item.obj.position;
-        plan(ip.x, ip.z, null, best.item);
+        // 够得着：直接拿（原来要先走到它中心，躺得大的东西 —— 拖垫 —— 中心那儿走不到就拿不起来）
+        if (flat(ip) <= (best.item.spec.radius ?? 1) * 0.9) {
+          pathTarget = { x: pos.x, z: pos.z, inter: null, item: best.item };
+          arrive();
+        } else plan(ip.x, ip.z, null, best.item);
         return;
       }
-      // 地面：先按自己的高度求交，再按落点的地面高度求一次
-      let p = pipe.pickGround(cssX, cssY, W, Hh, pos.y);
-      if (!p) return;
-      const g = nav.height(p.x, p.z);
-      if (g !== null && Math.abs(g - pos.y) > 0.05) {
-        const p2 = pipe.pickGround(cssX, cssY, W, Hh, g);
-        if (p2 && nav.height(p2.x, p2.z) !== null) p = p2;
-      }
-      plan(p.x, p.z, null, null);
+      const p = groundPick(cssX, cssY, W, Hh);
+      if (p) plan(p.x, p.z, null, null);
     },
     tapWorld(x, z) {
       plan(x, z, null, null);
@@ -1023,7 +1376,7 @@ export function createPlay(opts: PlayOpts): Play {
     replan() {
       const t = pathTarget;
       if (!t || !path.length) return false;
-      return plan(t.x, t.z, t.inter, t.item);
+      return plan(t.x, t.z, t.inter, t.item, t.fn, t.goal);
     },
 
     ui() {
@@ -1050,20 +1403,97 @@ export function createPlay(opts: PlayOpts): Play {
         bubbles: [...bubbles.values()],
         stats: [...stats.values()],
         toast: toastV ? { text: toastV.text, id: toastV.id } : null,
+        trail: trailing ? path.map(([x, z]) => new THREE.Vector3(x, groundAt(x, z), z)) : [],
+        goal: goalAt(),
       };
     },
     project,
     drive(spec) {
       drv = spec;
       Object.assign(dst, newDriveState());
-      path = [];
-      pathTarget = null;
+      clearPath();
     },
 
     setView(view) {
       camOpts.view = view ?? undefined;
       clampCam();
     },
+
+    approach(target, fn) {
+      if (drv) return false;
+      const a = target.at();
+      if (flat(a) <= target.radius) {
+        clearPath();
+        faceTo(a.x, a.z);
+        fn();
+        return true;
+      }
+      const [x, z] = standFor(target);
+      return plan(
+        x,
+        z,
+        null,
+        null,
+        () => {
+          if (flat(target.at()) <= target.radius + 0.3) fn();
+        },
+        a.clone(),
+      );
+    },
+    toolGesture(prefix, g) {
+      if (g) gestures.set(prefix, g);
+      else gestures.delete(prefix);
+      return () => {
+        if (g && gestures.get(prefix) === g) gestures.delete(prefix);
+      };
+    },
+    gestureFor() {
+      if (!held || drv) return null;
+      let best: ToolGesture | null = null;
+      let bl = -1;
+      for (const [k, g] of gestures)
+        if (held.id.startsWith(k) && k.length > bl) {
+          best = g;
+          bl = k.length;
+        }
+      return best;
+    },
+    fingerAt(cssX, cssY, W, Hh) {
+      return { x: cssX, y: cssY, w: W, h: Hh, world: groundPick(cssX, cssY, W, Hh) };
+    },
+    holdCamera(on) {
+      camHeld = on;
+    },
+    trail(pts, append = false) {
+      if (!pts) {
+        if (trailing) clearPath();
+        return;
+      }
+      if (drv) return;
+      if (!append || !trailing) {
+        path = [];
+        pathTarget = null;
+        trailing = true;
+        stuckT = 0;
+        replans = 0;
+      }
+      for (const [x, z] of pts) {
+        if (nav.standAt(x, z) === null) continue;
+        const lp = path.length ? path[path.length - 1] : ([pos.x, pos.z] as [number, number]);
+        if (Math.hypot(x - lp[0], z - lp[1]) < 0.25) continue;
+        // 第一个点离得远、直线过不去：先寻路过去
+        if (!path.length && Math.hypot(x - pos.x, z - pos.z) > 1.2 && !nav.lineClear(pos.x, pos.z, x, z)) {
+          const pre = nav.findPath(pos.x, pos.z, x, z, circles());
+          if (!pre) continue;
+          path.push(...pre);
+        } else path.push([x, z]);
+      }
+    },
+    useHeld: doUseHeld,
+    face(x, z) {
+      faceTo(x, z);
+    },
+    handoff,
 
     zoomBy(k) {
       const [lo, hi] = camOpts.zoom ?? [0.6, 1.6];

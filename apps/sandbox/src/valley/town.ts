@@ -15,6 +15,7 @@ import type { SharedUniforms } from '../clubsite/render/ctx';
 import { GATE } from '../clubsite/world';
 import { ALL_REGION_IDS, buildValley, type ValleyWorld } from './build';
 import { DETAILS } from './detail';
+import { rallyDetail, registerRallyStage, townAnchors } from './game-hooks';
 import { INTERIORS } from './interiors/all';
 import { entryAt, exitAt, type InteriorDef, ORIGIN } from './interiors/index';
 import { distToLine, FLOOR, HOTEL_PLOT, POIS, type PoiKind, REGIONS, ROADS, regionAt, type V2, VIEW } from './layout';
@@ -26,6 +27,9 @@ import { mountShadowCull } from './shadowcull';
 import { CLUB_BOX, inFloor } from './terrain';
 import { keepScale, keepScaleCam, TOWN_K } from './townscale';
 import { mountVehicles, type Vehicles } from './vehicles';
+
+/** 镇上有名字的点（游戏层的锚点 'town.*'）：clubgame 的游戏层挂在分图上，动态 import 了这个模块再问 */
+export { townAnchors } from './game-hooks';
 
 /** 大门外：从分图走路来 / 走回去站的地方（车道上、停车场东头，朝东 = 看着小镇） */
 export const GATE_OUT: [number, number] = [GATE.x + 4.6, 0.8];
@@ -59,6 +63,13 @@ export interface ValleyOpts {
   mapButton?: { onTap(): void; pressed(): boolean };
   pixelHud?: boolean;
   hudHint?: boolean;
+  /**
+   * 游戏层（大脚怪 S 档，clubwalk/game）：同 mountWalk 的 game（像素界面开着时默认开）。clubgame 给 false ——
+   * 游戏层只有一份，挂在分图上（clubgame/host-vista.ts），小镇借它的钟、账、存档
+   */
+  game?: boolean;
+  /** 右上的钱（像素界面）：clubgame 给分图那边游戏层的账（一本账） */
+  money?: () => number | null;
   start?: [number, number];
   /** 每个模拟步（对表用） */
   step?(dt: number): void;
@@ -149,6 +160,10 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
       mapButton: o.mapButton,
       pixelHud: o.pixelHud,
       hudHint: o.hudHint,
+      game: o.game,
+      money: o.money,
+      // 镇上有名字的点（游戏层的 host.anchor：'town.cityhall'、'town.<店>.in'……，game-hooks.ts）
+      anchors: () => townAnchors(),
       start: o.start,
       // 大门模式：围墙里的细节场景都不建（底图的远景顶着），只建大门外的停车场
       regions: GATED ? (id) => id === 'clubpark' || id === 'clubdesk' : undefined,
@@ -177,7 +192,7 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
         mapCtx = ctx;
         sharedUniforms = uniforms;
         const t0 = performance.now();
-        world = buildValley(ctx, uniforms, locked, DETAILS);
+        world = buildValley(ctx, uniforms, locked, [...DETAILS, rallyDetail]);
         console.info(`valley: 建山谷 ${(performance.now() - t0).toFixed(0)} ms`);
         vnav.extra = world.blocked;
         scene.add(world.root);
@@ -216,6 +231,8 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
         }
         mountInteriors(a);
         mountDebug();
+        // S8 听证会的布景（游戏层在 ready 之后才挂，这时登记上正好；clubgame 的游戏层也从这儿拿）
+        registerRallyStage(a.scene);
         if (vnav.hotel || GATED) a.refreshBlocked();
         if (GATED) mountGate(a);
       },
@@ -645,6 +662,13 @@ export function mountValley(o: ValleyOpts = {}, ready?: (api: ValleyApi) => void
   function mountDebug() {
     const host = document.getElementById('debug');
     if (!host || !api) return;
+    // 像素界面开着时，调试牌只在调试里出来（clubsite/hud 的 body.pxh-debug：?debug=1 或连点日钟 5 下），画面和 clubwalk 一样干净
+    if (o.pixelHud && !document.getElementById('valley-dbg-css')) {
+      const st = document.createElement('style');
+      st.id = 'valley-dbg-css';
+      st.textContent = 'body.pxh-on:not(.pxh-debug) #debug{display:none!important}';
+      document.head.appendChild(st);
+    }
     const a = api;
     const chip = document.createElement('button');
     chip.type = 'button';

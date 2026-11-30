@@ -66,6 +66,8 @@ import {
 } from '../clubsite/world';
 import { Commute } from './cast/commute';
 import { clipMesh } from './clip';
+import { type GameMount, mountGame } from './game/mount';
+import { PRESENTERS } from './game/presenters';
 import { grow, keepOwn, outside, overlaps, shapeBox } from './navclip';
 import { inRects, REGIONS, type RegionDef, rectDist } from './regions';
 import { mountSim, type SimMount } from './sim/mount';
@@ -117,6 +119,12 @@ export interface WalkHooks {
    * 收进调试（?debug=1 或左下角的小点）。clubwalk 开；山谷（valley）还是旧的。?hud=old 关掉（对照用）
    */
   pixelHud?: boolean;
+  /** 游戏层（clubwalk/game，大脚怪 S 档玩法）：像素界面开着时默认开；false 或 ?game=0 关 */
+  game?: boolean;
+  /** 右上的钱（像素界面）：给了就用它（clubgame 的小镇：分图那边游戏层的账）；返回 null = 照旧 */
+  money?: () => number | null;
+  /** 有名字的世界点（山谷给镇上的：'town.cityhall'……）；给了 = 有镇子（host.hasTown） */
+  anchors?: () => Record<string, [number, number]>;
   // ── 和别的世界同住一页（clubgame：分图 clubvista + 这个世界当"内场"） ──
   /** 画在哪块画布上（默认 #c） */
   canvas?: HTMLCanvasElement;
@@ -482,6 +490,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
   let play: (Play & { hud: Hud }) | null = null;
   /** 俱乐部的一天（clubwalk/sim）：时间系统建好以后才建（见下面 mountDaylight 之后） */
   let sim: SimMount | null = null;
+  let game: GameMount | null = null;
 
   function buildRegion(L: Live) {
     const t0 = performance.now();
@@ -789,6 +798,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
         const before = play.held();
         const ta = performance.now();
         L.jobs = L.region.attach(L.scoped.play);
+        game?.attached(L.def.id);
         console.info(`clubwalk: 接入 ${L.def.id} ${(performance.now() - ta).toFixed(0)} ms`);
         const now = play.held();
         if (now && now !== before) {
@@ -1155,7 +1165,8 @@ export function mountWalk(hooks: WalkHooks = {}) {
       day,
       params,
       hint: hooks.hudHint,
-      money: cast ? () => cast.money() : undefined,
+      // 右上的钱 = 俱乐部的账（游戏层）；和分图同住一页（clubgame 的小镇，游戏层在分图那边）时外面给
+      money: () => hooks.money?.() ?? (game ? game.game.s.cash : cast ? cast.money() : null),
       who: cast ? (a) => cast.whoOf(a) : undefined,
       buttons: [
         {
@@ -1206,6 +1217,36 @@ export function mountWalk(hooks: WalkHooks = {}) {
     houseFloor: () => asHouse(lives.find((l) => l.def.id === 'clubhouse')?.region)?.floor() ?? 1,
   });
 
+  // ── 游戏层（clubwalk/game：大脚怪 S 档玩法，docs/lab/2026-11-26-stier/README.md）：像素界面开着时默认开，?game=0 关 ──
+  if (hud && hooks.game !== false && params.get('game') !== '0') {
+    game = mountGame({
+      play,
+      hud,
+      canvas,
+      cast,
+      day,
+      scene,
+      director,
+      params,
+      assetCtx: (v = 0) => dirKit.ctxFor(v),
+      makePerson: (id, kind = 'adult') => {
+        const make = kind === 'kid' ? clubKid : kind === 'teen' ? clubBallKid : clubPlayer;
+        const obj = make(dirKit.ctxFor(0) as unknown as BaseCtx);
+        const p = id ? cast?.person(id) : undefined;
+        if (p && simDresser) simDresser.dress(obj, p.look);
+        return obj;
+      },
+      region: (id) => {
+        const L = lives.find((l) => l.def.id === id);
+        return L?.region ? { region: L.region, jobs: L.jobs, root: L.root, visible: L.visible } : null;
+      },
+      regionIds: () => lives.filter((l) => l.attached && l.region).map((l) => l.def.id),
+      anchors: hooks.anchors,
+      hasTown: !!hooks.anchors,
+      presenters: PRESENTERS,
+    });
+  }
+
   // ── 固定步长循环 ──
   const DT = 1 / 60;
   let simT = 0;
@@ -1231,6 +1272,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
       }
       cast?.step(DT);
       sim?.step(DT);
+      game?.step(DT);
       // 走路线（截图用）：到了一个点就走下一个
       if (play && route.length && !play.pathLeft()) {
         const [x, z] = route.shift() as [number, number];
@@ -1337,6 +1379,7 @@ export function mountWalk(hooks: WalkHooks = {}) {
     play?.hud.frame();
     cast?.frame();
     hud?.frame();
+    game?.frame(real);
     lerp.end();
     mapT -= real;
     if (mapT <= 0) {

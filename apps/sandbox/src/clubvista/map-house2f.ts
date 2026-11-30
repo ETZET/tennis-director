@@ -139,9 +139,8 @@ export const house2f: MapDef = {
   name: '会所 2F',
   W: 28,
   D: 44,
-  // 镜头不左右挪：楼层整宽正好一屏（竖屏），站在哪都看到两边的墙
+  // 室内图的镜头范围按台面算（cover.ts，CAMFIX 2026-11-29），这个 view 只留着当远镜头时代的记录，不用
   view: { x0: X0 - 1.2, x1: X1 + 1.2, z0: 1, z1: 46 },
-  portraitZoom: 1.1,
   interior: true,
   plates: [
     // 楼下：中心球场那一角的地（不能走，往下 4.5 米）

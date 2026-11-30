@@ -324,7 +324,6 @@ export const golf: MapDef = {
   W: 28,
   D: 52,
   view: { x0: -15, x1: 43, z0: -2, z1: 52 },
-  portraitZoom: 1.2,
   plates: [
     { id: 'ground', pts: rect(-30, -20, 60, 72), h: 0, top: 'turf', el: 'turf', wall: 'none', smooth: 0 },
     // 北口东边的碎石停车坪

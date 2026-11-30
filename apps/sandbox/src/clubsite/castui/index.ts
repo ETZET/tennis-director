@@ -15,6 +15,7 @@ import {
   CLOSE,
   clockText,
   initState,
+  learnAbout,
   memOf,
   OPEN,
   presenceOf,
@@ -23,7 +24,7 @@ import {
   tick,
 } from '../cast';
 import { CLOTH, HAIR, SKIN } from '../cast/colors';
-import type { ActionId, ActResult, CastPerson, CastState } from '../cast/types';
+import type { ActionId, ActResult, CastPerson, CastState, LearnedEntry } from '../cast/types';
 import { SCENE_NAME } from '../cast/types';
 import { type Peek, provideSeekers, type Who } from '../hud';
 import { createDresser } from '../people/dress';
@@ -33,13 +34,14 @@ import { createCard } from './card';
 import type { CastCtx, NowInfo } from './ctx';
 import { accentMid } from './portrait';
 import { createPxBoard } from './pxboard';
-import { createPxCard, shortName } from './pxcard';
+import { addCardRow, type CardRowFn, createPxCard, shortName } from './pxcard';
 import { createRoster } from './roster';
 import { loadState, saveState } from './save';
 import { injectCastCss } from './style';
 import { ACTIVITY_NAME, TXT } from './text';
 
 export type { LiveLike } from './bind';
+export { type SelfCardSpec, type SelfLog, type SelfRow, setSelfCard } from './pxself';
 
 type DresserOpts = Parameters<typeof createDresser>[0];
 
@@ -112,6 +114,55 @@ export interface CastMount {
   money(): number;
   /** 场景里这个人（Object3D）是谁：名字 + 发色、肤色、衣服色（界面上方那行字前面的小人头）；不是演员表里的人 = null */
   whoOf(anchor: unknown): Who | null;
+  // ── 游戏层（clubwalk/game，大脚怪 S 档）用 ──
+  /** 场景里这个人（Object3D）的演员表 id；不是 = null */
+  idOf(anchor: unknown): string | null;
+  /** 演员表里的人（名字、身份、属性、特质……） */
+  person(id: string): CastPerson | undefined;
+  /** 场景里这个人现在对上的 Object3D（不在附近 = null） */
+  objOf(id: string): THREE.Object3D | null;
+  /** 现在场景里对上了的人（总监附近的；id、Object3D、哪个场景、什么人） */
+  bound(): readonly { id: string; obj: THREE.Object3D; scene: string; kind: string }[];
+  /** 好感 0..10 */
+  favor(id: string): number;
+  /** 改好感（夹在 0..10，一位小数）并在他的记忆里留一行（人物卡"最近"看得到）；返回实际变了多少 */
+  nudge(id: string, delta: number, line: string): number;
+  /** 今天几点（演员表的钟：分钟）、第几天 */
+  clock(): { day: number; minute: number };
+  /**
+   * 安静区（游戏层用）：fn() 为真时，场景里的人不出"和 X 说话"的动作键、点屏幕也不选人（岗位上干活、摊位窗口前，别被排队的人抢走）。
+   * 返回移除函数。fn 每帧调，要便宜；常见写法：() => 一班正在跑 && 总监在岗位的范围里
+   */
+  mute(fn: () => boolean): () => void;
+  /** 他的记忆（人物卡"最近"那几行，最新的在后）：{ day, minute, text, favor } */
+  memories(id: string): readonly { day: number; minute: number; text: string; favor: number }[];
+  /**
+   * 人物卡第一层给游戏层留的一行（在 6 个固定槽上面）：fn(personId) 返回 { icon, text, buttons? } 或 null（这个人没有）。
+   * S7 他想做的事 + 陪他去 / 叫他过来、S5 前科都放这儿，不另弹卡。返回移除函数。按钮按了以后卡会重画。
+   */
+  cardRow(fn: CardRowFn): () => void;
+  /** 名字：中文界面中文叫法（两三个字），英文界面名（first name）。不认识的 id 原样返回。卡上、日志里写人一律用它，不写他 / 她 */
+  nameOf(id: string): string;
+  /**
+   * 记下玩家对他的一条认识（第一次吃到某种后果时写：learn('hector', 'face', '爱面子')）：存进演员表状态（跟着存档），
+   * 人物卡第二层一排小图标，点了显示那一句。同图标再记 = 换那句。返回是不是第一次学到这个图标
+   */
+  learn(id: string, icon: string, text: string): boolean;
+  /** 学到的认识（早的在前） */
+  learned(id: string): readonly LearnedEntry[];
+  /**
+   * 点屏幕上的人（INTEG-2）：给了 fn，点中一个人时先问它（id、他的 Object3D）；返回 true = 游戏层接了（出圆环），
+   * 总监照样走到他跟前、到了只转身；上方那行字（小人头 + 名字 + 一句）照样冒，只是点它不开卡（卡在圆环里）。
+   * 返回 false / 不给 = 原来的（上方那行字，再点一次开卡）。返回移除函数
+   */
+  onTapPerson(fn: (id: string, obj: THREE.Object3D) => boolean): () => void;
+  /** 他此刻自己的一句话（按性子、在干什么挑的台词；点人时那句）；不认识 / 没有 = '' */
+  lineOf(id: string): string;
+  /**
+   * 和他做一件人物卡上的事（'treat' 请客……），和卡上按那个按钮一样（钱、时间、好感照 state.ts 的 act 算）。
+   * 游戏层的圆环用（S7 圆环里的"请客"，review-3）。不当面 = ok false（reason 说为什么）
+   */
+  act(id: string, a: ActionId): ActResult;
   /** 演员表里的这个人（id）：名字 + 发色、肤色、衣服色；没有 = null */
   whoById(id: string): Who | null;
 }
@@ -454,13 +505,13 @@ export function mountCast(o: MountCastOpts): CastMount {
       pending.t = 0;
     }
   }
-  function openNear(id: string, b: Bound, viaTap = false) {
+  function openNear(id: string, b: Bound, viaTap = false, faceOnly = false) {
     b.obj.getWorldPosition(tv);
     if (!play.isBusy()) play.busy({ name: 'cast-face', dur: 0.25, pose: 'idle', face: [tv.x, tv.z] });
     lookAtDirector(b);
     // 像素界面：点人走过去的，到了只转过来看总监（点的时候那句话已经在上方那行字里了；再点他一次才开卡片）；
-    // 按动作键"说话"的照常开
-    if (viaTap && o.peek) return;
+    // 按动作键"说话"的照常开（游戏层出了圆环的 = faceOnly，只转过来）
+    if (faceOnly || (viaTap && o.peek)) return;
     card.open(id, nearList());
   }
   function whoOfPerson(p: CastPerson): Who {
@@ -468,7 +519,7 @@ export function mountCast(o: MountCastOpts): CastMount {
     return { name: shortName(p), hair: HAIR[lk.hair][1], skin: SKIN[lk.skin][0], shirt: CLOTH[lk.shirt][0] };
   }
   /** 点人：画面上方一行字（名字 + 他自己的一句话）；那行字还在的时候再点他一次（或点那行字）= 开卡片 */
-  function peekAt(id: string, b: Bound) {
+  function peekAt(id: string, b: Bound, ringed = false) {
     const p = CAST.get(id);
     if (!p || !o.peek) return;
     const now = nowOf(id);
@@ -480,7 +531,8 @@ export function mountCast(o: MountCastOpts): CastMount {
       title: shortName(p),
       line: now.thought || '……',
       sec: 6,
-      onTap: () => card.open(id, nearList()),
+      // 游戏层出了圆环（ringed）：人物卡在圆环第一格里，这一行只是他的话，点它不开卡（一班里、静场时也不会误开）
+      onTap: ringed ? undefined : () => card.open(id, nearList()),
     });
   }
   /** 从场景里点开时，◀ ▶ 在附近的人里切换（按远近） */
@@ -494,6 +546,12 @@ export function mountCast(o: MountCastOpts): CastMount {
 
   // ── 场景里点人：附近的人注册互动点 ──
   const inters = new Map<string, { obj: THREE.Object3D; at: THREE.Vector3; h: number; remove: () => void }>();
+  /** 安静区（mute）：任何一个为真，人就不抢动作键、不被点屏幕选中 */
+  const mutes = new Set<() => boolean>();
+  const muted = () => {
+    for (const f of mutes) if (f()) return true;
+    return false;
+  };
   function refreshInters() {
     const keep = new Set<string>();
     for (const b of binder.bound) {
@@ -520,10 +578,17 @@ export function mountCast(o: MountCastOpts): CastMount {
         priority: -1,
         label: TXT.talkTo(p ? shortName(p) : name),
         autoUse: true,
-        canUse: () => !panelOpen(),
+        canUse: () => !panelOpen() && !muted(),
         onUse: () => {
           const bb = binder.objOf(id);
-          if (bb) openNear(id, bb);
+          if (!bb) return;
+          // 游戏层接了点人（新界面：出圆环）：动作键和点他一样先出圆环，人物卡在圆环里（用户 2026-11-28 定）
+          if (tapHook) {
+            tapHook(id, bb.obj);
+            openNear(id, bb, true, true);
+            return;
+          }
+          openNear(id, bb);
         },
       });
       inters.set(iid, { obj: b.obj, at, h, remove });
@@ -543,9 +608,10 @@ export function mountCast(o: MountCastOpts): CastMount {
 
   // 点屏幕上的人：直接走到"他"跟前（play 的 autoUse 只认离总监最近的那个互动点，排队的人挤在一起时会点错人）。
   // 点到的地方离某个人的互动点 ≤ 30 像素就是点他；不然照常（地面、场景里的活）
+  let tapHook: ((id: string, obj: THREE.Object3D) => boolean) | null = null;
   const origTap = play.tapScreen.bind(play);
   play.tapScreen = (x, y, W, H) => {
-    if (!play.isBusy() && !panelOpen()) {
+    if (!play.isBusy() && !panelOpen() && !muted()) {
       let best = '';
       let bd = 30;
       for (const [iid, v] of inters) {
@@ -558,7 +624,10 @@ export function mountCast(o: MountCastOpts): CastMount {
       }
       if (best) {
         const bb = binder.objOf(best);
-        if (bb && o.peek) peekAt(best, bb);
+        // 游戏层接了（点人出圆环）：上方那行字（小人头 + 名字 + 一句）和圆环一起出，照样走过去
+        const took = !!bb && !!tapHook?.(best, bb.obj);
+        // 游戏层接了（出了圆环）：他的话由游戏层说在他头上的气泡里，上方那一行不再重复（用户 2026-11-28 定）
+        if (bb && o.peek && !took) peekAt(best, bb, took);
         if (walkTo(best, true)) return;
       }
     }
@@ -670,11 +739,68 @@ export function mountCast(o: MountCastOpts): CastMount {
     openRoster() {
       roster.open();
     },
-    close() {
-      card.close();
-      roster.close();
-    },
     money: () => S.state.money,
+    idOf(anchor) {
+      return binder.bound.find((x) => x.obj === anchor)?.id ?? null;
+    },
+    person: (id) => CAST.get(id),
+    objOf: (id) => binder.objOf(id)?.obj ?? null,
+    bound: () => binder.bound.map((b) => ({ id: b.id, obj: b.obj, scene: b.scene as string, kind: b.kind as string })),
+    favor: (id) => memOf(S.state, id, CAST.get(id)).favor,
+    nudge(id, delta, line) {
+      // 写进共用的盒子（S.state）：同一页两个世界看到的是同一份好感
+      const st = S.state;
+      const m = memOf(st, id, CAST.get(id));
+      const before = m.favor;
+      const after = Math.round(Math.max(0, Math.min(10, before + delta)) * 10) / 10;
+      const mem = {
+        ...m,
+        favor: after,
+        met: true,
+        memory: [
+          ...m.memory,
+          { day: st.day, minute: st.minute, text: line, favor: Math.round((after - before) * 10) / 10 },
+        ].slice(-8),
+      };
+      S.state = { ...st, people: { ...st.people, [id]: mem } };
+      saveState(S.state);
+      return after - before;
+    },
+    clock: () => ({ day: S.state.day, minute: S.state.minute }),
+    memories: (id) => memOf(S.state, id, CAST.get(id)).memory,
+    close() {
+      if (card.isOpen()) card.close();
+      if (roster.isOpen()) roster.close();
+    },
+    mute(fn) {
+      mutes.add(fn);
+      return () => mutes.delete(fn);
+    },
+    cardRow(fn) {
+      return addCardRow(fn);
+    },
+    nameOf(id) {
+      const p = CAST.get(id);
+      return p ? shortName(p) : id;
+    },
+    learn(id, icon, text) {
+      const r = learnAbout(S.state, id, icon, text, CAST.get(id));
+      if (r.state !== S.state) {
+        S.state = r.state;
+        saveState(S.state);
+        changed();
+      }
+      return r.fresh;
+    },
+    learned: (id) => memOf(S.state, id, CAST.get(id)).learned ?? [],
+    onTapPerson(fn) {
+      tapHook = fn;
+      return () => {
+        if (tapHook === fn) tapHook = null;
+      };
+    },
+    lineOf: (id) => (CAST.get(id) ? nowOf(id).thought : ''),
+    act: (id, a) => doAct(id, a),
     whoOf(anchor) {
       const b = binder.bound.find((x) => x.obj === anchor);
       const p = b ? CAST.get(b.id) : null;

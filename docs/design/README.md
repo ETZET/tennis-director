@@ -19,6 +19,8 @@
 | 文件 | 内容 |
 | --- | --- |
 | [research-kairosoft.md](research-kairosoft.md) | 开罗游戏怎么推进（等级主轴、五种钥匙、日历节拍、赛事阶梯、软结局）；2.5D 时期写的，重新设计游戏流程时可以参考 |
+| [research-sneaky-sasquatch.md](research-sneaky-sasquatch.md) | 《捣蛋大脚怪》玩法细则：基本盘、伪装和被抓、钱、四章主线、二十来份职业（门槛、操作、工资、升职）、生意、小游戏和收集、职业的共同模板、对网球总监的启发（2026-11-25） |
+| [research-sneaky-sasquatch-shortlist.md](research-sneaky-sasquatch-shortlist.md) | 大脚怪玩法逐条审查（迁 / 改 / 不）和迁到俱乐部的 shortlist：S 档 9 条、A 档 9 条、B 档 12 条，要避开的毛病，对 M-0 开放问题的回答，建议先试的三样（2026-11-25） |
 
 ## 别处的文档
 

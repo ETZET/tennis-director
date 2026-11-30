@@ -223,9 +223,10 @@ export function createStadiumRegion(host: RegionHost, kit = createStadiumKit(hos
     attach(p) {
       if (!life) return null;
       play = p;
-      const j = setupStadiumPlay({ play: p, objs, life, ctx, scene: parent });
+      const j = setupStadiumPlay({ play: p, objs, life, ctx, scene: parent, make: (a, v) => makeAsset(a, v).obj });
       jobs = j;
-      return { step: (dt) => j.update(dt) };
+      // 游戏层（大脚怪 S1 / S2）：探针、参数、活的计数
+      return { step: (dt) => j.update(dt), probe: j.probe, tune: j.tune, onChore: j.onChore };
     },
     counts,
     debug: { own: Object.keys(OWN), reused: Object.keys(REUSED), palOpts: kit.palOpts, jobs: () => jobs },

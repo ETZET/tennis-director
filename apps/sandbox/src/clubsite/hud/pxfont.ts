@@ -1,8 +1,8 @@
 // 界面的中文点阵字（第三轮）：Fusion Pixel Font 12px（简体，比例宽）—— https://github.com/TakWolf/fusion-pixel-font
 // v2026.11.10，SIL Open Font License 1.1（含 Ark Pixel、Cubic 11、Galmuri 三部分，也都是 OFL；都没有声明保留字体名），
 // 许可证全文在 font-zh/OFL.txt 和 font-zh/LICENSES/。
-// 只打包用到的字：font-zh/subset-chars.py 扫 clubsite/hud、castui、cast、clubvista、clubgame 里的汉字和全角标点（+ ASCII），
-// 用 fonttools 的 pyftsubset 切出子集（约 1800 字，56 KB）：
+// 只打包用到的字：font-zh/subset-chars.py 扫 clubsite/hud、castui、cast、clubvista、clubgame，和大脚怪 S 档的 clubwalk/game、clubsite/game
+// 里的汉字和全角标点（+ ASCII），用 fonttools 的 pyftsubset 切出子集（约 2000 字，60 KB）：
 //   python3 font-zh/subset-chars.py apps/sandbox/src chars.txt
 //   pyftsubset fusion-pixel-12px-proportional-zh_hans.otf.woff2 --text-file=chars.txt --flavor=woff2 \
 //     --output-file=font-zh/fusion-pixel-12px-zh_hans-subset.woff2 --layout-features='*' --no-hinting

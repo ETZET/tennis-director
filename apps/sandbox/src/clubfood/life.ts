@@ -12,7 +12,7 @@
 // 总监的活（倒垃圾、收托盘、补货、上塔可车帮忙）由 play.ts 登记成互动点，活本身在这里（jobs）；
 // ?play=0&life=1 的看戏模式由这里的 directorDemo 自己走过去做（截图、连拍用）。
 import * as THREE from 'three';
-import { strideOf } from '../clubsite/people';
+import { coach, strideOf } from '../clubsite/people';
 import { type Circle, NavMap } from '../clubsite/play';
 import type { AssetCtx } from './ctx';
 import {
@@ -145,6 +145,24 @@ export interface FoodLife {
   jobs: Jobs;
   /** 测试 / 截图：马上开始一轮高峰 */
   startRush(): void;
+  /** 游戏层（clubwalk/game/jobs-service.ts，顶岗 + 熟练）的口子 */
+  game: FoodGame;
+}
+
+/**
+ * 游戏层给餐车院子的口子。接上以后（第一次 tune）高峰按游戏钟（'food.rush'），不再按 170 秒一轮；
+ * 员工（'food.staff'）站在塔可车窗口里帮着出餐（比总监慢）；点单板、第二个窗口出餐更快；托盘一次端得更多；防鸟网。
+ */
+export interface FoodGame {
+  tune(key: string, v: number): void;
+  /** 总监在塔可车里帮忙时出了几份（累计） */
+  helped(): number;
+  /** 塔可车一共卖了几份（累计） */
+  tacoSold(): number;
+  /** 坐着吃的客人（跑腿的单从他们里挑） */
+  seated(): THREE.Object3D[];
+  /** 某家的窗口（地面点） */
+  windowOf(id: StallId): V3;
 }
 
 // ── 实现 ─────────────────────────────────────────────
@@ -726,12 +744,27 @@ export function createLife(env: LifeEnv): FoodLife {
   const RUSH_CYCLE = 170;
   const RUSH: [number, number] = [45, 125];
   let rushOffset = 0;
+  const ctl = {
+    rush: null as boolean | null,
+    staff: false,
+    orderPad: false,
+    window2: false,
+    birdNet: false,
+    trayMax: 4,
+    /** 总监在顶班：员工让到一边 */
+    shift: false,
+  };
+  let helpedN = 0;
+  let tacoN = 0;
+  let staffObj: THREE.Object3D | null = null;
   const rushNow = () => {
+    if (ctl.rush !== null) return ctl.rush;
     const t = (now + rushOffset) % RUSH_CYCLE;
     return t >= RUSH[0] && t < RUSH[1];
   };
   let helping = false;
-  const helpRate = () => (helping ? 2 : 1);
+  const helpRate = () =>
+    (helping ? (ctl.orderPad ? 2.5 : 2) : ctl.staff && !ctl.shift ? 1.5 : 1) * (ctl.window2 ? 1.3 : 1);
 
   // ── 摊主：等队头站到点餐点 → 出餐（feed / pour）→ 递出去 ──────────────
   function* vendorLoop(s: Stall): Co {
@@ -778,6 +811,10 @@ export function createLife(env: LifeEnv): FoodLife {
       }
     }
     state.sold++;
+    if (s.id === 'taco') {
+      tacoN++;
+      if (helping) helpedN++;
+    }
     s.served.add(buyer);
   };
   // 高峰帮忙：总监站在塔可车窗口后面按住"出餐"（play.ts）或者看戏模式自己去
@@ -1475,7 +1512,7 @@ export function createLife(env: LifeEnv): FoodLife {
       b.obj.position.copy(b.pos);
       b.obj.rotation.y = b.yaw;
     }
-    state.birdsOnFood = birds.filter((b) => b.mode === 'ground' && b.on !== null).length;
+    state.birdsOnFood = ctl.birdNet ? 0 : birds.filter((b) => b.mode === 'ground' && b.on !== null).length;
   };
 
   // ── 总监 ─────────────────────────────────────────
@@ -1553,7 +1590,7 @@ export function createLife(env: LifeEnv): FoodLife {
       return best;
     },
     collect(ref) {
-      if (stack >= 4) return false;
+      if (stack >= ctl.trayMax) return false;
       const d = dirties.find((x) => x.id === ref.id);
       if (!d || !removeDirty(d)) return false;
       setStack(stack + 1);
@@ -1756,6 +1793,35 @@ export function createLife(env: LifeEnv): FoodLife {
       const t = now % RUSH_CYCLE;
       rushOffset = RUSH[0] + 0.01 - t;
     },
+    game: {
+      tune(key, val) {
+        if (key === 'food.rush') ctl.rush = !!val;
+        else if (key === 'food.staff') {
+          ctl.staff = !!val;
+          if (ctl.staff && !staffObj) {
+            // 员工站在塔可车窗口里（总监帮忙的那个位置旁边）
+            staffObj = coach(ctx as never);
+            staffObj.name = 'food:staff';
+            staffObj.userData.setProp?.(null);
+            const h = helperW.clone();
+            staffObj.position.set(h.x - 0.7, h.y, h.z);
+            staffObj.rotation.y = 0;
+            scene.add(staffObj);
+          } else if (!ctl.staff && staffObj) {
+            staffObj.removeFromParent();
+            staffObj = null;
+          }
+        } else if (key === 'food.orderPad') ctl.orderPad = !!val;
+        else if (key === 'food.window2') ctl.window2 = !!val;
+        else if (key === 'food.birdNet') ctl.birdNet = !!val;
+        else if (key === 'food.trayMax') ctl.trayMax = val;
+        else if (key === 'food.shift') ctl.shift = !!val;
+      },
+      helped: () => helpedN,
+      tacoSold: () => tacoN,
+      seated: () => guests.filter((a) => a.obj.visible && a.seat && !a.tray).map((a) => a.obj),
+      windowOf: (id) => stallOf(id).line[0].clone(),
+    },
     debug: () => ({
       now: +now.toFixed(1),
       rush: rushNow(),
@@ -1787,6 +1853,12 @@ export function createLife(env: LifeEnv): FoodLife {
       for (let i = bg.length - 1; i >= 0; i--) if (bg[i].next(dt).done) bg.splice(i, 1);
       updateTosses(dt);
       updateBirds(dt);
+      if (staffObj) {
+        // 员工：有人排队就做（feed），没人就站着
+        const busy = taco.queue.length > 0 && !helping && !ctl.shift;
+        staffObj.userData.pose?.(busy ? 'feed' : 'idle', busy ? (now / 1.6) % 1 : 0);
+        staffObj.userData.update?.(dt);
+      }
       updateLooks();
       for (const a of people) {
         sync(a);

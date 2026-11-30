@@ -150,7 +150,6 @@ export const practice: MapDef = {
   W: 28,
   D: 58,
   view: VIEW(58),
-  portraitZoom: 1.1,
   plates: [
     { id: 'ground', pts: rect(-30, -16, 60, 78), h: 0, top: 'floor', el: 'floor', wall: 'none', smooth: 0 },
     {

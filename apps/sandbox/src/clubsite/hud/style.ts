@@ -47,6 +47,12 @@ export const HUD_CSS = `
 /* 没活：动作键不画（槽位留着，名册、地图不跳）；拿 / 放整个不出现 */
 .pxh-act.empty { pointer-events: none; }
 .pxh-pick.empty { display: none; }
+/* 刚空出来的格子：再吞 0.7 秒的点击（拿 / 放再占 0.7 秒的位置、看不见），免得拇指连按时第二下落到地上把总监点走 */
+.pxh-act.empty.ghost { pointer-events: auto; }
+/* 游戏层开着（body.game-on，大脚怪 S 档）：空着的动作键也吞点按 —— 拇指连按落在空槽上不把总监点走；
+   总监走到按钮底下（.dim）时照旧放过去，让他走得到那块地 */
+body.game-on .pxh-dock:not(.dim) .pxh-act.empty { pointer-events: auto; }
+.pxh-pick.empty.ghost { display: grid; opacity: 0; }
 .pxh-mood.read { visibility: hidden; transition: visibility 0s 0.32s; }
 .pxh-use.on .pxh-icon { animation: pxh-bob 0.36s steps(2, end) infinite; }
 @keyframes pxh-bob { 50% { transform: translateY(calc(var(--s) * -1px)); } }
@@ -114,6 +120,15 @@ export const HUD_CSS = `
 .pxh-mark { position: absolute; left: 0; top: 0; }
 .pxh-mark .pxh-px { animation: pxh-bob 0.9s steps(2, end) infinite; }
 .pxh-focus { z-index: 21; }
+
+/* 静场（hud.lock）：名册、地图键压暗（三键不藏，locked 1）；手的特写开着（body.k2-closeup）：三键和日钟压暗 */
+.pxh-dock.locked .pxh-fixed { opacity: 0.45; }
+body.k2-closeup .pxh-dock, body.k2-closeup .pxh-clock { opacity: 0.35; pointer-events: none; }
+/* 钱变了：进账金币跳一下（数字淡日黄），花钱抖一下（数字闪红）—— 颜色在 index.ts 里改 */
+.pxh-money.up .pxh-px:first-child { animation: pxh-coin 0.5s steps(5, end); }
+.pxh-money.down { animation: pxh-shake 0.3s steps(6, end); }
+@keyframes pxh-coin { 0% { transform: translateY(0); } 40% { transform: translateY(calc(var(--s) * -3px)) scale(1.2); } 100% { transform: translateY(0); } }
+@keyframes pxh-shake { 25%, 75% { translate: -3px 0; } 50% { translate: 3px 0; } }
 
 /* 旧的文字界面：藏起来（调试时放出来一部分） */
 body.pxh-on .play-mark, body.pxh-on .play-bar, body.pxh-on .play-hint, body.pxh-on .play-bubbles, body.pxh-on .play-toast, body.pxh-on .play-buttons,

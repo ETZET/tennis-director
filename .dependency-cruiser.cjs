@@ -63,6 +63,22 @@ module.exports = {
       },
     },
     {
+      name: 'clubgame-is-pure',
+      comment:
+        '游戏层（clubsite/game，大脚怪 S 档玩法）是纯数据 + 纯函数：只许 import 人物（clubsite/cast）、世界坐标（clubsite/world.ts）和本目录；' +
+        '不依赖 three、DOM 那几层和任何场景。演出在 clubwalk/game。',
+      severity: 'error',
+      from: { path: '^apps/sandbox/src/clubsite/game/' },
+      to: {
+        path: [
+          'node_modules/(three|@types/three)/',
+          '^apps/sandbox/src/clubsite/(render|people|play|assets|tools|nature|daylight|hud|sim)/',
+          '^apps/sandbox/src/clubsite/(?!world\\.ts$)[^/]+\\.ts$',
+          '^apps/sandbox/src/club(?!site/)[^/]*/',
+        ],
+      },
+    },
+    {
       name: 'clubsim-is-pure',
       comment:
         '俱乐部的一天（clubsite/sim）是纯数据 + 纯函数（以后和 cast 一起搬进 packages/sim）：只许 import 人物（clubsite/cast）和' +
@@ -89,6 +105,15 @@ module.exports = {
       severity: 'error',
       from: { pathNot: '^apps/sandbox/src/(clubwalk|valley|clubgame)/' },
       to: { path: '^apps/sandbox/src/clubwalk/' },
+    },
+    {
+      name: 'clubgame-is-top',
+      comment:
+        'src/clubgame（整个游戏的入口）把游戏层（clubwalk/game 的 mountGame，clubgame/host-vista.ts）挂到分图上；' +
+        '分图 clubvista 只给钩子（VistaHooks 的 step / frame / money / earn、onMap、camera），不认识游戏层：谁也不 import clubgame。',
+      severity: 'error',
+      from: { pathNot: '^apps/sandbox/src/clubgame/' },
+      to: { path: '^apps/sandbox/src/clubgame/' },
     },
     {
       name: 'no-archive',

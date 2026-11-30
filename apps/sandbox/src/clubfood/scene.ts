@@ -13,7 +13,7 @@ import { buildNav, SPOT_NAMES } from './nav';
 import { foodNavSpec } from './navspec';
 import { PAL, type Pal, PROXY } from './palette';
 import { festoonBetween, NEW_SPECS, placeholder, SPECS } from './placeholders';
-import { registerFoodJobs } from './play';
+import { type FoodBus, foodGameJobs, registerFoodJobs } from './play';
 import { REUSED } from './reuse';
 import { buildTerrain } from './terrain';
 
@@ -291,8 +291,10 @@ export function createFoodRegion(host: RegionHost, kit = createFoodKit(host)): F
       // 大世界：日常在第一次 attach 的时候建（play 早就有了）
       if (!life) region.startLife(play);
       if (!life) return null;
-      jobs = registerFoodJobs(play, life);
-      return { step: () => {} };
+      const bus: FoodBus = { chore: () => {}, trayMax: 4 };
+      jobs = registerFoodJobs(play, life, bus);
+      // 游戏层（大脚怪 S 档的顶岗 + 熟练）：probe / tune / onChore、跑腿的单
+      return foodGameJobs(play, life, bus, ctxFor(0));
     },
     counts,
     debug: { own: Object.keys(OWN), reused: Object.keys(REUSED), palOpts: kit.palOpts },

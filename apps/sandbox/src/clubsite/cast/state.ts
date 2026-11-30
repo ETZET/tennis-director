@@ -55,6 +55,30 @@ export function memOf(s: CastState, id: string, p?: CastPerson): PersonMem {
   );
 }
 
+/** 一个人最多攒几条认识 */
+export const LEARNED_KEEP = 6;
+
+/**
+ * 记下一条对他的认识（纯）：同图标换掉那句，新的放最后，最多 LEARNED_KEEP 条（挤掉最早的）。
+ * 返回新状态和是不是第一次学到这个图标（演出层用来决定要不要冒一下）。
+ */
+export function learnAbout(
+  s: CastState,
+  id: string,
+  icon: string,
+  text: string,
+  p?: CastPerson,
+): { state: CastState; fresh: boolean } {
+  const m = memOf(s, id, p);
+  const old = m.learned ?? [];
+  const fresh = !old.some((l) => l.icon === icon);
+  const same = old.find((l) => l.icon === icon);
+  if (same && same.text === text) return { state: s, fresh: false };
+  const learned = [...old.filter((l) => l.icon !== icon), { icon, text, day: s.day }].slice(-LEARNED_KEEP);
+  // 学到了就算认识了（同 nudge）：人物卡第二层不再是问号
+  return { state: { ...s, people: { ...s.people, [id]: { ...m, met: true, learned } } }, fresh };
+}
+
 export const weekday = (s: Pick<CastState, 'day'>) => (((s.day - 1) % 7) + 7) % 7;
 
 /** "周一 9:20" */

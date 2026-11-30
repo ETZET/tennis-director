@@ -263,7 +263,6 @@ export const court: MapDef = {
   W: 28,
   D: 64,
   view: { x0: -15, x1: 43, z0: -6, z1: 66 },
-  portraitZoom: 1.4,
   plates: [
     { id: 'ground', pts: rect(-30, -20, 60, 80), h: 0, top: 'floor', el: 'floor', wall: 'none', smooth: 0 },
     // 球场外的铺地：一圈廊道 + 南边广场（浅暖石板，安静）
