@@ -662,7 +662,7 @@ function mountFront(host: GameHost, vista: VistaApi, gate: (g: LifeGate) => void
     },
     {
       id: 'front:water',
-      at: () => W([17.55, 12.9], 0.9),
+      at: () => W([21.85, 16.4], 0.9),
       radius: 1.4,
       label: STATION.water,
       priority: 3,
@@ -697,7 +697,56 @@ function mountFront(host: GameHost, vista: VistaApi, gate: (g: LifeGate) => void
       onUse: () => void rack(),
     },
   ];
-  for (const t of things) t.noMark = true;
+  // 站只在这一波人在的时候能用（柜台边还有箱子的话寄存架也能用）：平时点到它们 = 点地面走路，不抢 main 的换水、路过的人。
+  // 点只认点在它本身上（屏幕上那件东西的框里）：引擎默认"离互动点 40 像素"，柜台一带人和站挨得近，点人、点地面走路常被站抢走
+  const ASSET_OF: Record<string, string> = {
+    'front:towels': 'towel-cart',
+    'front:water': 'water-station',
+    'front:book': 'desk-pegboard',
+    'front:lost': 'desk-lostbox',
+    'front:rack': 'desk-luggage-rack',
+  };
+  const usable = (id: string) =>
+    id === 'front:rack' ? waveOn() || g.st<F.FrontState>('front').loose.length > 0 : waveOn();
+  for (const t of things) {
+    t.noMark = true;
+    t.tapToUse = false;
+    t.canUse = () => usable(t.id);
+  }
+  const box3 = new THREE.Box3();
+  const corner = new THREE.Vector3();
+  host.tap.register({
+    id: 'front:station',
+    priority: 30,
+    hit(x, y, w, h) {
+      if (!here() || host.staged()) return null;
+      for (const t of things) {
+        if (!usable(t.id)) continue;
+        const pr = arr.placed.find((q) => q.prop.a === ASSET_OF[t.id]);
+        if (!pr) continue;
+        box3.setFromObject(pr.obj);
+        let x0 = Infinity;
+        let x1 = -Infinity;
+        let y0 = Infinity;
+        let y1 = -Infinity;
+        for (let i = 0; i < 8; i++) {
+          corner.set(i & 1 ? box3.max.x : box3.min.x, i & 2 ? box3.max.y : box3.min.y, i & 4 ? box3.max.z : box3.min.z);
+          const p = play.project(corner, w, h);
+          x0 = Math.min(x0, p.x);
+          x1 = Math.max(x1, p.x);
+          y0 = Math.min(y0, p.y);
+          y1 = Math.max(y1, p.y);
+        }
+        if (x >= x0 - 6 && x <= x1 + 6 && y >= y0 - 6 && y <= y1 + 6) {
+          const open = t.onUse as () => void;
+          return () => {
+            if (!play.approach({ at: t.at, radius: t.radius * 0.9 }, open)) open();
+          };
+        }
+      }
+      return null;
+    },
+  });
   let added: (() => void)[] = [];
   function onMap(id: string) {
     for (const off of added) off();
@@ -780,7 +829,7 @@ function mountFront(host: GameHost, vista: VistaApi, gate: (g: LifeGate) => void
   // ── 老员工（前台的老手，演出自己的人）：熟了当面送东西、能教人了来问。来的时候从凉棚后面走到柜台南边站着，说完回去 ──
   let old: THREE.Object3D | null = null;
   let oldBlock: (() => void) | null = null;
-  const OLD_AT: V2 = [21.15, 15.65];
+  const OLD_AT: V2 = [19.9, 15.0];
   function oldHand(): THREE.Object3D {
     if (old) return old;
     old = make('desk-clerk');
