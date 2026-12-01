@@ -69,3 +69,7 @@
 9. 新事件 `return`、`build`、`built`、`sleep`、`wake` 要听；`return` 的 `favor` 接 `cast.nudge`。
 10. 老存档 `init` 里自动补字段。
 lead 定：`patientPool` 只有 15 位，放宽到演员表里所有 regular + crowd 能当病人的（CASES / INTEG 做）；价钱（影像室 1500、二楼 2500、手术室 1500、手术 400）、`NEW_CHANCE` 0.4 先这样，评判以后再调。
+
+### STAGES（已合，b9a23d7；说明 [stages.md](stages.md)，调试入口 `clubvista.html?gamereset=1&stagedemo=xray|surgery|build|lesson|tablet`）
+INTEG 照 stages.md 的"INTEG 清单"接：平板换成 `tabletStage`、查法 `xray`、确认 ✓ 后开 `surgeryStage`、待建牌开 `buildStage`（**价钱从 SIM 的 `ROOM_DEFS` / `FLOOR2_PRICE` 传进去**，占位的 1200 / 2600 不对）、`lessonStage({ fault })`、旧几幕各加一行 `mountHand`。
+lead 看截图记下的：改技术动作那一幕手臂太大、盖住了他的半边身子（手要能让开、或者拖关节时变小）；手术那一幕开口太小（屏宽三分之一），东西要更大；五幕左上都透出地图日钟（UI 在修）；"付讫"等新字查点阵字子集。
