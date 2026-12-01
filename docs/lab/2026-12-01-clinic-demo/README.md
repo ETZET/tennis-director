@@ -53,3 +53,19 @@
 - STAGES：每一幕一个场景脚本（`docs/lab/2026-11-26-stier/tools/stplay.mjs`，竖屏 390×844 触屏），截图在 `~/workspace/tennis-director-refs/clinic-demo/<代理>/`（不进仓库）；每一幕手在画面里。
 - UI：`hud.test.ts` 过；圆环、完成、说话框各一张对比图（改前 / 改后）。
 - 所有截图过 `refcheck.mjs`；参考图（大脚怪的帧）永远不进仓库。
+
+## 第 1 波交回来的（lead 记，给 INTEG）
+
+### SIM（已合，fd2e839；说明 [sim.md](sim.md)）
+演出层要跟着改（INTEG 做）：
+1. `Advice.next` → `a.step`（会是 `'xray'`），删 `next`；`text.ts` 的 `tabletNext`。
+2. 复诊纸用 `v.back.cure`（`Visit.prev` 只装旧的 15 样，删掉）。
+3. `text.ts` 的 `PROBE_NAME` / `tabletNext` / `TEST_NAME` / `GIVE_NAME`、`index.ts` 的 `ROOM` 改用 `ProbeId` / `TestId` / `CureId`，加 `xray` / `surgery`。
+4. `QUEUE_MAX` 2 → 5（`wait-1…6`）、`QUEUE_PATIENCE` 40 → 60：演出按座位号坐，不要取模叠人。
+5. 来人按 `dayPlan` 进门；复诊一早进门。
+6. **`sleep(g)` 之后马上把日钟拨到它返回的时刻**（否则下一帧被当成往回跳、再天亮一次）。
+7. 关门时还在看的、在等的都发 `left`。
+8. `lesson` 的文字是"去改动作"，`GIVE_HOW.lesson = 'yard'`。
+9. 新事件 `return`、`build`、`built`、`sleep`、`wake` 要听；`return` 的 `favor` 接 `cast.nudge`。
+10. 老存档 `init` 里自动补字段。
+lead 定：`patientPool` 只有 15 位，放宽到演员表里所有 regular + crowd 能当病人的（CASES / INTEG 做）；价钱（影像室 1500、二楼 2500、手术室 1500、手术 400）、`NEW_CHANCE` 0.4 先这样，评判以后再调。
