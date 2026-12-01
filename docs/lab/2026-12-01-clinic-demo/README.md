@@ -89,3 +89,8 @@ INTEG 照做：
 INTEG 要做：`text.ts` 的 `NAMES` / `SHORT` / `CAST_SCENE` 加 clinic / clinic2f / yard；正门出口 `{ to: 'home', entry: 'fromClinic' }` 走 `hooks.outer` 接回家睡觉；候诊椅 `wait-1…6` 是 rest（闲人会坐上去）。
 没做完：小厨房 / 安静室的资产（`clinic2-kitchen`、`-fridge`、`-quiet`、`-beanbag`、`-dim-lamp`、门牌 v12 / v13），缺的显示成灰白模。
 lead 美术意见：隔墙 1.3 米在 7 米镜头下是一条条很重的灰紫带子；地面还是碎石纹（第 8 节第 3 条要"大片平静"）；器材库像商店（收银机去掉、窗口改成发药窗口那种）；室内光不跟时刻走（门诊没有傍晚 / 夜里）。
+
+### MAP 第 2 轮（已合）
+小厨房 / 安静室 / 发东西的窗口 / 墙头小灯（1F 12 盏、2F 5 盏）、门诊的隔墙降到 0.9 米 + 浅墙头、大块平静地砖、门诊楼室内光跟时刻走（`map-clinic-light.ts`，`world.ts` +11 行只对 clinic / clinic2f 生效，会所三层前后截图逐字节相同）。
+盲测：器材库（读成"物资库房 / 发药柜台"）、小厨房、安静室 3/3 对。截图 `~/workspace/tennis-director-refs/clinic-demo/map/r2/`。
+没达标：平静纹素 84–90%（目标 65–75%）、冷色 5–14%（目标 ≥ 25%）——地压平以后的代价，以后换偏冷的浅地砖或多摆东西；隔墙还比家具暗一档；2F 上下露黑 15%；后院看打球、改动作时镜头拉到约 11 米。

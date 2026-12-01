@@ -13,8 +13,17 @@
 // 楼梯井往北下到 1F（同会所 2F 的做法：井口就是出口，导航格子走不进井底）。
 // 层：楼板 0 / 各屋的地 0.01 / 隔墙 1.3 / 外墙 2.6 / 南墙脚 0.45 / 楼梯井 −1.8。
 // ════════════════════════════════════════════════════════════════════════════════════════
-import { CUT_H, FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX } from './house-kit';
-import { PLAQUE, plaque, type RoomSlot, roomProps, surgeryLayout } from './map-clinic-rooms';
+import { FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX } from './house-kit';
+import {
+  CLINIC_CUT,
+  clinicWalls,
+  PLAQUE,
+  plaque,
+  type RoomSlot,
+  roomProps,
+  surgeryLayout,
+  tileSeams,
+} from './map-clinic-rooms';
 import { type MapDef, type Prop, rect, type Spot, type V2 } from './mapdef';
 
 const PI = Math.PI;
@@ -89,20 +98,27 @@ const hall: Prop[] = [
   { a: 'clinic2-plaque', x: DOWN.stair.x0 - 0.5, z: DOWN.stair.z1 + 0.1, y: 1.0, v: PLAQUE.stairs, block: false },
 ];
 
+/** 夜里的灯（clinic2-wall-lamp）：三间屋各一盏立在北墙墙头，家属厅两盏立在隔墙墙头 */
+const LAMP = (x: number, z: number, y: number): Prop => ({ a: 'clinic2-wall-lamp', x, z, y, block: false });
+const lamps: Prop[] = [
+  ...[6, 13, 19.5].map((x) => LAMP(x, Z0 - 0.3, WALL_H)),
+  ...[4.5, 12].map((x) => LAMP(x, ZR + TI / 2, CLINIC_CUT)),
+];
+
 export const clinic2f: MapDef = {
   id: 'clinic2f',
   name: '门诊楼 2F',
   W: 29,
   D: 20,
   interior: true,
-  plates: [
+  plates: clinicWalls([
     {
       id: 'floor',
       pts: rect(X0 - T, Z0 - T, XE + T, ZS + T),
       h: 0,
       // 同 1F 的走廊、大堂：很浅的奶白大块水磨石
       top: 'floorLine',
-      el: 'concrete',
+      el: 'none',
       wall: 'none',
       smooth: 0,
     },
@@ -115,7 +131,7 @@ export const clinic2f: MapDef = {
     wall('wall-w', X0 - T, Z0, X0, ZS + T, WALL_H),
     wall('wall-e', XE, Z0, XE + T, ZS + T, WALL_H),
     ...wallX('wall-s', X0, XE, ZS, T, FOOT_H),
-    ...wallX('r-s', X0, XS[3] + TI / 2, ZR, TI, CUT_H, [
+    ...wallX('r-s', X0, XS[3] + TI / 2, ZR, TI, CLINIC_CUT, [
       [SURG_DOOR, 1.6],
       [REC_DOOR, 1.4],
       [SLOT_DOOR, 1.6],
@@ -123,11 +139,15 @@ export const clinic2f: MapDef = {
     wall('r1', XS[1] - TI / 2, Z0, XS[1] + TI / 2, ZR),
     wall('r2', XS[2] - TI / 2, Z0, XS[2] + TI / 2, ZR),
     wall('r3', XS[3] - TI / 2, Z0, XS[3] + TI / 2, ZR + TI),
+  ]),
+  // 地砖的缝：家属厅 1.8 米一格、恢复室浅蓝砖 1.2 米（手术室一整片钢灰，不画缝）
+  strips: [
+    ...tileSeams('seam-lounge', X0, ZC0, XE, ZS, 1.8, 'kerb'),
+    ...tileSeams('seam-rec', XS[1] + TI / 2, Z0, XS[2] - TI / 2, ZR, 1.2, 'steel'),
   ],
-  strips: [],
   stairs: [DOWN.stair],
   courts: [],
-  props: [...surgery, ...recover, ...roomProps('c', CLINIC2F_SLOT, 'empty'), ...hall],
+  props: [...surgery, ...recover, ...roomProps('c', CLINIC2F_SLOT, 'empty'), ...hall, ...lamps],
   noWalk: [],
   exits: [{ to: 'clinic', entry: 'fromUp', at: MOUTH, r: 0.6 }],
   entries: {

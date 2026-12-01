@@ -3,8 +3,13 @@
 // rooms.ts 运行时拿它换摆件。房间里属于槽的摆件都登记在 ROOM_OF 里（摆件对象 → 槽的 key），换的时候按这个找、按房间的矩形清挡路。
 //
 // 一间槽 = 一块矩形（墙里面，本图坐标）+ 门在南墙上的哪儿；所有摆法都按矩形算（北墙根、正中、门边），三间槽一个摆法。
-// 45° 俯角：南墙（隔墙 1.3 米）挡住它北边 1.3 米宽的一条地，东西都摆在北边。
-import type { Prop, Spot, V2 } from './mapdef';
+// 45° 俯角：南墙（隔墙，门诊楼里切到 0.9 米，见 CLINIC_CUT）挡住它北边 0.9 米宽的一条地，东西都摆在北边。
+//
+// 第 2 轮（lead 美术意见）：门诊楼三张图共用的"墙轻一点、地静一点"也放这里（只是 Plate / Strip 数据的改写，不碰 house-kit，别的图不受影响）：
+//   clinicWalls：house-kit 的隔墙 1.3 米 → 0.9 米（7 米镜头下一屏三条灰紫带子太抢眼），墙头的梅紫切口换浅一档的暖灰；
+//   tileSeams：大块地砖的缝（1.8 米一格的细线），地面本身换成几乎没有纹理的浅色（碎石纹太碎）。
+import type { Plate, Prop, Spot, Strip, V2 } from './mapdef';
+import type { Pal } from './palette';
 
 export type SlotKey = 'a' | 'b' | 'c';
 /** 空屋 / 施工中 / 影像室 / 手术室 / 小厨房（做「吃的保守药」）/ 安静室（让脑子吵的病人关一会儿）；1F 两间空屋三选二：xray、kitchen、quiet */
@@ -24,8 +29,66 @@ export interface RoomSlot {
   wallZ: number;
 }
 
-/** 隔墙墙头的高度（同 house-kit 的 CUT_H，这里不 import 免得绕） */
-const CUT = 1.3;
+/** house-kit 的隔墙高度（CUT_H；这里不 import，免得 rooms.ts → house-kit 绕一圈） */
+const HOUSE_CUT = 1.3;
+/** 门诊楼的隔墙高度：0.9 米（house-kit 的 1.3 米在 7 米镜头下是一条条很重的带子） */
+export const CLINIC_CUT = 0.9;
+const CUT = CLINIC_CUT;
+/** 墙头（切口）的颜色：浅一档的暖灰（原来的 wallCut 是梅紫，一屏三条太抢） */
+const WALL_TOP: keyof Pal = 'kerb';
+
+/** 门诊楼的墙：隔墙（1.3 米的）降到 0.9 米，所有墙头换浅色。别的图不经过这里 */
+export function clinicWalls(plates: Plate[]): Plate[] {
+  return plates.map((p) => {
+    if (p.top !== 'wallCut') return p;
+    return { ...p, top: WALL_TOP, h: Math.abs(p.h - HOUSE_CUT) < 1e-6 ? CLINIC_CUT : p.h };
+  });
+}
+
+/**
+ * 大块地砖的缝：矩形里每 step 米一道细线（东西向、南北向各一组），颜色 mat（比地面深半档）。
+ * 线宽 0.045 米（7 米镜头下 ≈ 2 屏幕像素；再细在低分辨率下会断）。家具盖住的地方照画（被挡住就看不见）。
+ * 带子只在两头取地面高度（build.ts 的 stripGeo）：矩形必须整块是同一高度的地，两头往里收 0.05 米，不然一头落在墙头上，线就斜着翘上去
+ */
+export function tileSeams(
+  id: string,
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  step: number,
+  mat: keyof Pal,
+): Strip[] {
+  const out: Strip[] = [];
+  const w = 0.045;
+  const lift = 0.016;
+  const e = 0.05;
+  for (let x = x0 + step, i = 0; x < x1 - 0.2; x += step, i++)
+    out.push({
+      id: `${id}-x${i}`,
+      pts: [
+        [x, z0 + e],
+        [x, z1 - e],
+      ],
+      w,
+      mat,
+      el: 'none',
+      lift,
+    });
+  for (let z = z0 + step, i = 0; z < z1 - 0.2; z += step, i++)
+    out.push({
+      id: `${id}-z${i}`,
+      pts: [
+        [x0 + e, z],
+        [x1 - e, z],
+      ],
+      w,
+      mat,
+      el: 'none',
+      lift,
+    });
+  return out;
+}
 const PI = Math.PI;
 
 /** 门牌的变体（assets/clinic2-plaque.ts）：0 诊室 1 体能 2 理疗 3 穿线 4 器材库 5 影像 6 手术 7 恢复 8 楼梯 9 待建 10 前台 11 后院 12 小厨房 13 安静室 */

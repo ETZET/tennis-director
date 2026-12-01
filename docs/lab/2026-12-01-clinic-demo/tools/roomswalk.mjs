@@ -3,7 +3,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-const root = '/Users/entingzhou/workspace/tennis-director/.claude/worktrees/agent-a19142a9b44cabf54/node_modules';
+const root = new URL('../../../../node_modules', import.meta.url).pathname;
 const require = createRequire(`${root}/`);
 const d = readdirSync(`${root}/.pnpm`).find((n) => n.startsWith('playwright-core@'));
 const pw = require(`${root}/.pnpm/${d}/node_modules/playwright-core`);
@@ -115,6 +115,26 @@ check('槽 c 手术室：走到台子南边', r.best < 1.0, `最近 ${r.best.toF
 // 8. 对不上的槽：警告、不动
 const before = await rooms("R.setRoom('clinic','c','xray')");
 check('槽和图对不上：不动', before.rooms.c === 'surgery', JSON.stringify(before.rooms));
+// 9. 第 2 轮：小厨房（槽 a）、安静室（槽 b）—— slot-*-use 有了、走得到（离 1 米以内：座位在家具上）；换回空屋就没有
+await fresh('clinic', [19.6, 24.4]);
+await rooms("R.setRoom('clinic','a','kitchen'); R.setRoom('clinic','b','quiet')");
+for (const id of ['slot-a-use', 'slot-b-use']) {
+  const at = await spot('clinic', id);
+  r = await walk(at);
+  check(`${id} 走得到`, r.best < 1.0, `(${at.map((n) => n.toFixed(2))}) 最近 ${r.best.toFixed(2)} 米`);
+}
+const kinds = await page.evaluate(() => {
+  const b = window.__vista.built.find((m) => m.def.id === 'clinic');
+  return ['clinic2-kitchen', 'clinic2-fridge', 'clinic2-quiet', 'clinic2-beanbag', 'clinic2-dim-lamp'].map(
+    (a) => b.placed.filter((p) => p.prop.a === a && p.kind === 'own').length,
+  );
+});
+check('小厨房 / 安静室的资产都是画好的（不是白模）', kinds.every((n) => n > 0), JSON.stringify(kinds));
+await rooms("R.setRoom('clinic','a','empty')");
+const gone = await page.evaluate(() =>
+  window.__vista.built.find((m) => m.def.id === 'clinic').def.spots.some((s) => s.id === 'slot-a-use'),
+);
+check('换回空屋：slot-a-use 拿掉', !gone);
 
 console.log(errors.length ? `页面报错：\n${errors.join('\n')}` : '页面没有报错');
 console.log(fails ? `${fails} 条没过` : '全部通过');

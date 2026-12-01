@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-const root = '/Users/entingzhou/workspace/tennis-director/.claude/worktrees/agent-a19142a9b44cabf54/node_modules';
+const root = new URL('../../../../node_modules', import.meta.url).pathname;
 const require = createRequire(`${root}/`);
 const d = readdirSync(`${root}/.pnpm`).find((n) => n.startsWith('playwright-core@'));
 const pw = require(`${root}/.pnpm/${d}/node_modules/playwright-core`);

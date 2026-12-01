@@ -40,6 +40,7 @@ import { exitIn, interiorView, type Rect } from './cover';
 import type { SharedUniforms } from './ctx';
 import { vista } from './grade';
 import { mountVistaLife, prepareLife, type VistaLife } from './life';
+import { CLINIC_LIT, clinicIndoorLook } from './map-clinic-light';
 import type { Exit } from './mapdef';
 import { MAP_GAP, MAPS } from './maps';
 import { SPECS } from './placeholders';
@@ -568,10 +569,13 @@ export function mountVista(hooks: VistaHooks = {}) {
   /** 室内的图（MapDef.interior）：背景换成近黑（黑底上浮着的单间），出来换回 daylight 的天色 */
   const skyBackdrop = scene.background;
   const voidBackdrop = new THREE.Color(0x0b0a12);
+  /** 室内的光：门诊楼（CLINIC_LIT）跟着时刻走（map-clinic-light.ts），别的室内图是固定的 INDOOR */
+  const indoorLook = () => (CLINIC_LIT.has(cur.def.id) ? clinicIndoorLook(((day.total % 24) + 24) % 24) : INDOOR);
+  let indoorT = 0;
   function applyBackdrop() {
     scene.background = cur.def.interior ? voidBackdrop : skyBackdrop;
     // 室内图（light 代理）：不跟着时刻和天气走 —— 固定的室内光（正午偏高、偏暖一点，影子短；没有雨、沙、星星、云影）
-    day.override = cur.def.interior ? INDOOR : null;
+    day.override = cur.def.interior ? indoorLook() : null;
   }
   applyBackdrop();
   /**
@@ -657,6 +661,11 @@ export function mountVista(hooks: VistaHooks = {}) {
       syncClock();
       uniforms.uGust.value = 0.5 + 0.35 * Math.sin(simT * 0.7) * Math.sin(simT * 0.23);
       for (const u of cur.updaters) u(DT, simT);
+      // 门诊楼的室内光每半秒跟一次时刻
+      if (cur.def.interior && CLINIC_LIT.has(cur.def.id) && (indoorT += DT) >= 0.5) {
+        indoorT = 0;
+        day.override = indoorLook();
+      }
       play?.update(DT, simT);
       cast?.step(DT);
       syncClock();

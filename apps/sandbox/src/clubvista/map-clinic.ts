@@ -18,8 +18,18 @@
 // 一屏（竖屏 7 米镜头）大约是一列：北排一间 + 走廊 + 中排一间 + 大堂一截，每屏都有一台"招牌机器"。
 // 层：地板 0 / 各屋的地 0.01 / 垫子 0.02 / 隔墙 1.3 / 外墙 2.6 / 南墙脚 0.45 / 上楼平台 1.8。
 // ════════════════════════════════════════════════════════════════════════════════════════
-import { CUT_H, FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX, wallZ } from './house-kit';
-import { PLAQUE, plaque, type RoomSlot, roomProps, stairBarrier, xraySpots } from './map-clinic-rooms';
+import { FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX, wallZ } from './house-kit';
+import {
+  CLINIC_CUT,
+  clinicWalls,
+  PLAQUE,
+  plaque,
+  type RoomSlot,
+  roomProps,
+  stairBarrier,
+  tileSeams,
+  xraySpots,
+} from './map-clinic-rooms';
 import { type Exit, type MapDef, type Prop, rect, type Spot } from './mapdef';
 
 const PI = Math.PI;
@@ -72,8 +82,12 @@ const store: Prop[] = [
   { a: 'clinic-shelf', x: 5.45, z: Z0 + 0.3, v: 1 },
   { a: 'clinic-shelf', x: 7.65, z: Z0 + 0.3, v: 2 },
   { a: 'clinic-ice-chest', x: XS[1] - 0.5, z: 6.2, r: -PI / 2 },
-  { a: 'house:shop-box-stack', x: 3.0, z: 6.4, s: 0.6 },
-  { a: 'clinic-window-counter', x: STORE_WIN, z: ZN + 0.15 },
+  // 中间两垛整托的货（仓库的样子：没拆的纸箱、托盘），一辆手推车；不摆收银机、价目牌、彩色商品
+  { a: 'house:shop-box-stack', x: 3.1, z: 6.3, s: 0.75 },
+  { a: 'house:shop-box-stack', x: 4.9, z: 6.6, s: 0.6, r: 0.2 },
+  { a: 'house:shop-hand-truck', x: 6.3, z: 6.7, r: -0.35 },
+  // 发东西的窗口（不是收银台）：台面上一只托盘（一卷线 + 一小盒）、一只服务铃，两根立柱撑一块上楣（箱子图标）
+  { a: 'clinic2-dispense-window', x: STORE_WIN, z: ZN + 0.15 },
   { a: 'umpire', x: STORE_WIN + 0.3, z: ZN - 0.75, r: 0, pose: 'idle', v: 1 },
   { a: 'clinic-manual-stand', x: 6.25, z: ZC0 + 0.55 },
   plaque(STORE_DOOR - 1.2, ZN, PLAQUE.store),
@@ -125,8 +139,8 @@ const fitness: Prop[] = [
 ];
 const physio: Prop[] = [
   // 理疗室：北墙老教练的小黑板 + 挂着的弹力带；两张理疗床（床头朝北），床间小推车；东墙毛巾架，西南一只冰敷桶
-  { a: 'clinic-coach-board', x: 17.7, z: ZM + TI + 0.05, y: 0.35, block: false },
-  { a: 'clinic-band-hooks', x: 21.4, z: ZM + TI + 0.05, y: 0.3, block: false },
+  { a: 'clinic-coach-board', x: 17.7, z: ZM + TI + 0.05, y: 0.02, block: false },
+  { a: 'clinic-band-hooks', x: 21.4, z: ZM + TI + 0.05, y: 0.02, block: false },
   { a: 'house:physio-table', x: 17.9, z: 15.4, r: PI / 2 },
   { a: 'house:physio-table', x: 21.0, z: 15.4, r: PI / 2 },
   { a: 'clinic-supply-cart', x: 19.45, z: 15.5 },
@@ -181,6 +195,19 @@ const lobby: Prop[] = [
   { a: 'kit-bag', x: 27.0, z: ZS - 0.7, r: 0.3, v: 1 },
 ];
 
+/**
+ * 夜里的灯（clinic2-wall-lamp：白天奶白灯罩，天黑换暖黄 + 往屋里 1.2 米打一圈 3.2 米的光，map-clinic-light.ts 的 lamps 开）：
+ * 北排每间一盏立在北墙墙头，中排每间一盏立在北隔墙墙头，走廊两盏、大堂三盏立在隔墙墙头（门洞让开）
+ */
+const LAMP = (x: number, z: number, y: number): Prop => ({ a: 'clinic2-wall-lamp', x, z, y, block: false });
+const lamps: Prop[] = [
+  ...[5.5, 12.5, 19.5, 26.5].map((x) => LAMP(x, Z0 - 0.3, WALL_H)),
+  ...[5.5, 12.5, 19.5].map((x) => LAMP(x, ZM + TI / 2, CLINIC_CUT)),
+  LAMP(11.0, ZN + TI / 2, CLINIC_CUT),
+  LAMP(23.0, ZN + TI / 2, CLINIC_CUT),
+  ...[4.6, 11.0, 21.0].map((x) => LAMP(x, ZL + TI / 2, CLINIC_CUT)),
+];
+
 /** 走廊 + 大堂 + 楼梯厅：一整片很浅的奶白大块水磨石（最安静的大面；比奶油色的 lobbyLime 大石板干净、像医院） */
 const FLOOR_MAIN = 'floorLine' as const;
 
@@ -190,7 +217,7 @@ export const clinic: MapDef = {
   W: 32,
   D: 30,
   interior: true,
-  plates: [
+  plates: clinicWalls([
     // 整层的地（走廊、大堂）；正门、后门外各伸出一块
     {
       id: 'floor',
@@ -210,17 +237,18 @@ export const clinic: MapDef = {
       ],
       h: 0,
       top: FLOOR_MAIN,
-      el: 'concrete',
+      // 不要纹理（一整片平的浅色），格子靠 tileSeams 的细缝：大块地砖
+      el: 'none',
       wall: 'none',
       smooth: 0,
     },
-    // 每间屋一种地（浅、平静，靠色相分开）：器材库灰沙水泥、穿线间橡木、空房间毛坯水泥、诊室浅蓝砖、体能浅灰石 + 跑步机下一块蓝胶垫、理疗木地板
+    // 每间屋一种地（浅、平静，靠色相分开）：器材库灰沙水泥板、穿线间深色木地板、空房间毛坯水泥、诊室浅蓝砖、体能浅灰石 + 跑步机下一块蓝胶垫、理疗木地板
     floor('f-store', rect(X0, Z0, XS[1], ZN), 'kerb'),
-    floor('f-string', rect(XS[1], Z0, XS[2], ZN), 'floorOak'),
+    floor('f-string', rect(XS[1], Z0, XS[2], ZN), 'floorWood'),
     floor('f-slot-a', rect(XS[2], Z0, XS[3], ZN), 'lotPaint'),
     floor('f-slot-b', rect(XS[3], Z0, XE, ZN), 'lotPaint'),
     floor('f-exam', rect(X0, ZM, XS[1], ZL), 'silverBlue'),
-    floor('f-fit', rect(XS[1], ZM, XS[2], ZL), 'poolStone'),
+    floor('f-fit', rect(XS[1], ZM, XS[2], ZL), 'steel'),
     floor('f-fit-mat', rect(10.2, 13.6, 14.0, 16.4), 'gymMat', 0.02),
     floor('f-physio', rect(XS[2], ZM, XS[3], ZL), 'floorOak'),
     // 门垫：正门里、后门里；后门外露一角后院球场的硬地（亮的，室外）
@@ -236,7 +264,7 @@ export const clinic: MapDef = {
     ...wallZ('wall-e', Z0, ZS + T, XE, T, WALL_H, [[BACK_Z, BACK_W]]),
     ...wallX('wall-s', X0, XE, ZS, T, FOOT_H, [[FRONT_X, FRONT_W]]),
     // 北排的南墙（走廊北沿）：器材库的窗口 + 门、各屋的门
-    ...wallX('n-s', X0, XE, ZN, TI, CUT_H, [
+    ...wallX('n-s', X0, XE, ZN, TI, CLINIC_CUT, [
       [STORE_WIN, 3.0],
       [STORE_DOOR, 1.4],
       [STRING_DOOR, 1.6],
@@ -250,7 +278,7 @@ export const clinic: MapDef = {
     // 中排：北墙（走廊南沿，楼梯厅那段敞着；平台背后一小段）、南墙（大堂北沿，楼梯厅那段敞着）、隔墙
     wall('m-n', X0, ZM, XS[3] + TI / 2, ZM + TI),
     wall('m-n2', UP.stair.x0 - 0.3, ZM, XE, ZM + TI),
-    ...wallX('m-s', X0, XS[3] + TI / 2, ZL, TI, CUT_H, [
+    ...wallX('m-s', X0, XS[3] + TI / 2, ZL, TI, CLINIC_CUT, [
       [EXAM_DOOR, 1.4],
       [FIT_DOOR, 1.4],
       [PHYSIO_DOOR, 1.4],
@@ -258,8 +286,16 @@ export const clinic: MapDef = {
     wall('m1', XS[1] - TI / 2, ZM, XS[1] + TI / 2, ZL),
     wall('m2', XS[2] - TI / 2, ZM, XS[2] + TI / 2, ZL),
     wall('m3', XS[3] - TI / 2, ZM, XS[3] + TI / 2, ZL + TI),
+  ]),
+  // 地砖的缝：走廊 + 大堂 + 楼梯厅 1.8 米一格；器材库水泥板 1.5 米；诊室浅蓝砖 1.2 米（每间地各一种，一眼分开）
+  strips: [
+    ...tileSeams('seam-hall', X0, ZC0, XE, ZM, 1.8, 'kerb'),
+    ...tileSeams('seam-lobby', X0, ZL0, XE, ZS, 1.8, 'kerb'),
+    // 楼梯厅：楼梯（平台、栏墙）西边那一条
+    ...tileSeams('seam-stair', XS[3] + TI / 2, ZM + TI, UP.stair.x0 - 0.3, ZL0, 1.8, 'kerb'),
+    ...tileSeams('seam-store', X0, Z0, XS[1] - TI / 2, ZN, 1.5, 'lotPaint'),
+    ...tileSeams('seam-exam', X0, ZM + TI, XS[1] - TI / 2, ZL, 1.2, 'steel'),
   ],
-  strips: [],
   stairs: [UP.stair],
   courts: [],
   props: [
@@ -273,6 +309,7 @@ export const clinic: MapDef = {
     ...physio,
     ...stairHall,
     ...lobby,
+    ...lamps,
   ],
   noWalk: [],
   // 楼梯口的出口开局不挂（STAIRS_EXIT，rooms.ts 的 setFloor2(true) 挂上）
