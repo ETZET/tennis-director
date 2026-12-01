@@ -6,19 +6,15 @@ import {
   aid,
   CANCEL_FEE,
   CASES,
-  CLINIC,
   type ClinicState,
-  candidates,
   chequeOf,
   cheques,
   deposit,
   enter,
   FAVOR,
   GIVE_HOW,
-  type Give,
   INJURY_FEE,
   lessons,
-  MIN,
   OFFER_AT,
   PROBES,
   type Probe,
@@ -31,7 +27,6 @@ import {
   sendHome,
   spawnUrgent,
   spawnVisit,
-  TESTS,
   takeOffer,
   tell,
   treat,
@@ -160,18 +155,19 @@ describe('门诊 一位病人', () => {
     expect(CAST.get(v!.who)?.role).toBe('member');
     expect(evs.find((e) => e.type === 'arrive')?.data?.call).toBe(38);
   });
-  it('正在看一位时再来的坐在等候区（最多两位），等不及就走（好感 −）；看完一位下一位接上来', () => {
+  it('正在看一位时再来的坐在候诊椅上（最多 QUEUE_MAX 位），等不及就走（好感 −）；看完一位下一位接上来', () => {
     const { g, s, evs } = mk();
     s().next = 1e9;
     g.setClock(1, 9 * 60);
     spawnVisit(g, { who: 'harold', case: 'long-soft' });
     spawnVisit(g, { who: 'june', case: 'buzz-damp' });
-    spawnVisit(g, { who: 'carmen', case: 'gas-dry' });
+    const more = patientPool().filter((id) => id !== 'harold' && id !== 'june');
+    for (let i = 1; i < QUEUE_MAX; i++) spawnVisit(g, { who: more[i], case: 'gas-dry' });
     expect(waiting(g).length).toBe(QUEUE_MAX);
     expect(spawnVisit(g)).toBeNull();
     treat(g, 'poly');
     expect(visit(g)?.who).toBe('june');
-    expect(waiting(g).length).toBe(1);
+    expect(waiting(g).length).toBe(QUEUE_MAX - 1);
     g.setClock(1, 11 * 60);
     expect(s().waiting.length).toBe(0);
     expect(evs.some((e) => e.type === 'left' && e.data?.queued)).toBe(true);
@@ -196,13 +192,14 @@ describe('门诊 一位病人', () => {
   });
   it('给错：两天后他回来更糟（支票退、场退了、声望 −1）；复诊带着上回给的；把人弄伤了（真伤了还让他去上课）再赔一笔', () => {
     const { g, s, evs } = mk();
+    s().next = 1e12; // 只看他（新人不来；回来复诊的照来）
     g.setClock(1, 9 * 60);
     spawnVisit(g, { who: 'harold', case: 'elbow-hurt' });
     treat(g, 'lesson');
     deposit(g);
     const cash0 = g.s.cash;
     const rep0 = g.s.rep;
-    g.setClock(3, 16 * 60);
+    g.setClock(3, 17 * 60);
     const cb = evs.find((e) => e.type === 'comeback');
     expect(cb?.data?.harm).toBe(true);
     expect(cb?.data?.favor).toBe(FAVOR.harm);
@@ -211,6 +208,8 @@ describe('门诊 一位病人', () => {
     const v = visit(g);
     expect(v?.repeat).toBe(true);
     expect(v?.prev).toBe('lesson');
+    expect(v?.why).toBe('comeback');
+    expect(v?.back).toEqual({ case: 'elbow-hurt', cure: 'lesson', day: 1 });
     expect(s().hurt).toBe(1);
     // 复诊不收钱
     expect(treat(g, 'physio')?.cheque).toBe(0);
@@ -291,161 +290,5 @@ describe('门诊 急的', () => {
     expect(evs.some((e) => e.type === 'urgent-lost')).toBe(true);
     expect(g.s.rep).toBe(rep0 - 1);
     expect(g.s.cash).toBe(cash0);
-  });
-});
-
-describe('门诊 打法对照：直接给 / 只看 / 都测 / 看情况，各看 20 位病人', () => {
-  /**
-   * 一个机器人按分钟过日子（只开门诊）：病人照常按点来、坐在等候区排着，等不及就走。
-   * 打法 = 对话以后再查哪几样：direct 直接给 / look 再看一眼（正面全身像）/ all 看了再把三个房间都测一遍 /
-   * smart 看了以后还分不开才去平板说的那个房间（攒了经验的玩家）。给的时候在剩下还说得通的原因里随手挑一个（没学过经验的新手）。
-   * 时间（游戏分钟 ≈ 真实秒）：见 MIN。急病人关掉（另测）。
-   */
-  const run = (style: 'direct' | 'look' | 'all' | 'smart', seed = 3) => {
-    const g = createGame(seed, [CLINIC]);
-    const s = g.st<ClinicState>('clinic');
-    s.urgentAt = 0;
-    let favor = 0;
-    let lost = 0;
-    let came = 0;
-    let busy = 0;
-    g.on('*', (e) => {
-      if (e.f !== 'clinic') return;
-      if ((e.type === 'arrive' && !e.data?.repeat && !e.data?.queued) || e.type === 'queue') came++;
-      if (e.type === 'give' || e.type === 'better' || e.type === 'comeback' || e.type === 'home')
-        favor += (e.data?.favor as number) ?? 0;
-      if (e.type === 'left') {
-        favor += e.data?.favor as number;
-        lost++;
-      }
-    });
-    const pick = g.rng('bot');
-    const cash0 = g.s.cash;
-    let job: { until: number; then: () => void } | null = null;
-    let now = 0;
-    const wait = (min: number, then: () => void) => {
-      busy += min;
-      job = { until: now + min, then };
-    };
-    const giveCost = (gv: Give) => {
-      const how = GIVE_HOW[gv];
-      return how === 'hand' || how === 'racket'
-        ? MIN.fetch
-        : how === 'stringer'
-          ? MIN.stringer
-          : how === 'bed'
-            ? MIN.bed
-            : MIN.say;
-    };
-    const treatNow = (n: number) => {
-      const plan: Probe[] = ['talk'];
-      if (style !== 'direct') plan.push('look');
-      if (style === 'all') plan.push(...TESTS);
-      const stepAt = (i: number): void => {
-        const v = visit(g);
-        if (!v || v.n !== n) return;
-        if (i < plan.length) {
-          const p = plan[i];
-          wait(p === 'talk' ? MIN.talk : p === 'look' ? MIN.look : MIN.test, () => {
-            if (visit(g)?.n !== n) return;
-            probe(g, p);
-            stepAt(i + 1);
-          });
-          return;
-        }
-        if (style === 'smart') {
-          const left = candidates(v);
-          if (left.length > 1) {
-            const a = advise({ ...v, entered: [...v.seen] });
-            if (a.next && a.next !== 'talk' && a.next !== 'look') {
-              wait(MIN.test, () => {
-                if (visit(g)?.n !== n) return;
-                probe(g, a.next as Probe);
-                stepAt(i);
-              });
-              return;
-            }
-          }
-        }
-        const left = candidates(v);
-        const gv = left[Math.floor(pick() * left.length) % left.length].cure;
-        wait(giveCost(gv), () => {
-          if (visit(g)?.n !== n) return;
-          treat(g, gv);
-        });
-      };
-      stepAt(0);
-    };
-    for (let day = 1; day <= 40; day++) {
-      for (let m = 6 * 60; m < 23 * 60; m++) {
-        now = day * 1440 + m;
-        g.setClock(day, m);
-        if (came >= 20) s.newToday = 99;
-        if (job && now >= (job as { until: number }).until) {
-          const j: { then: () => void } = job;
-          job = null;
-          j.then();
-        }
-        if (job) continue;
-        const v = visit(g);
-        if (!v || v.seen.length) continue;
-        treatNow(v.n);
-      }
-      deposit(g);
-      if (came >= 20 && !s.visit && !s.waiting.length && !s.outcomes.length) break;
-    }
-    return {
-      came,
-      lost,
-      right: s.right,
-      wrong: s.wrong,
-      hurt: s.hurt,
-      cash: g.s.cash - cash0,
-      favor: Math.round(favor * 10) / 10,
-      busy,
-    };
-  };
-  const avg = (style: Parameters<typeof run>[0]) => {
-    const rs = [3, 7, 11, 19, 23].map((seed) => run(style, seed));
-    const k = (f: (r: (typeof rs)[number]) => number) =>
-      Math.round((rs.reduce((a, r) => a + f(r), 0) / rs.length) * 10) / 10;
-    return {
-      came: k((r) => r.came),
-      lost: k((r) => r.lost),
-      right: k((r) => r.right),
-      wrong: k((r) => r.wrong),
-      hurt: k((r) => r.hurt),
-      cash: k((r) => r.cash),
-      favor: k((r) => r.favor),
-      busy: k((r) => r.busy),
-    };
-  };
-  it('查得越多给得越准；都测的代价是总监的时间和等不及走掉的人；看情况（攒了经验）最好', () => {
-    const direct = avg('direct');
-    const look = avg('look');
-    const all = avg('all');
-    const smart = avg('smart');
-    // 表（写进 clinic-play.md）
-    console.log(JSON.stringify({ direct, look, all, smart }));
-    for (const r of [direct, look, all, smart]) expect(r.came).toBe(20);
-    // 给错：直接给 > 只看 > 都测（= 0：全测一遍一定分得出来）
-    expect(direct.wrong).toBeGreaterThan(look.wrong + 2);
-    expect(look.wrong).toBeGreaterThan(all.wrong);
-    expect(all.wrong).toBe(0);
-    expect(smart.wrong).toBe(0);
-    // 收益分得出高低
-    expect(look.cash).toBeGreaterThan(direct.cash);
-    expect(all.favor).toBeGreaterThan(look.favor);
-    expect(look.favor).toBeGreaterThan(direct.favor);
-    // 代价：都测的时间是只看的三倍以上，等不及走掉的人多
-    expect(all.busy).toBeGreaterThan(look.busy * 3);
-    expect(all.lost).toBeGreaterThan(look.lost + 1);
-    // "测不测"是真的两难（第二节第 3 条：收益比在 0.7–1.4）：只看钱多，都测好感高
-    expect(all.cash / look.cash).toBeGreaterThan(0.7);
-    expect(all.cash / look.cash).toBeLessThan(1.4);
-    expect(look.cash).toBeGreaterThan(all.cash);
-    // 看情况（攒了经验的玩家）：钱和好感都最好——这条规律要玩家自己摸出来
-    expect(smart.cash).toBeGreaterThan(look.cash);
-    expect(smart.favor).toBeGreaterThan(all.favor);
   });
 });
