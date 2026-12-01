@@ -350,4 +350,8 @@ function mountGame() {
 
 // 不用 URLSearchParams：单文件打包（single-file.sh）把第一个 URLSearchParams(location.search) 换成带默认查询串的
 if (/[?&]asset=/.test(location.search)) void import('../clubvista/gallery');
-else mountGame();
+else {
+  mountGame();
+  // 门诊新几幕的调试入口（?stagedemo=xray|surgery|build|lesson|tablet，clinic/stage-demo.ts）
+  if (/[?&]stagedemo=/.test(location.search)) void import('./clinic/stage-demo').then((m) => m.mountStageDemo());
+}
