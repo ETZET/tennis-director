@@ -3,15 +3,38 @@
 // 所以圆环第一格从"对话"改成"人物卡"（点了开人物大卡）。第 1 波（用户的小默认）：他的话只出在他头上的白气泡里，日钟下那一行不再出。玩法登记了自己的 'talk'（S6 的"问"）就占第一格，人物卡挪到后面。
 // 别的玩法往圆环里登记（host.ringItem）：巡查的"查平板"、穿线台的"看拍子"、S7 的"陪着 / 请客 / 让他走"……按 priority 补满 4 个。
 // 点屏幕上的人默认走这里（演员表的 onTapPerson）。
+// 2026-12-01（clinic.md 第 8 节第 4、7 条）：圆环上面一块名字牌写他是谁、图标一律单色（hud/ring-glyphs.ts；玩法的彩色图标 id 在这里指到单色的那几个）；
+// 说话框左上写谁说的：名字从演员表来（kit2.setNamer）。
 import type * as THREE from 'three';
 import type { CastMount } from '../../clubsite/castui';
 import type { Kit2, RingMenuItem } from '../../clubsite/hud/kit2';
+import { ringGlyphAlias } from '../../clubsite/hud/ring-glyphs';
 import type { RingItem, RingWho } from './host';
 import { pickRing, RING_MAX, RING_TALK } from './integ-logic';
 
 const TXT = {
   card: '人物卡',
 };
+
+/**
+ * 玩法的圆环图标 → 单色图标（ring-glyphs.ts 里画好的）。没列的自动压成单色。
+ * 门诊（clubgame/clinic）的五个：对话 / 看 / 测 / 给（急救箱）/ 让他走（门 + 往外的箭头；原来的小房子读不出）；
+ * 测的三间（录像 = 摄像机、体能 = 心 + 心跳线、查拍子自动压）、给的四种（穿线 = 拍面上的线、回家歇着 = 月牙 + z、理疗床 / 上课自动压）；老教练那一圈的 ✓ ✗
+ */
+ringGlyphAlias({
+  'cl-talk': 'talk',
+  'cl-look': 'look',
+  'cl-test': 'test',
+  'cl-give': 'give',
+  'cl-home': 'leave',
+  'cl-cam': 'camera',
+  'cl-fit': 'pulse',
+  'cl-string': 'restring',
+  'cl-rest': 'rest',
+  'cl-yes': 'yes',
+  'cl-no': 'no',
+  's6-eye': 'look',
+});
 
 export interface RingMount {
   ring(who: string | THREE.Object3D, items?: RingItem[]): void;
@@ -32,6 +55,11 @@ export function createRing(o: {
   const { kit2, cast } = o;
   const providers = new Map<string, (who: RingWho) => RingItem | null>();
   let last: string[] = [];
+  // 说话框左上写谁说的、圆环上的名字牌：演员表里的人 = 他的名字；别的（总监、牌子、地上一点）不写
+  kit2.setNamer((at) => {
+    const id = castIdOf(at);
+    return id && cast ? cast.nameOf(id) : null;
+  });
 
   /** 默认的第一格："人物卡"（点了开人物大卡） */
   const cardItem = (id: string, rid = RING_TALK, priority?: number): RingItem => ({
@@ -44,6 +72,19 @@ export function createRing(o: {
       o.openCard(id);
     },
   });
+
+  /**
+   * 这个东西是演员表里的谁（名字牌、说话框写的名字）：玩法自己 makePerson 出来、按 '玩法:演员 id' 起了名字的人（门诊 'clinic:harold'）
+   * 先认名字里的那个 id —— 分图的 makeAsset 会把这样的人顺手绑成一个随机客人（idOf、userData.castId → 'guest:…'），
+   * 按绑定认名字就写错了（哈罗德的圆环上写"马克"）；名字里没有演员 id 的，再认演员表的绑定（cast.idOf）
+   */
+  const castIdOf = (at: unknown): string | null => {
+    if (!cast || !(at as { isObject3D?: boolean })?.isObject3D) return null;
+    const ob = at as THREE.Object3D;
+    const m = /^[a-z0-9-]+:([a-z0-9-]+)$/i.exec(ob.name);
+    if (m && cast.person(m[1])) return m[1];
+    return cast.idOf(ob);
+  };
 
   const resolve = (who: string | THREE.Object3D): RingWho | null => {
     if (typeof who === 'string') {
@@ -80,7 +121,9 @@ export function createRing(o: {
       const pick = pickRing(list, items ? Math.min(5, Math.max(RING_MAX, list.length)) : RING_MAX);
       if (!pick.length) return;
       last = pick.map((x) => x.id);
-      kit2.ring(w.obj, pick as RingMenuItem[]);
+      // 上面的名字牌：演员表里的人写他的名字（不是演员表里的不写）
+      const nameId = castIdOf(w.obj) ?? w.id;
+      kit2.ring(w.obj, pick as RingMenuItem[], { title: nameId && cast ? cast.nameOf(nameId) : undefined });
     },
     ringItem(id, fn) {
       providers.set(id, fn);

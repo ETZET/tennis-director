@@ -73,3 +73,12 @@ lead 定：`patientPool` 只有 15 位，放宽到演员表里所有 regular + c
 ### STAGES（已合，b9a23d7；说明 [stages.md](stages.md)，调试入口 `clubvista.html?gamereset=1&stagedemo=xray|surgery|build|lesson|tablet`）
 INTEG 照 stages.md 的"INTEG 清单"接：平板换成 `tabletStage`、查法 `xray`、确认 ✓ 后开 `surgeryStage`、待建牌开 `buildStage`（**价钱从 SIM 的 `ROOM_DEFS` / `FLOOR2_PRICE` 传进去**，占位的 1200 / 2600 不对）、`lessonStage({ fault })`、旧几幕各加一行 `mountHand`。
 lead 看截图记下的：改技术动作那一幕手臂太大、盖住了他的半边身子（手要能让开、或者拖关节时变小）；手术那一幕开口太小（屏宽三分之一），东西要更大；五幕左上都透出地图日钟（UI 在修）；"付讫"等新字查点阵字子集。
+
+### UI（已合；改前 / 改后对比在 `~/workspace/tennis-director-refs/clinic-demo/ui/cmp-*.png`）
+圆环（一样大的白盘 + 单色图标 + 细线 + 名字牌，`ringFit` 让开本人）、全身像去掉放大镜点（点到哪推近哪；调试 `__portrait.open({ hints: true })` 才画点，`__portrait.spots()` 给脚本）、`body.game-stage` 时藏掉地图界面、`kit2.cheer(...)` 画面中间那一下、`kit2.say` 改成底部说话框（一次一句、头上只冒表情小泡）。
+INTEG 照做：
+1. `given()`：`sayLong` + `host.done(…clinic-cheque)` 换成**一个** `host.kit2.cheer({ title, amount, unit: 'clinic-cheque', line })`（两样都留，那句话会出现两遍）。**lead 定：标题一律写"看完了"**，不管给对给错（第 0 条：给错了他其实没好，几天后拿复诊纸回来）。
+2. 急的救下来、老教练接手照样换 `cheer`；送东西（没有数）留 `host.done`。
+3. 圆环图标用通用 id（`talk / look / test / give / leave / camera / pulse / restring / rest / yes / no`），删掉 `integ2-ring.ts` 的别名表；X 光、手术、改动作、小厨房、安静室用 `registerRingGlyphs` 画单色图标。
+4. 病人对象继续叫 `clinic:${who}`；`host-vista.ts` 的 makePerson 把病人绑成随机客人的问题修掉（人物卡上名字不对）。
+5. 场景脚本：`clinic-vista.mjs`、`desk-vista.mjs` 读 `.stg-spot` 的地方改用 `__portrait.spots()`（改好的副本 `scen/clinic-vista-ui.mjs`）；`vista-game.mjs` 读 `.k2-say` 的字改读 `.k2-talk` 或 `kit2.talking()`。

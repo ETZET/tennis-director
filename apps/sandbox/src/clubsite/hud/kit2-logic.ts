@@ -31,9 +31,57 @@ export function ringAngles(n: number): number[] {
   return Array.from({ length: n }, (_, i) => -Math.PI / 2 + (i / n) * Math.PI * 2);
 }
 
-/** 当场的一句：最多几个字（review-3 第四节第 8 条）、同屏最多几句 */
+/**
+ * 圆环的半径（CSS 像素），让开人本人（clinic.md 第 8 节第 4 条）：人在屏幕上占一个框（宽 w、高 h，圆心在框中间），
+ * 每个盘（半径 r）离框至少 gap；相邻两盘不挤（圆心隔 ≥ 2r + 6）；不小于 min、不大于 max。
+ * 例：竖着的人 40×140、盘半径 26 → 上面那一格要在头顶外面，半径 ≈ 100。
+ */
+export function ringFit(
+  angles: readonly number[],
+  w: number,
+  h: number,
+  r: number,
+  gap = 4,
+  min = 52,
+  max = 160,
+): number {
+  let R = min;
+  const need = r + gap;
+  for (const a of angles) {
+    const c = Math.abs(Math.cos(a));
+    const s = Math.abs(Math.sin(a));
+    // 沿这个方向往外推到盘离框够远（二分：距离随 t 单调不减）
+    let lo = 0;
+    let hi = 400;
+    for (let k = 0; k < 28; k++) {
+      const t = (lo + hi) / 2;
+      const dx = Math.max(0, t * c - w / 2);
+      const dy = Math.max(0, t * s - h / 2);
+      if (Math.hypot(dx, dy) >= need) hi = t;
+      else lo = t;
+    }
+    R = Math.max(R, hi);
+  }
+  // 相邻两盘：弦长 2R·sin(Δ/2) ≥ 2r + 6
+  const sorted = [...angles].sort((p, q) => p - q);
+  for (let i = 0; i + 1 < sorted.length; i++) {
+    const d = sorted[i + 1] - sorted[i];
+    if (d > 1e-6) R = Math.max(R, (r + 3) / Math.sin(d / 2));
+  }
+  return Math.round(Math.min(max, R));
+}
+
+/** 当场的一句：最多几个字（review-3 第四节第 8 条）；地图上同时飘的字签最多几条（clinic.md 第 8 节第 7 条：≤ 1，字进底部的说话框） */
 export const SAY_MAX = 12;
-export const SAY_ON_SCREEN = 2;
+export const SAY_ON_SCREEN = 1;
+/** 底部说话框里一句最多几个字（两行） */
+export const TALK_MAX = 28;
+/** 说话框一次一句：一句至少挂多久（秒）才让下一句顶上来；排队的最多几句（多的丢最早的） */
+export const TALK_MIN_SEC = 1.2;
+export const TALK_QUEUE = 2;
+/** 一句挂多久（秒）：给了就用给的，没给按字数（读得完） */
+export const talkSec = (text: string, sec?: number) =>
+  sec ?? Math.min(5, Math.max(2.4, 1 + [...text.replace(/\*/g, '')].length * 0.16));
 
 /**
  * 一句话切成段：`*词*` 标一个关键词（一次只亮一个，多的星号当普通字）；按字数截到 max（星号不算字），超了末尾 "…"。

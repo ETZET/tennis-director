@@ -69,24 +69,65 @@ export function portraitView(clues: readonly Clue[] = []): StageSpec['view'] {
   return { target: [wide ? 0.06 : 0, meters * 0.6, 0], meters, pitch: 0.1 };
 }
 
+/** 推近：没点中他的身子、但点在离某一处这么近（CSS 像素）以内，也落到那一处（手指比手粗） */
+const ZOOM_NEAR = 56;
+
+/** 现在开着的全身像（脚本 / 调试：__portrait.spots() 读每一处在屏幕上哪） */
+let liveZoom: { s: StageScene; spots(): { id: string; x: number; y: number }[] } | null = null;
+
 /**
- * 全身像里"点他身上那一处推近看"（ZOOM-CLUES）：手、肘、膝、脚、口袋、拍面（拿着拍子的）、背（转过去才有）。
+ * 全身像里"点他身上哪儿就推到哪儿"（ZOOM-CLUES；2026-12-01 clinic.md 第 8 节第 5 条去掉放大镜点）：
+ * 手、肘、膝、脚、口袋、拍面（拿着拍子的）、背（转过去才有）。身上不画任何点、不提示该看哪（第 0 条：别把答案写出来）——
+ * 点在他身上 = 推到离手指最近的那一处；点在他身边 ZOOM_NEAR 像素内 = 一样；点空白 = 什么都不做。推近以后点哪儿都 / ✕ = 拉回全身。
  * 只动镜头，不记任何东西；门诊、前台的"看"都接这个
  */
 export function portraitZoom(s: StageScene, p: Portrait): ZoomCtl {
   const q = new THREE.Quaternion();
-  return mountZoom(
-    s,
-    p.spots.map((sp) => ({
-      id: sp.id,
-      at: () => p.root.localToWorld(sp.at()),
-      meters: sp.meters * p.root.scale.x,
-      pitch: sp.pitch,
-      facing: sp.facing
-        ? () => (sp.facing as () => THREE.Vector3)().applyQuaternion(p.root.getWorldQuaternion(q))
-        : undefined,
-    })),
-  );
+  const spots = p.spots.map((sp) => ({
+    id: sp.id,
+    at: () => p.root.localToWorld(sp.at()),
+    meters: sp.meters * p.root.scale.x,
+    pitch: sp.pitch,
+    facing: sp.facing
+      ? () => (sp.facing as () => THREE.Vector3)().applyQuaternion(p.root.getWorldQuaternion(q))
+      : undefined,
+  }));
+  const z = mountZoom(s, spots);
+  // 放大镜点不画（mountZoom 照样建着，藏起来；调试 __portrait.open({ hints: true }) 能打开看）
+  z.hints(false);
+  const cam = new THREE.Vector3();
+  /** 现在看得见的几处在屏幕上哪（背上那一处只在转过去以后才算） */
+  const onScreen = () => {
+    const yaw = s.view.yaw ?? 0;
+    cam.set(Math.sin(yaw), 0, Math.cos(yaw));
+    const out: { id: string; x: number; y: number }[] = [];
+    for (const sp of spots) {
+      if (sp.facing && sp.facing().dot(cam) <= 0.25) continue;
+      const v = s.project(sp.at());
+      out.push({ id: sp.id, x: v.x, y: v.y });
+    }
+    return out;
+  };
+  // mountZoom 的"点空白"只认放大镜点；换成：点在他身上（或身边）= 最近的那一处
+  s.onBlank = (x, y) => {
+    if (z.zoomed()) {
+      z.zoom(null);
+      return;
+    }
+    const onBody = !!s.pick(x, y, [p.root]);
+    let best: string | null = null;
+    let bd = onBody ? Number.POSITIVE_INFINITY : ZOOM_NEAR;
+    for (const v of onScreen()) {
+      const d = Math.hypot(v.x - x, v.y - y);
+      if (d < bd) {
+        bd = d;
+        best = v.id;
+      }
+    }
+    if (best) z.zoom(best);
+  };
+  liveZoom = { s, spots: onScreen };
+  return z;
 }
 
 /** 调试：window.__portrait.open({ who, clues, racket, expr, yaw, meters, y }) 开一幕只有这个人（不写名牌、不写字） */
@@ -106,7 +147,7 @@ export function mountPortraitPreview(host: GameHost, ctx: AssetCtx, backdrop: ()
       line?: string;
       /** 开了直接推到这一处（截图） */
       zoom?: string;
-      /** false = 不画放大镜点（盲测截图） */
+      /** true = 画出放大镜点（只给调试看：游戏里不画，第 8 节第 5 条） */
       hints?: boolean;
     }): void {
       const spec: StageSpec = {
@@ -126,7 +167,7 @@ export function mountPortraitPreview(host: GameHost, ctx: AssetCtx, backdrop: ()
           if (o.yaw) s.turn(o.yaw);
           if (o.line) s.line(o.title ?? null, o.line);
           const z = portraitZoom(s, p);
-          if (o.hints === false) z.hints(false);
+          if (o.hints === true) z.hints(true);
           if (o.zoom) {
             const id = o.zoom;
             // 等转到位、人站定再推（截图用：不走动画）
@@ -139,6 +180,10 @@ export function mountPortraitPreview(host: GameHost, ctx: AssetCtx, backdrop: ()
     },
     close() {
       document.querySelector<HTMLElement>('.stg-btns button')?.click();
+    },
+    /** 开着的全身像里每一处（手、肘……）在屏幕上哪（脚本点他身上用；没开着 = []） */
+    spots(): { id: string; x: number; y: number }[] {
+      return liveZoom?.s.root.parent ? liveZoom.spots() : [];
     },
   };
 }

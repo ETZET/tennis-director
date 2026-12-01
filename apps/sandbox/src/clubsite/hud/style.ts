@@ -124,6 +124,10 @@ body.game-on .pxh-dock:not(.dim) .pxh-act.empty { pointer-events: auto; }
 /* 静场（hud.lock）：名册、地图键压暗（三键不藏，locked 1）；手的特写开着（body.k2-closeup）：三键和日钟压暗 */
 .pxh-dock.locked .pxh-fixed { opacity: 0.45; }
 body.k2-closeup .pxh-dock, body.k2-closeup .pxh-clock { opacity: 0.35; pointer-events: none; }
+/* 专门的一幕开着（body.game-stage，clinic.md 第 8 节第 5 条）：只留这一幕自己的东西和关闭键 ——
+   地图那一层的日钟、钱、进账那一行、三键、屏幕边的箭头、头顶的泡、路牌、头顶标记一概藏起来（原来日钟只是压暗，会从一幕的名牌后面透出来） */
+body.game-stage .pxh-root, body.game-stage .pxh-root *, body.game-stage .pxh-ways, body.game-stage .pxh-ways *,
+body.game-stage .kit-root, body.game-stage .kit-root *, body.game-stage .play-hand-rings { visibility: hidden !important; }
 /* 钱变了：进账金币跳一下（数字淡日黄），花钱抖一下（数字闪红）—— 颜色在 index.ts 里改 */
 .pxh-money.up .pxh-px:first-child { animation: pxh-coin 0.5s steps(5, end); }
 .pxh-money.down { animation: pxh-shake 0.3s steps(6, end); }
