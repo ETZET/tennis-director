@@ -5,28 +5,30 @@ import {
   advise,
   aid,
   CANCEL_FEE,
+  CASE_BY_ID,
   CASES,
   type ClinicState,
+  COMPLAINTS,
+  CURE_BY_ID,
+  CURE_OF_ITEM,
   chequeOf,
   cheques,
   deposit,
   enter,
   FAVOR,
-  GIVE_HOW,
-  INJURY_FEE,
+  isNeed,
   lessons,
   OFFER_AT,
-  PROBES,
-  type Probe,
   patientPool,
   probe,
-  probeKey,
   QUEUE_MAX,
+  rightCures,
   SHELF,
-  SYMPTOMS,
+  SHELF_ITEMS,
   sendHome,
   spawnUrgent,
   spawnVisit,
+  type Treat,
   takeOffer,
   tell,
   treat,
@@ -48,124 +50,105 @@ const mk = (seed = 5) => {
   s().urgentAt = 0;
   return { g, evs, s };
 };
-const bySym = () => {
-  const m = new Map<string, (typeof CASES)[number][]>();
-  for (const c of CASES) m.set(c.symptom, [...(m.get(c.symptom) ?? []), c]);
-  return m;
-};
-const groups = (cs: readonly (typeof CASES)[number][], ps: readonly Probe[]) => {
-  const m = new Map<string, string[]>();
-  for (const c of cs) {
-    const k = ps.map((p) => probeKey(c, p)).join('/');
-    m.set(k, [...(m.get(k) ?? []), c.id]);
-  }
-  return [...m.values()];
-};
+const T = (r: ReturnType<typeof treat>) => (isNeed(r) ? null : (r as Treat | null));
 
-describe('门诊 病例表', () => {
-  it('五个症状，每个至少三种原因、给法各不相同', () => {
-    expect(new Set(CASES.map((c) => c.symptom))).toEqual(new Set(SYMPTOMS));
-    for (const [, cs] of bySym()) {
-      expect(cs.length).toBeGreaterThanOrEqual(3);
-      expect(new Set(cs.map((c) => c.cure)).size).toBe(cs.length);
+describe('门诊 病例表（假医学：五对长得像的）', () => {
+  it('五个主诉，每个一对；一对里对的治法各不相同', () => {
+    expect(COMPLAINTS).toEqual(['smoke', 'out', 'stuck', 'circle', 'drain']);
+    for (const k of COMPLAINTS) {
+      const cs = CASES.filter((c) => c.complaint === k);
+      expect(cs.length, k).toBe(2);
+      const [a, b] = cs.map((c) => rightCures(c).filter((x) => !CURE_BY_ID[x].room));
+      expect(
+        a.filter((x) => b.includes(x)),
+        k,
+      ).toEqual([]);
     }
   });
-  it('只查一样永远分不全：每一样查法在每个症状里都至少有两个病例看着一样', () => {
-    for (const [, cs] of bySym())
-      for (const p of PROBES)
-        expect(
-          groups(cs, [p]).some((g) => g.length > 1),
-          `${cs[0].symptom} ${p}`,
-        ).toBe(true);
+  it('拍子有点像主人（门诊常识 2）：过热的拍线烤焦、蜂蜜的手胶滴蜜、认主的拍子在哭、过敏的拍子全是绒毛；查拍子的事实跟着', () => {
+    const odd = Object.fromEntries(CASES.filter((c) => c.racket.odd).map((c) => [c.id, c.racket.odd]));
+    expect(odd).toEqual({ overheat: 'burnt', honey: 'honey', clingy: 'cry', fuzz: 'fluff' });
+    for (const c of CASES) expect(c.facts.check === 'ok', c.id).toBe(!c.racket.odd);
   });
-  it('全测一遍一定分得出来', () => {
-    for (const [, cs] of bySym()) expect(groups(cs, PROBES).every((g) => g.length === 1)).toBe(true);
-  });
-  it('对话 + 看（不用走）：出底线分得开；手肘疼、震手、线老断、喘各剩一对陷阱', () => {
-    const traps: Record<string, string[][]> = {};
-    for (const [sym, cs] of bySym()) traps[sym] = groups(cs, ['talk', 'look']).filter((g) => g.length > 1);
-    expect(traps.long).toEqual([]);
-    for (const sym of ['elbow', 'buzz', 'snap', 'gas']) expect(traps[sym].length, sym).toBe(1);
-    expect(traps.elbow[0].sort()).toEqual(['elbow-grip', 'elbow-hurt']);
-    expect(traps.buzz[0].sort()).toEqual(['buzz-damp', 'buzz-frame']);
-    expect(traps.gas[0].sort()).toEqual(['gas-dry', 'gas-unfit']);
-  });
-  it('每组陷阱要去的房间不一样：手肘 = 查拍子（录像都是指节发白）、震手 = 录像（查拍子都没避震器）、喘 = 体能', () => {
-    const splits = (ids: string[], t: Probe) =>
-      new Set(ids.map((id) => probeKey(CASES.find((c) => c.id === id)!, t))).size > 1;
-    expect(splits(['elbow-grip', 'elbow-hurt'], 'check')).toBe(true);
-    expect(splits(['elbow-grip', 'elbow-hurt'], 'video')).toBe(false);
-    expect(splits(['buzz-damp', 'buzz-frame'], 'video')).toBe(true);
-    expect(splits(['buzz-damp', 'buzz-frame'], 'check')).toBe(false);
-    expect(splits(['gas-dry', 'gas-unfit'], 'fit')).toBe(true);
-    expect(splits(['gas-dry', 'gas-unfit'], 'video')).toBe(false);
-    expect(splits(['gas-dry', 'gas-unfit'], 'check')).toBe(false);
-    expect(splits(['snap-spin', 'snap-frame'], 'check') && splits(['snap-spin', 'snap-frame'], 'video')).toBe(true);
-  });
-  it('货架上的东西都有架子号；每种给法都有一种给的办法', () => {
-    expect(Object.values(SHELF).sort()).toEqual(['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3']);
-    for (const c of CASES) expect(GIVE_HOW[c.cure]).toBeTruthy();
+  it('货架上的东西都有地方（A / B / C 架、冰柜、墙上）；除了打气筒每样都是一种治法', () => {
+    expect(SHELF_ITEMS.map((it) => SHELF[it])).toEqual([
+      'A1',
+      'A2',
+      'A3',
+      'B1',
+      'B2',
+      'B3',
+      'C1',
+      'C2',
+      '冰柜',
+      '墙上',
+    ]);
+    for (const it of SHELF_ITEMS) if (it !== 'pump') expect(CURE_OF_ITEM[it], it).toBeTruthy();
+    for (const c of CASES) for (const x of rightCures(c)) expect(CURE_BY_ID[x]?.how, `${c.id} ${x}`).toBeTruthy();
   });
 });
 
 describe('门诊 平板（老教练的"虚拟医生"）', () => {
-  it('只说下一步：先问 → 看 → 分得开的那个房间 → 最后说是什么问题、给什么', () => {
+  it('只说下一步：先问 → 看 → 推近（不用走就分得开）→ 该你拿主意了；不说是什么、给什么', () => {
     const { g } = mk();
-    spawnVisit(g, { who: 'harold', case: 'elbow-hurt' });
+    spawnVisit(g, { who: 'harold', case: 'referee' });
     const v = () => visit(g)!;
-    expect(advise(v()).next).toBe('talk');
+    expect(advise(v()).step).toBe('talk');
     probe(g, 'talk');
     expect(advise(v()).fresh).toEqual(['talk']);
-    expect(enter(g)?.next).toBe('look');
+    expect(enter(g)?.step).toBe('look');
     probe(g, 'look');
     const a = enter(g);
-    expect(a?.next).toBe('check');
+    expect(a?.step).toBe('zoom');
     expect(a?.settled).toBe(false);
-    probe(g, 'check');
+    probe(g, 'zoom');
     const b = enter(g);
-    expect(b?.next).toBeNull();
+    expect(b?.step).toBeNull();
     expect(b?.settled).toBe(true);
-    expect(JSON.stringify(b)).not.toMatch(/physio|cause|give/); // 平板不说答案
+    expect(JSON.stringify(b)).not.toMatch(/cookie|surgery|cause|give|referee/); // 平板不说答案
   });
-  it('只输进去的才算：查了没输，平板还是说下一步查那个', () => {
+  it('只输进去的才算：去了跑步机没输，平板还是说下一步（瘫的那一对：推近、跑步机、查拍子都分得开）', () => {
     const { g } = mk();
-    spawnVisit(g, { who: 'harold', case: 'buzz-frame' });
+    spawnVisit(g, { who: 'harold', case: 'battery' });
     probe(g, 'talk');
     probe(g, 'look');
-    probe(g, 'video');
-    expect(enter(g, ['talk', 'look'])?.next).toBe('video');
-    expect(enter(g, ['video'])?.settled).toBe(true);
+    probe(g, 'fit');
+    expect(enter(g, ['talk', 'look'])?.step).toBe('zoom');
+    expect(enter(g, ['fit'])?.settled).toBe(true);
   });
-  it('出底线不用走：对话 + 看就查够了（平板只说该你拿主意了）', () => {
-    const { g } = mk();
-    spawnVisit(g, { who: 'harold', case: 'long-soft' });
-    probe(g, 'talk');
-    probe(g, 'look');
-    expect(enter(g)?.settled).toBe(true);
+  it('冒烟、粘手、画圈：对话 + 看就查够了（平板只说该你拿主意了）', () => {
+    for (const cs of ['overheat', 'meeting', 'honey', 'clingy', 'topspin', 'elbowball']) {
+      const { g } = mk();
+      spawnVisit(g, { who: 'harold', case: cs });
+      probe(g, 'talk');
+      probe(g, 'look');
+      expect(enter(g)?.settled, cs).toBe(true);
+    }
   });
 });
 
 describe('门诊 一位病人', () => {
-  it('到点来一位：演员表里打网球的会员；叫号牌号接着 37 往上', () => {
+  it('到点来一位：演员表里的大人（不是员工）；第 1 天是简单的；叫号牌号接着 37 往上', () => {
     const { g, evs } = mk();
     g.setClock(1, 9 * 60 + 30);
     const v = visit(g);
     expect(v).not.toBeNull();
     expect(patientPool()).toContain(v?.who);
-    expect(CAST.get(v!.who)?.role).toBe('member');
+    expect(['staff', 'vendor', 'coach']).not.toContain(CAST.get(v!.who)?.role);
+    expect(CASE_BY_ID[v!.case].complex).toBe(false);
     expect(evs.find((e) => e.type === 'arrive')?.data?.call).toBe(38);
   });
   it('正在看一位时再来的坐在候诊椅上（最多 QUEUE_MAX 位），等不及就走（好感 −）；看完一位下一位接上来', () => {
     const { g, s, evs } = mk();
     s().next = 1e9;
     g.setClock(1, 9 * 60);
-    spawnVisit(g, { who: 'harold', case: 'long-soft' });
-    spawnVisit(g, { who: 'june', case: 'buzz-damp' });
+    spawnVisit(g, { who: 'harold', case: 'honey' });
+    spawnVisit(g, { who: 'june', case: 'battery' });
     const more = patientPool().filter((id) => id !== 'harold' && id !== 'june');
-    for (let i = 1; i < QUEUE_MAX; i++) spawnVisit(g, { who: more[i], case: 'gas-dry' });
+    for (let i = 1; i < QUEUE_MAX; i++) spawnVisit(g, { who: more[i], case: 'fuzz' });
     expect(waiting(g).length).toBe(QUEUE_MAX);
     expect(spawnVisit(g)).toBeNull();
-    treat(g, 'poly');
+    treat(g, 'grip');
     expect(visit(g)?.who).toBe('june');
     expect(waiting(g).length).toBe(QUEUE_MAX - 1);
     g.setClock(1, 11 * 60);
@@ -175,48 +158,63 @@ describe('门诊 一位病人', () => {
   it('给对：当下一张支票（诊费 + 东西）、他说好；第二天见分晓（好感 +1、经验上黑板）；支票存了才变成钱', () => {
     const { g, s, evs } = mk();
     g.setClock(1, 9 * 60);
-    spawnVisit(g, { who: 'harold', case: 'elbow-tight' });
+    spawnVisit(g, { who: 'harold', case: 'honey' });
     const cash0 = g.s.cash;
-    const t = treat(g, 'lower');
+    const t = T(treat(g, 'grip'));
     expect(t?.right).toBe(true);
-    expect(t?.cheque).toBe(chequeOf('lower', 0));
+    expect(t?.kind).toBe('root');
+    expect(t?.cheque).toBe(chequeOf('grip', 0));
     expect(g.s.cash).toBe(cash0);
     expect(cheques(g).length).toBe(1);
     g.setClock(2, 13 * 60);
     expect(evs.some((e) => e.type === 'better' && e.data?.who === 'harold')).toBe(true);
-    expect(lessons(g).map((c) => c.id)).toEqual(['elbow-tight']);
+    expect(lessons(g).map((c) => c.id)).toEqual(['honey']);
     expect(s().right).toBe(1);
-    expect(deposit(g)).toBe(chequeOf('lower', 0));
-    expect(g.s.cash).toBe(cash0 + chequeOf('lower', 0));
+    expect(deposit(g)).toBe(chequeOf('grip', 0));
+    expect(g.s.cash).toBe(cash0 + chequeOf('grip', 0));
     expect(cheques(g).length).toBe(0);
   });
-  it('给错：两天后他回来更糟（支票退、场退了、声望 −1）；复诊带着上回给的；把人弄伤了（真伤了还让他去上课）再赔一笔', () => {
+  it('给错（门诊常识 4：不伤人，只会更怪）：两天后他带着更怪的样子回来复诊（支票退、场退了、声望 −1，不赔医药费）', () => {
     const { g, s, evs } = mk();
     s().next = 1e12; // 只看他（新人不来；回来复诊的照来）
     g.setClock(1, 9 * 60);
-    spawnVisit(g, { who: 'harold', case: 'elbow-hurt' });
-    treat(g, 'lesson');
+    spawnVisit(g, { who: 'harold', case: 'overheat' });
+    treat(g, 'banana');
     deposit(g);
     const cash0 = g.s.cash;
     const rep0 = g.s.rep;
     g.setClock(3, 17 * 60);
     const cb = evs.find((e) => e.type === 'comeback');
-    expect(cb?.data?.harm).toBe(true);
-    expect(cb?.data?.favor).toBe(FAVOR.harm);
-    expect(g.s.cash).toBe(cash0 - chequeOf('lesson', 0) - CANCEL_FEE - INJURY_FEE);
+    expect(cb?.data?.harm).toBe(false);
+    expect(cb?.data?.worse).toBe('kettle');
+    expect(cb?.data?.favor).toBe(FAVOR.comeback);
+    expect(g.s.cash).toBe(cash0 - chequeOf('banana', 0) - CANCEL_FEE);
     expect(g.s.rep).toBe(rep0 - 1);
     const v = visit(g);
     expect(v?.repeat).toBe(true);
-    expect(v?.prev).toBe('lesson');
+    expect(v?.prev).toBe('banana');
     expect(v?.why).toBe('comeback');
-    expect(v?.back).toEqual({ case: 'elbow-hurt', cure: 'lesson', day: 1 });
-    expect(s().hurt).toBe(1);
+    expect(v?.back).toEqual({ case: 'overheat', cure: 'banana', day: 1 });
+    expect(s().hurt).toBe(0);
     // 复诊不收钱
-    expect(treat(g, 'physio')?.cheque).toBe(0);
+    expect(T(treat(g, 'icecover'))?.cheque).toBe(0);
+  });
+  it('每一对给错的那一样都有"更怪"的样子：水壶头、小裁判戴墨镜、冻成一坨、螺旋桨胳膊、一地绒毛……', () => {
+    const worse = (cs: string, give: string) => CASE_BY_ID[cs].worse?.[give];
+    expect(worse('overheat', 'banana')).toBe('kettle');
+    expect(worse('meeting', 'lesson')).toBe('cloud');
+    expect(worse('referee', 'shades')).toBe('refShades');
+    expect(worse('hawkeye', 'surgery')).toBe('empty');
+    expect(worse('honey', 'icecover')).toBe('frozen');
+    expect(worse('clingy', 'grip')).toBe('glued');
+    expect(worse('topspin', 'pat')).toBe('float');
+    expect(worse('elbowball', 'top')).toBe('propeller');
+    expect(worse('fuzz', 'banana')).toBe('fluffFloor');
+    expect(worse('battery', 'mask')).toBe('puddle');
   });
   it('让他走：没有支票，好感小小的 −', () => {
     const { g, evs } = mk();
-    spawnVisit(g, { who: 'harold', case: 'long-soft' });
+    spawnVisit(g, { who: 'harold', case: 'honey' });
     expect(sendHome(g)).toBe(true);
     expect(cheques(g).length).toBe(0);
     expect(evs.find((e) => e.type === 'home')?.data?.favor).toBe(FAVOR.home);
@@ -232,63 +230,65 @@ describe('门诊 一位病人', () => {
     for (let i = 0; i < 7; i++) {
       g.setClock(1 + i, 9 * 60 + 5);
       if (visit(g)) sendHome(g);
-      spawnVisit(g, { who: ids[i], case: 'buzz-damp' });
-      treat(g, 'damp');
+      spawnVisit(g, { who: ids[i], case: 'honey' });
+      treat(g, 'grip');
     }
     g.setClock(10, 12 * 60);
     expect(evs.filter((e) => e.type === 'tier').map((e) => e.data?.tier)).toEqual([1, 2]);
-    expect(chequeOf('damp', 2)).toBe(Math.round(chequeOf('damp', 0) * 1.5));
+    expect(chequeOf('grip', 2)).toBe(Math.round(chequeOf('grip', 0) * 1.5));
   });
   it('下班前老教练问要不要接手：还有人在等才问；接手 = 剩下的每位一半的支票', () => {
     const { g, s, evs } = mk();
     s().next = 1e9;
     g.setClock(1, 17 * 60);
-    spawnVisit(g, { who: 'harold', case: 'long-soft' });
-    spawnVisit(g, { who: 'june', case: 'buzz-damp' });
+    spawnVisit(g, { who: 'harold', case: 'honey' });
+    spawnVisit(g, { who: 'june', case: 'battery' });
     g.setClock(1, OFFER_AT + 1);
     expect(evs.some((e) => e.type === 'offer')).toBe(true);
     expect(s().offer).toBe(true);
     const got = takeOffer(g);
-    expect(got).toBe(Math.round(chequeOf('poly', 0) / 2) + Math.round(chequeOf('damp', 0) / 2));
+    expect(got).toBe(Math.round(chequeOf('grip', 0) / 2) + Math.round(chequeOf('banana', 0) / 2));
     expect(visit(g)).toBeNull();
     expect(waiting(g).length).toBe(0);
   });
   it('存档往返（状态是普通对象）', () => {
     const { g } = mk();
-    spawnVisit(g, { who: 'harold', case: 'gas-dry' });
+    spawnVisit(g, { who: 'harold', case: 'fuzz' });
     probe(g, 'talk');
     const g2 = createGame(5, VISTA_FEATURES, JSON.parse(g.save()));
     expect(visit(g2)).toEqual(visit(g));
   });
 });
 
-describe('门诊 急的', () => {
-  it('场边有人中暑：体力条在掉；冰袋 + 电解质都给到 = 救下来（支票、声望 +1）', () => {
+describe('门诊 急的：被发球砸扁的纸片人', () => {
+  it('卷成一卷扛进来，条在掉；先打气筒打回来、再理疗床拍平 = 救下来（支票、声望 +1）；次序不对不算', () => {
     const { g, evs } = mk();
     g.setClock(1, 14 * 60);
-    spawnUrgent(g, { who: 'harold', kind: 'heat' });
+    const u = spawnUrgent(g, { who: 'harold' });
+    expect(u?.kind).toBe('flat');
     expect(urgentLeft(g)).toBe(1);
     g.setClock(1, 14 * 60 + 60);
     expect(urgentLeft(g)).toBeLessThan(1);
     const rep0 = g.s.rep;
-    expect(aid(g, 'towel')?.ok).toBe(false);
-    expect(aid(g, 'ice')?.done).toBe(false);
-    expect(aid(g, 'salts')?.done).toBe(true);
+    expect(aid(g, 'cookie')?.ok).toBe(false);
+    expect(aid(g, 'bed')?.ok).toBe(false); // 还扁着，拍不平
+    expect(aid(g, 'pump')).toEqual({ ok: true, done: false });
+    expect(aid(g, 'bed')).toEqual({ ok: true, done: true });
     expect(urgent(g)).toBeNull();
     expect(g.s.rep).toBe(rep0 + 1);
     expect(cheques(g).at(-1)?.amount).toBe(AID_CHEQUE);
     expect(evs.some((e) => e.type === 'urgent-done')).toBe(true);
   });
-  it('条掉光了没人管：被扶回家（声望 −1，没有支票，不倒扣钱）', () => {
+  it('没赶上：被折成纸飞机飞回家（不扣钱、不掉声望、没有支票）', () => {
     const { g, evs } = mk();
     g.setClock(1, 14 * 60);
-    spawnUrgent(g, { who: 'harold', kind: 'cramp' });
+    spawnUrgent(g, { who: 'harold' });
     const cash0 = g.s.cash;
     const rep0 = g.s.rep;
     g.setClock(1, 17 * 60);
     expect(urgent(g)).toBeNull();
     expect(evs.some((e) => e.type === 'urgent-lost')).toBe(true);
-    expect(g.s.rep).toBe(rep0 - 1);
+    expect(g.s.rep).toBe(rep0);
     expect(g.s.cash).toBe(cash0);
   });
 });

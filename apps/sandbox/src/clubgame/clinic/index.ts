@@ -22,7 +22,20 @@ import { clinicRoom } from '../sets';
 import { DATA_ICON, GIVE_ICON, ITEM_ICON, registerClinicPlayIcons } from './icons';
 import { itemMesh } from './props';
 import { checkStage, fitStage, portraitStage, type StageDeps, shelfStage, stringerStage, videoStage } from './stages';
-import { GIVE_NAME, ITEM_NAME, PROBE_NAME, RING, TABLET_SETTLED, TEST_NAME, TXT, tabletNext, talkLine } from './text';
+import {
+  FIT_FACT,
+  GIVE_NAME,
+  ITEM_NAME,
+  oldFit,
+  oldSwing,
+  PROBE_NAME,
+  RING,
+  TABLET_SETTLED,
+  TEST_NAME,
+  TXT,
+  tabletNext,
+  talkLine,
+} from './text';
 
 type V2 = [number, number];
 type Mode = 'walk' | 'sit' | 'stand';
@@ -429,7 +442,7 @@ function mountClinic(host: GameHost, vista: VistaApi) {
       return;
     }
     CL.probe(g, 'talk');
-    sayLong(p.obj, talkLine(c.symptom, c.talk), c.symptom === 'gas' ? 'tired' : 'sad');
+    sayLong(p.obj, talkLine(c), c.complaint === 'drain' ? 'tired' : 'sad');
   }
 
   /** 看：他的正面全身像 */
@@ -442,10 +455,10 @@ function mountClinic(host: GameHost, vista: VistaApi) {
       portraitStage(deps, {
         who: v.who,
         name: nameZh(v.who),
-        look: c.look,
+        look: null,
         facts: v.facts,
         hurt: v.repeat,
-        line: v.seen.includes('talk') ? talkLine(c.symptom, c.talk) : null,
+        line: v.seen.includes('talk') ? talkLine(c) : null,
       }),
     );
   }
@@ -500,21 +513,16 @@ function mountClinic(host: GameHost, vista: VistaApi) {
     };
     if (t === 'video') {
       hook(camObj, 'setRec', true);
-      await host.stage(videoStage(deps, { who: v.who, name, swing: c.video, done }));
+      await host.stage(videoStage(deps, { who: v.who, name, swing: oldSwing(c), done }));
       hook(camObj, 'setRec', false);
     } else if (t === 'fit') {
       await host.stage(
         fitStage(deps, {
           who: v.who,
           name,
-          fit: c.fit,
+          fit: oldFit(c),
           done,
-          fact: (bpm) =>
-            c.fit === 'steady'
-              ? `心率 ${bpm}，稳住了`
-              : c.fit === 'drift'
-                ? `心率 ${bpm}，还在往上走`
-                : `一跑就冲到 ${bpm}`,
+          fact: () => FIT_FACT[c.facts.fit] ?? '',
         }),
       );
     } else {
@@ -622,7 +630,7 @@ function mountClinic(host: GameHost, vista: VistaApi) {
   function given(n: number, gv: CL.Give, line?: string) {
     const p = ptOf(n);
     const r = CL.treat(g, gv);
-    if (!r) return;
+    if (!r || CL.isNeed(r)) return;
     const said = line ?? TXT.ok[n % TXT.ok.length];
     if (p) sayLong(p.obj, said, 'happy');
     host.done(`${nameZh(r.who)} · ${GIVE_NAME[gv]}`, r.cheque, { icon: GIVE_ICON[gv], unit: 'clinic-cheque' });
@@ -631,13 +639,12 @@ function mountClinic(host: GameHost, vista: VistaApi) {
   }
   async function giveStage(v: CL.Visit, it: CL.Item) {
     const gv = CL.GIVE_OF_ITEM[it];
-    const c = CL.caseOf(v);
     let said = '';
     await host.stage(
       portraitStage(deps, {
         who: v.who,
         name: nameZh(v.who),
-        look: c.look,
+        look: null,
         facts: v.facts,
         hurt: v.repeat,
         give: {
@@ -745,7 +752,7 @@ function mountClinic(host: GameHost, vista: VistaApi) {
       title: '小黑板',
       icon: 's6-lesson',
       items: ls.length
-        ? ls.map((c) => ({ kind: 'row' as const, icon: GIVE_ICON[c.cure], text: c.lesson }))
+        ? ls.map((c) => ({ kind: 'row' as const, icon: GIVE_ICON[CL.rightCures(c)[0]], text: c.lesson }))
         : [{ kind: 'row', icon: 's6-lesson', text: '……' }],
     });
   }
@@ -851,7 +858,7 @@ function mountClinic(host: GameHost, vista: VistaApi) {
     thanks.delete(key);
     host.visits.cancel(`clinic:${key}`);
     const c = CL.CASE_BY_ID[t.case];
-    sayLong(p.obj, c ? TXT.thanks(c.symptom) : TXT.better, 'happy');
+    sayLong(p.obj, c ? TXT.thanks(c) : TXT.better, 'happy');
     if (c) later(() => daleSay(c.lesson), 1800);
     later(() => leave(key), 2400);
   }

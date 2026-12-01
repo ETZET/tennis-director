@@ -1,6 +1,6 @@
 // 门诊楼：空房间槽 → 建了什么、二楼盖没盖、施工、开张、价钱（docs/design/clinic.md 第 6.2 节、第 11 节第 3 条）。纯状态机，状态在门诊的状态里（ClinicState.build）。
 //
-// 槽：a、b 在 1F（两间空房间，门上挂"待建"牌），c 在 2F（加盖二楼以后才有）。
+// 槽：a、b 在 1F（两间空房间，门上挂"待建"牌：影像室 / 小厨房 / 安静室三选二），c 在 2F（加盖二楼以后才有：手术室）。
 // buildRoom(g, slot, kind)：钱够就扣钱（进今天的账）、那间房变成"施工中"，**第二天早上开张**（天亮时发 built）；钱不够建不了（不破产、不倒扣，准则 5）。
 // buildFloor2(g)：同上，第二天二楼开放（楼梯口打开）。
 // available(g)：现在能用的查法 / 治法（X 光要影像室，手术要手术室；没建 = 圆环里不出那一格）。
@@ -24,9 +24,15 @@ export interface RoomDef {
   /** 能建在几楼（手术室只在二楼） */
   floors: readonly (1 | 2)[];
 }
-/** 能建的房间和价钱（开局 5000；影像室 + 二楼开局就够，手术室要再攒两三天） */
+/**
+ * 能建的房间和价钱（开局 5000）。1F 三选二就是在选门诊的路子（cases.md"病例和设施"第 3 条）：
+ *   开刀断根 = 影像室 1500 + 二楼 2500 + 手术室 1500（5500，要攒几天；手术 400 一台、一天一台）；
+ *   会养人 = 小厨房 900 + 安静室 1100（2000，开局就建得起；保守治法管得久，但人还会回来）；或者混着来。
+ */
 export const ROOM_DEFS: Record<RoomKind, RoomDef> = {
   xray: { kind: 'xray', name: '影像室', price: 1500, floors: [1] },
+  kitchen: { kind: 'kitchen', name: '小厨房', price: 900, floors: [1] },
+  quiet: { kind: 'quiet', name: '安静室', price: 1100, floors: [1] },
   surgery: { kind: 'surgery', name: '手术室', price: 1500, floors: [2] },
 };
 /** 加盖二楼 */

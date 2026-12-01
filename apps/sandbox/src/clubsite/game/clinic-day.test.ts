@@ -1,16 +1,23 @@
 // 门诊的一天：4–6 位、简单的复杂的都有、按份量排时刻、到点进门、回家睡觉跳到第二天早上。
 import { describe, expect, it } from 'vitest';
+import { CAST } from '../cast';
 import {
+  buildFloor2,
+  buildRoom,
   CASE_BY_ID,
   CLINIC,
   type ClinicState,
   DAY_MAX,
   DAY_MIN,
+  DRAW_BONUS,
   dayOver,
   dayPlan,
+  drawWeight,
   FIRST_AT,
   LAST_AT,
   LAST_IN,
+  patientPool,
+  type RoomKind,
   rightCures,
   sleep,
   spawnVisit,
@@ -59,9 +66,11 @@ describe('门诊 一天', () => {
         expect(p.n, `seed ${seed} day ${day}`).toBeGreaterThanOrEqual(DAY_MIN);
         expect(p.n).toBeLessThanOrEqual(DAY_MAX);
         expect(p.simple).toBeGreaterThanOrEqual(1);
-        expect(p.complex).toBeGreaterThanOrEqual(1);
-        // 没有回来的人的日子：份量正好用完（k 位复杂 → 7 − k 位）
-        if (!p.arrivals.some((a) => a.why !== 'first')) expect(p.simple + 2 * p.complex).toBe(7);
+        // 第 1 天全是简单的（6 位）；复杂的从第 2 天起来（开局只能保守治）
+        if (day === 1) expect(p.complex).toBe(0);
+        else expect(p.complex).toBeGreaterThanOrEqual(1);
+        // 没有回来的人的日子：份量正好用完（k 位复杂 → 7 − k 位；第 1 天 6 位）
+        if (day > 1 && !p.arrivals.some((a) => a.why !== 'first')) expect(p.simple + 2 * p.complex).toBe(7);
         const ms = p.arrivals.map((a) => a.minute);
         expect([...ms].sort((a, b) => a - b)).toEqual(ms);
         expect(ms[0]).toBeGreaterThanOrEqual(FIRST_AT);
@@ -82,7 +91,7 @@ describe('门诊 一天', () => {
     const n = dayPlan(g).n;
     liveDay(g, 1);
     const st = s().stats;
-    expect(st.first + st.new + st.relapse + st.comeback).toBe(n);
+    expect(st.first + st.new + st.relapse + st.comeback + st.course).toBe(n);
   });
   it('回来的人也算在一天 4–6 位里（连着过 12 天，每天都给对，回来的人越来越多）', () => {
     const { g, s } = mk(11);
@@ -96,7 +105,59 @@ describe('门诊 一天', () => {
       liveDay(g, day);
     }
     expect(back).toBeGreaterThan(5);
-    expect(s().stats.relapse + s().stats.new).toBe(back);
+    expect(s().stats.relapse + s().stats.new + s().stats.course).toBe(back);
+  });
+  it('病人够用：演员表里能当病人的大人（不是员工）有几十位；10 天里新来的大多是生面孔', () => {
+    const pool = patientPool();
+    expect(pool.length).toBeGreaterThanOrEqual(60);
+    for (const id of pool) {
+      const p = CAST.get(id);
+      expect(p?.look.body).toBe('adult');
+      expect(['staff', 'vendor', 'coach']).not.toContain(p?.role);
+    }
+    const { g, s } = mk(3);
+    for (let day = 1; day <= 10; day++) liveDay(g, day);
+    // 第一次来的比"人不够、熟面孔提前来"的多得多
+    expect(s().stats.first).toBeGreaterThan(18);
+  });
+  it('建了什么房，来什么人：盖了手术室，"卡了东西"的（开会、小裁判、肘里的球）来得更常；有了安静室，脑子吵的更常；有了小厨房，电量 / 过热更常', () => {
+    const open = (rooms: RoomKind[]) => (id: string) => drawWeight(CASE_BY_ID[id], rooms);
+    expect(open([])('meeting')).toBe(1);
+    expect(open(['surgery'])('elbowball')).toBe(1 + DRAW_BONUS);
+    expect(open(['surgery', 'quiet'])('meeting')).toBe(1 + 2 * DRAW_BONUS);
+    expect(open(['quiet'])('hawkeye')).toBe(1 + DRAW_BONUS);
+    expect(open(['kitchen'])('battery')).toBe(1 + DRAW_BONUS);
+    expect(open(['kitchen'])('overheat')).toBe(1 + DRAW_BONUS);
+    expect(open(['surgery'])('honey')).toBe(1);
+    // 真的排人时看得出来：同样的种子，开着手术室的门诊里"卡了东西"的多
+    const stuck = (rooms: RoomKind[]) => {
+      let n = 0;
+      let all = 0;
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const { g, s } = mk(seed);
+        g.s.cash = 1e5;
+        if (rooms.includes('surgery')) {
+          buildFloor2(g);
+          g.setClock(1, 20 * 60);
+          sleep(g);
+          buildRoom(g, 'c', 'surgery');
+        }
+        g.setClock(g.s.clock.day, 20 * 60);
+        sleep(g);
+        for (let d = 0; d < 6; d++) {
+          s().plan = null;
+          const p = dayPlan(g);
+          for (const a of p.arrivals.filter((x) => x.why === 'first')) {
+            all++;
+            if (['meeting', 'referee', 'elbowball'].includes(a.case)) n++;
+          }
+          g.setClock(g.s.clock.day, 20 * 60);
+          sleep(g);
+        }
+      }
+      return n / all;
+    };
+    expect(stuck(['surgery'])).toBeGreaterThan(stuck([]) + 0.08);
   });
   it('调试 / 场景脚本：next 设得很大 = 新人不来', () => {
     const { g, s } = mk(5);
@@ -112,8 +173,8 @@ describe('门诊 回家睡觉', () => {
     const { g, s, evs } = mk(5);
     s().next = 1e12;
     g.setClock(1, 15 * 60);
-    spawnVisit(g, { who: 'harold', case: 'long-soft' });
-    spawnVisit(g, { who: 'june', case: 'buzz-damp' });
+    spawnVisit(g, { who: 'harold', case: 'honey' });
+    spawnVisit(g, { who: 'june', case: 'battery' });
     expect(waiting(g)).toHaveLength(1);
     expect(dayOver(g)).toBe(false);
     const t = sleep(g);
@@ -139,7 +200,7 @@ describe('门诊 回家睡觉', () => {
     s().next = 1e12;
     g.setClock(1, LAST_IN + 5);
     expect(dayOver(g)).toBe(true);
-    spawnVisit(g, { who: 'harold', case: 'long-soft' });
+    spawnVisit(g, { who: 'harold', case: 'honey' });
     expect(dayOver(g)).toBe(false);
     g.setClock(1, 18 * 60);
     expect(dayOver(g)).toBe(true);

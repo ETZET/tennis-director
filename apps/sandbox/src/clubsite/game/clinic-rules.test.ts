@@ -1,5 +1,5 @@
-// 谜的规矩（clinic.md 第 4.2 节）对任何病例表都成立：占位表一条问题都没有；故意做坏的小表每条规矩都会响。
-// 第 2 波换病例表（CASES）时这个文件不用改：checkTable(CASES) 还得是空的。
+// 谜的规矩（clinic.md 第 4.2 节）对任何病例表都成立：十个病例（五对）一条问题都没有；故意做坏的小表每条规矩都会响。
+// 换病例表（CASES）时这个文件不用改：checkTable(CASES) 还得是空的。
 import { describe, expect, it } from 'vitest';
 import {
   availWith,
@@ -12,7 +12,10 @@ import {
   PROBE_IDS,
   type ProbeId,
   plannable,
+  ROOM_TESTS,
   type RuleProblem,
+  rightCures,
+  splitsAll,
   traps,
   WALK_FREE,
 } from './clinic';
@@ -25,7 +28,7 @@ const C = (
 ): CaseCore => ({
   id,
   complaint,
-  facts: { talk: 't', look: 'l', video: 'v', fit: 'f', check: 'c', xray: 'x', ...facts },
+  facts: { talk: 't', look: 'l', zoom: 'z', video: 'v', fit: 'f', check: 'c', xray: 'x', ...facts },
   complex: false,
   cause: '',
   lesson: '',
@@ -33,117 +36,157 @@ const C = (
 });
 
 /**
- * 一张守规矩的小表：A 的陷阱 {a2, a3} 只有录像分得开，B 的陷阱 {b2, b3} 只有查拍子分得开；
- * a1、b1 对话 + 看就认得出（简单的）
+ * 一张守规矩的小表（照十个病例的形状：一个主诉一对）：
+ *   A {a1, a2} 陷阱（原话、全身一样），只有后院分得开；B {b1, b2} 陷阱，只有查拍子分得开；C {c1, c2} 原话就分得开
  */
 const good = (): CaseCore[] => [
-  C('a1', 'A', { talk: 'x', video: 'v1' }, { quick: 'damp' }),
-  C('a2', 'A', { talk: 'y', video: 'v1' }, { quick: 'grip', complex: true }),
-  C('a3', 'A', { talk: 'y', video: 'v2' }, { root: 'lesson', complex: true }),
-  C('b1', 'B', { look: 'p', check: 'c1' }, { quick: 'ice' }),
-  C('b2', 'B', { look: 'q', check: 'c1' }, { quick: 'salts', complex: true, relapse: 3 }),
-  C('b3', 'B', { look: 'q', check: 'c2' }, { root: 'surgery', complex: true }),
+  C('a1', 'A', { video: 'v1' }, { quick: 'cookie' }),
+  C('a2', 'A', { video: 'v2' }, { quick: 'plugs', root: 'surgery', complex: true }),
+  C('b1', 'B', { check: 'c1' }, { quick: 'mask' }),
+  C('b2', 'B', { check: 'c2' }, { quick: 'banana', complex: true, relapse: 3 }),
+  C('c1', 'C', { talk: 't1' }, { root: 'grip' }),
+  C('c2', 'C', { talk: 't2' }, { quick: 'pat', root: 'surgery', complex: true }),
 ];
 const rulesOf = (ps: RuleProblem[]) => [...new Set(ps.map((p) => p.rule))];
-const edit = (t: CaseCore[], id: string, f: (c: CaseCore) => CaseCore) => t.map((c) => (c.id === id ? f(c) : c));
 const fact = (id: string, p: ProbeId, v: string) => (c: CaseCore) =>
   c.id === id ? { ...c, facts: { ...c.facts, [p]: v } } : c;
+const edit = (t: CaseCore[], id: string, o: Partial<CaseCore>) => t.map((c) => (c.id === id ? { ...c, ...o } : c));
 
 describe('门诊 谜的规矩（对任何病例表）', () => {
-  it('占位的病例表守全部规矩', () => {
+  it('十个病例（五对）守全部规矩', () => {
     expect(checkTable(CASES)).toEqual([]);
   });
   it('守规矩的小表：没有问题', () => {
     expect(checkTable(good())).toEqual([]);
   });
-  it('规矩 1：单查一样就分全了 → 响', () => {
-    let t = good();
-    t = edit(t, 'a1', fact('a1', 'fit', 'f1'));
-    t = edit(t, 'a2', fact('a2', 'fit', 'f2'));
-    t = edit(t, 'a3', fact('a3', 'fit', 'f3'));
-    const ps = checkTable(t);
-    expect(rulesOf(ps)).toContain(1);
-    expect(ps.find((p) => p.rule === 1)?.text).toMatch(/fit/);
-  });
-  it('规矩 2：对话 + 看一点都分不开 → 响；整张表没有陷阱 → 也响', () => {
-    let t = good();
-    t = edit(t, 'b1', fact('b1', 'look', 'q'));
-    expect(rulesOf(checkTable(t))).toContain(2);
-    // 没有陷阱：a3 说的话不一样、b3 看着不一样（再把复杂改成简单，免得只报数据）
-    const flat = good()
-      .map(fact('a3', 'talk', 'z'))
-      .map(fact('b3', 'look', 'r'))
-      .map((c) => ({ ...c, complex: false }));
-    expect(checkTable(flat).some((p) => p.rule === 2 && /陷阱/.test(p.text))).toBe(true);
-  });
-  it('规矩 3：一间房就能把所有陷阱分开 → 响', () => {
+  it('规矩 1：有一样查法每一对都分得开（万能钥匙）→ 响', () => {
     const t = good()
-      .map(fact('b2', 'video', 'v1'))
-      .map(fact('b3', 'video', 'v2'));
-    const ps = checkTable(t);
-    expect(rulesOf(ps)).toContain(3);
-    expect(ps.find((p) => p.rule === 3)?.text).toMatch(/video/);
+      .map(fact('a1', 'zoom', 'z1'))
+      .map(fact('b1', 'zoom', 'z1'))
+      .map(fact('c1', 'zoom', 'z1'));
+    expect(rulesOf(checkTable(t))).toContain(1);
+  });
+  it('规矩 1（三个以上的主诉更严）：主诉里单查一样就全分开了 → 响', () => {
+    const t = [...good(), C('a3', 'A', { video: 'v3', talk: 'tx' }, { quick: 'top' })];
+    // 三个的 A 里后院一样就把三个都分开了
+    expect(checkTable(t).some((p) => p.rule === 1 && p.text.startsWith('A：'))).toBe(true);
+  });
+  it('规矩 2：没有一对光靠对话 + 看就分得开（全靠走）→ 响', () => {
+    const t = good()
+      .map(fact('c2', 'talk', 't1'))
+      .map(fact('c2', 'check', 'c9'));
+    expect(rulesOf(checkTable(t))).toContain(2);
+  });
+  it('规矩 2：一组陷阱都没有（对话 + 看全分得开）→ 响', () => {
+    const t = good()
+      .map(fact('a2', 'talk', 'tx'))
+      .map(fact('b2', 'look', 'lx'));
+    expect(checkTable(t).some((p) => p.rule === 2 && p.text.includes('没有要再查一样的陷阱'))).toBe(true);
+  });
+  it('规矩 3：一间房就能把所有陷阱都分开 → 响（推近不算房间）', () => {
+    const t = good().map(fact('b2', 'video', 'v2'));
+    expect(rulesOf(checkTable(t))).toContain(3);
+    // 推近把两组陷阱都分开：不算违反规矩 3（推近不用走，但得知道往哪看）
+    const z = good()
+      .map(fact('a2', 'zoom', 'z2'))
+      .map(fact('b2', 'zoom', 'z2'));
+    expect(rulesOf(checkTable(z))).not.toContain(3);
   });
   it('规矩 4：全查一遍还分不开 → 响', () => {
-    const t = good().map(fact('a3', 'video', 'v1'));
+    const t = good().map(fact('a2', 'video', 'v1'));
     expect(rulesOf(checkTable(t))).toContain(4);
   });
-  it('数据：治法不在表里、会回来却没有保守的、伤人的又是对的、简单 / 复杂标错、陷阱里两个人能用同一样治', () => {
-    const texts = (t: CaseCore[]) =>
+  it('数据：治法不在表里、别的保守是根治、会回来却没有保守的、"更怪"的是对的、疗程给错了、复杂的开局没有保守、陷阱里能用同一样治', () => {
+    const msg = (t: CaseCore[]) =>
       checkTable(t)
         .filter((p) => p.rule === 'data')
         .map((p) => p.text)
         .join('\n');
-    expect(texts(edit(good(), 'a1', (c) => ({ ...c, quick: 'magic' })))).toMatch(/magic 不在治法表/);
-    expect(texts(edit(good(), 'a1', (c) => ({ ...c, quick: 'lesson' })))).toMatch(/lesson 是 root/);
-    expect(texts(edit(good(), 'a3', (c) => ({ ...c, relapse: 2 })))).toMatch(/会回来的要有保守治法/);
-    expect(texts(edit(good(), 'a1', (c) => ({ ...c, harm: ['damp'] })))).toMatch(/既是对的又伤人/);
-    expect(texts(edit(good(), 'a1', (c) => ({ ...c, complex: true })))).toMatch(/a1：标的是复杂/);
-    expect(texts(edit(good(), 'a3', (c) => ({ ...c, root: undefined, quick: 'grip' })))).toMatch(/都能用 grip 治/);
-    expect(texts(edit(good(), 'a1', (c) => ({ ...c, facts: { ...c.facts, xray: '' } })))).toMatch(/xray 没有事实/);
-    expect(texts([C('z', 'Z', {}, { quick: 'damp' })])).toMatch(/至少两种原因/);
+    expect(msg(edit(good(), 'a1', { quick: 'nope' }))).toMatch(/a1：quick 的 nope 不在治法表里/);
+    expect(msg(edit(good(), 'a1', { alt: { lesson: 3 } }))).toMatch(/a1：别的保守 lesson 是 root/);
+    expect(msg(edit(good(), 'c1', { relapse: 2 }))).toMatch(/c1：会回来的要有保守治法/);
+    expect(msg(edit(good(), 'a1', { worse: { cookie: 'x' } }))).toMatch(/a1：cookie 是对的/);
+    expect(msg(edit(good(), 'c1', { sessions: 2 }))).toMatch(/c1：疗程只给后院的根治/);
+    expect(msg(edit(good(), 'c2', { quick: undefined }))).toMatch(/c2：复杂的要有开局就能用的保守治法/);
+    expect(msg(edit(good(), 'b2', { quick: 'mask' }))).toMatch(/B：陷阱里两个病例都能用 mask 治/);
+    // 简单的：对话 + 看 + 一间开局的房分不开（要 X 光）
+    expect(
+      msg(
+        good()
+          .map(fact('a1', 'video', 'v2'))
+          .map(fact('a1', 'xray', 'x1')),
+      ),
+    ).toMatch(/a1：标的是简单/);
   });
-  it('占位表的陷阱：手肘、震手、线老断、喘各一组，出底线没有', () => {
-    const ts = traps(CASES).map((g) => g.map((c) => c.id).sort());
-    expect(ts).toHaveLength(4);
-    expect(ts).toContainEqual(['elbow-grip', 'elbow-hurt']);
-    expect(ts).toContainEqual(['buzz-damp', 'buzz-frame']);
-    expect(ts).toContainEqual(['gas-dry', 'gas-unfit']);
-    expect(ts).toContainEqual(['snap-frame', 'snap-spin']);
-    for (const c of CASES) expect(c.complex, c.id).toBe(ts.some((g) => g.includes(c.id)));
+  it('陷阱：第二对（老听见出界）、第五对（打两局就瘫）；冒烟、粘手、画圈对话 + 看就分得开', () => {
+    expect(traps(CASES).map((g) => g.map((c) => c.id).sort())).toEqual([
+      ['hawkeye', 'referee'],
+      ['battery', 'fuzz'],
+    ]);
+    const [out, drain] = traps(CASES);
+    // 出界：推近、后院、X 光分得开；瘫：推近、跑步机、查拍子分得开——要去的房间不一样
+    const by = (g: CaseCore[]) => ROOM_TESTS.filter((t) => splitsAll(g, t));
+    expect(by(out)).toEqual(['video', 'xray']);
+    expect(by(drain)).toEqual(['fit', 'check']);
+    expect(splitsAll(out, 'zoom') && splitsAll(drain, 'zoom')).toBe(true);
+  });
+  it('X 光只看得见多出来的东西：开会的小人、耳朵里的小裁判、肘里的球；别的片子都是空的', () => {
+    const seen = CASES.filter((c) => c.facts.xray !== 'clear').map((c) => c.id);
+    expect(seen.sort()).toEqual(['elbowball', 'meeting', 'referee']);
+    // 要手术的就是这三个
+    expect(
+      CASES.filter((c) => c.root === 'surgery')
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual(seen.sort());
+  });
+  it('给错了不伤人（门诊常识 4）：没有一样伤人的；每一对至少一样"更怪"的样子', () => {
+    expect(CASES.every((c) => !c.harm?.length)).toBe(true);
+    expect(CURES.every((c) => !c.risky)).toBe(true);
+    const pairs = new Map<string, number>();
+    for (const c of CASES) pairs.set(c.complaint, (pairs.get(c.complaint) ?? 0) + Object.keys(c.worse ?? {}).length);
+    expect([...pairs.values()].every((n) => n >= 1)).toBe(true);
   });
 });
 
 describe('门诊 房间没建时能来哪些病', () => {
-  // x1 / x2 只有 X 光分得开；s1 只有手术治得了
-  const t = [
-    C('x1', 'X', { talk: 'a', xray: 'ball' }, { quick: 'damp', complex: true }),
-    C('x2', 'X', { talk: 'a', xray: 'clear' }, { quick: 'grip', complex: true }),
-    C('x3', 'X', { talk: 'b', xray: 'clear' }, { quick: 'ice' }),
-    C('s1', 'S', { look: 'p' }, { root: 'surgery' }),
-    C('s2', 'S', { look: 'q' }, { quick: 'salts' }),
-  ];
-  it('什么都没建：要 X 光才分得开的那一对、只能手术的都先不来', () => {
-    expect(plannable(t, baseAvail()).map((c) => c.id)).toEqual(['x3', 's2']);
+  it('什么都没建：十个都能来（复杂的有开局的保守治法：耳塞、饼干、拍套、拍背）', () => {
+    expect(plannable(CASES, baseAvail()).length).toBe(10);
+    for (const c of CASES.filter((x) => x.complex))
+      expect(
+        rightCures(c).some((x) => baseAvail().cures.includes(x)),
+        c.id,
+      ).toBe(true);
   });
-  it('建了影像室：那一对来了；建了手术室：要手术的来了', () => {
-    expect(plannable(t, availWith(['xray'])).map((c) => c.id)).toEqual(['x1', 'x2', 'x3', 's2']);
-    expect(plannable(t, availWith(['xray', 'surgery'])).map((c) => c.id)).toEqual(['x1', 'x2', 'x3', 's1', 's2']);
+  it('简单的要分得开：要 X 光才分得开的简单病，影像室建了才来', () => {
+    const t = [
+      C('x1', 'X', { xray: 'x1' }, { quick: 'cookie' }),
+      C('x2', 'X', { xray: 'x2' }, { quick: 'plugs' }),
+      C('y1', 'Y', { talk: 'y1' }, { quick: 'mask' }),
+      C('y2', 'Y', { talk: 'y2' }, { quick: 'pat', complex: true }),
+    ];
+    expect(plannable(t, baseAvail()).map((c) => c.id)).toEqual(['y1', 'y2']);
+    expect(plannable(t, availWith(['xray'])).map((c) => c.id)).toEqual(['x1', 'x2', 'y1', 'y2']);
   });
-  it('占位表：什么都没建 16 个都能来（X 光、手术只是多一条路）', () => {
-    expect(plannable(CASES, baseAvail())).toHaveLength(CASES.length);
-    expect(baseAvail().probes).not.toContain('xray');
-    expect(baseAvail().cures).not.toContain('surgery');
-    expect(availWith(['xray']).probes).toEqual(PROBE_IDS);
-    expect(CURES.find((c) => c.id === 'surgery')?.room).toBe('surgery');
+  it('复杂的只要有一样现在能用的保守治法就来（只能手术的复杂病要等手术室也不来：它得有保守的）', () => {
+    const t = [
+      C('s1', 'S', { talk: 'a' }, { root: 'surgery', complex: true }),
+      C('s2', 'S', { talk: 'b' }, { quick: 'quiet', complex: true }),
+    ];
+    expect(plannable(t, baseAvail())).toEqual([]);
+    expect(plannable(t, availWith(['surgery'])).map((c) => c.id)).toEqual([]);
+    expect(plannable(t, availWith(['quiet'])).map((c) => c.id)).toEqual(['s2']);
   });
-  it('按查到的还剩几种：不走路（对话 + 看）留下陷阱那一对', () => {
-    const hurt = CASES.find((c) => c.id === 'elbow-hurt')!;
+  it('按查到的还剩几种：对话 + 看留下陷阱那一对；再推近 / 去一间房就剩一种', () => {
+    const ref = CASES.find((c) => c.id === 'referee') as CaseCore;
     expect(
-      candidatesIn(CASES, hurt, WALK_FREE)
+      candidatesIn(CASES, ref, WALK_FREE)
         .map((c) => c.id)
         .sort(),
-    ).toEqual(['elbow-grip', 'elbow-hurt']);
-    expect(candidatesIn(CASES, hurt, ['talk', 'look', 'xray']).map((c) => c.id)).toEqual(['elbow-hurt']);
+    ).toEqual(['hawkeye', 'referee']);
+    expect(candidatesIn(CASES, ref, [...WALK_FREE, 'zoom']).length).toBe(1);
+    expect(candidatesIn(CASES, ref, [...WALK_FREE, 'video']).length).toBe(1);
+    expect(candidatesIn(CASES, ref, [...WALK_FREE, 'check']).length).toBe(2);
+    expect(candidatesIn(CASES, ref, PROBE_IDS).length).toBe(1);
   });
 });

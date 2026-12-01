@@ -5,10 +5,13 @@ import {
   CLINIC,
   type ClinicState,
   dayPlan,
+  isNeed,
+  LESSON_HOLD,
   NEW_DAYS,
   returns,
   sleep,
   spawnVisit,
+  type Treat,
   treat,
   visit,
   WAKE,
@@ -40,46 +43,46 @@ const until = (g: ReturnType<typeof mk>['g'], day: number) => {
 };
 
 describe('门诊 回来的人', () => {
-  it('保守治好的（避震器）：过 relapse 天同一个毛病回来（why relapse），事件带着上回的病例和给法；他记得你', () => {
+  it('保守治好的（拍子认主给拍套）：过 relapse 天同一个毛病回来（why relapse），事件带着上回的病例和给法；他记得你', () => {
     const { g, evs, s } = mk();
-    const c = CASE_BY_ID['buzz-damp'];
-    expect(c.relapse).toBe(4);
-    const t = see(g, 'harold', 'buzz-damp', 'damp');
+    const c = CASE_BY_ID.clingy;
+    expect(c.relapse).toBe(2);
+    const t = see(g, 'harold', 'clingy', 'cover') as Treat;
     expect(t?.right).toBe(true);
     expect(returns(g)).toEqual([
       {
         who: 'harold',
         why: 'relapse',
-        day: 1 + 4,
-        case: 'buzz-damp',
-        back: { case: 'buzz-damp', cure: 'damp', day: 1 },
+        day: 1 + 2,
+        case: 'clingy',
+        back: { case: 'clingy', cure: 'cover', day: 1 },
       },
     ]);
-    expect(s().met.harold).toEqual({ case: 'buzz-damp', cure: 'damp', day: 1 });
-    until(g, 4);
+    expect(s().met.harold).toEqual({ case: 'clingy', cure: 'cover', day: 1 });
+    until(g, 2);
     expect(evs.some((e) => e.type === 'return')).toBe(false);
-    until(g, 5);
+    until(g, 3);
     const r = evs.find((e) => e.type === 'return');
     expect(r?.data).toMatchObject({
       who: 'harold',
-      case: 'buzz-damp',
+      case: 'clingy',
       why: 'relapse',
-      back: { case: 'buzz-damp', cure: 'damp', day: 1 },
+      back: { case: 'clingy', cure: 'cover', day: 1 },
     });
     expect(evs.find((e) => e.type === 'arrive' && e.data?.who === 'harold' && e.data?.why === 'relapse')).toBeTruthy();
     const v = visit(g);
     expect(v?.who).toBe('harold');
     expect(v?.why).toBe('relapse');
-    expect(v?.back?.cure).toBe('damp');
-    // 这一次给根治的（改技术动作不对他的病）……给保守的又会约下一次
-    treat(g, 'damp');
+    expect(v?.back?.cure).toBe('cover');
+    // 这一次还给保守的：又约下一次
+    treat(g, 'cover');
     expect(returns(g).find((x) => x.who === 'harold')?.why).toBe('relapse');
   });
-  it('根治的（改技术动作、手术）不回来同一个毛病；有时过 3–6 天带新毛病来（换一种病）', () => {
+  it('根治的（穿线台换手胶）不回来同一个毛病；有时过 3–6 天带新毛病来（换一种病）', () => {
     let news = 0;
     for (let seed = 1; seed <= 30; seed++) {
       const { g, evs } = mk(seed);
-      see(g, 'harold', 'elbow-wrist', 'lesson');
+      see(g, 'harold', 'honey', 'grip');
       const rs = returns(g);
       expect(rs.every((x) => x.why !== 'relapse')).toBe(true);
       if (!rs.length) continue;
@@ -91,30 +94,91 @@ describe('门诊 回来的人', () => {
       until(g, r.day);
       const e = evs.find((x) => x.type === 'return');
       expect(e?.data?.why).toBe('new');
-      expect(e?.data?.case).not.toBe('elbow-wrist');
-      expect(e?.data?.back).toEqual({ case: 'elbow-wrist', cure: 'lesson', day: 1 });
+      expect(e?.data?.case).not.toBe('honey');
+      expect(e?.data?.back).toEqual({ case: 'honey', cure: 'grip', day: 1 });
     }
     // NEW_CHANCE = 0.4：30 次里大约 12 次
     expect(news).toBeGreaterThan(5);
     expect(news).toBeLessThan(25);
   });
-  it('保守治好、病根不会回来的（换硬线）：不会同一个毛病回来', () => {
-    for (let seed = 1; seed <= 10; seed++) {
-      const { g } = mk(seed);
-      see(g, 'harold', 'long-soft', 'poly');
-      expect(returns(g).every((x) => x.why === 'new')).toBe(true);
+  it('别的保守治法各管几天：发球过热的冰镇拍套 3 天、理疗床冰敷 1 天（当场好、管得短）、小厨房的冰镇柠檬水 5 天（管得久）', () => {
+    const days = (give: string, rooms: ('kitchen' | 'quiet')[] = []) => {
+      const { g, s } = mk();
+      for (const [i, k] of rooms.entries()) s().build.slots[i ? 'b' : 'a'] = { show: k, kind: k };
+      const t = see(g, 'harold', 'overheat', give) as Treat;
+      expect(t.right).toBe(true);
+      const r = returns(g).find((x) => x.who === 'harold');
+      return r?.why === 'relapse' ? r.day - 1 : null;
+    };
+    expect(days('icecover')).toBe(3);
+    expect(days('icepack')).toBe(1);
+    expect(days('lemonade', ['kitchen'])).toBe(5);
+    // 安静室：开会、鹰眼、小裁判的保守里最管用的（比耳塞、墨镜、饼干回来得晚）
+    const quiet = (cs: string, shelf: string) => {
+      const a = mk();
+      a.s().build.slots.a = { show: 'quiet', kind: 'quiet' };
+      see(a.g, 'harold', cs, 'quiet');
+      const b = mk();
+      see(b.g, 'harold', cs, shelf);
+      return [returns(a.g)[0].day, returns(b.g)[0].day];
+    };
+    for (const [cs, shelf] of [
+      ['meeting', 'plugs'],
+      ['hawkeye', 'shades'],
+      ['referee', 'cookie'],
+    ]) {
+      const [q, sh] = quiet(cs, shelf);
+      expect(q, cs).toBeGreaterThan(sh);
     }
+  });
+  it('疗程：后院改动作要来 2–3 次；上完一次约下一次（why course），最后一次才算根治；中间给了别的 = 断了', () => {
+    const { g, evs, s } = mk();
+    const t = see(g, 'harold', 'hawkeye', 'lesson') as Treat;
+    expect(t.right).toBe(true);
+    expect(t.session).toEqual({ done: 1, of: 2 });
+    expect(returns(g)).toMatchObject([{ who: 'harold', why: 'course', day: 2, case: 'hawkeye' }]);
+    expect(s().courses.harold).toEqual({ case: 'hawkeye', done: 1, of: 2 });
+    // 还没好：第二天不来道谢
+    expect(s().outcomes.some((o) => o.who === 'harold')).toBe(false);
+    until(g, 2);
+    expect(visit(g)).toMatchObject({ who: 'harold', why: 'course', case: 'hawkeye' });
+    const t2 = treat(g, 'lesson') as Treat;
+    expect(t2.session).toEqual({ done: 2, of: 2 });
+    expect(s().courses.harold).toBeUndefined();
+    expect(s().outcomes.some((o) => o.who === 'harold' && o.right)).toBe(true);
+    expect(evs.filter((e) => e.type === 'give' && e.data?.session).length).toBe(2);
+    // 拍子认主（分手谈话）要 3 次；第 2 次给了拍套 = 疗程断了，拍套照保守算
+    const b = mk();
+    see(b.g, 'june', 'clingy', 'lesson');
+    until(b.g, 2);
+    expect(visit(b.g)?.why).toBe('course');
+    treat(b.g, 'cover');
+    expect(b.s().courses.june).toBeUndefined();
+    expect(returns(b.g).find((x) => x.who === 'june')?.why).toBe('relapse');
+  });
+  it('后院一次只上一个人的课：上完他还在后院练 LESSON_HOLD 分钟，这段时间下一位上不了（need yard），时间到了能上', () => {
+    const { g, evs } = mk();
+    g.setClock(1, 10 * 60);
+    see(g, 'harold', 'topspin', 'lesson');
+    const r = see(g, 'june', 'overheat', 'lesson');
+    expect(isNeed(r) && r.need).toBe('yard');
+    expect(isNeed(r) && r.until).toBe(1440 + 10 * 60 + LESSON_HOLD);
+    expect(evs.find((e) => e.type === 'need')?.data?.need).toBe('yard');
+    expect(visit(g)?.who).toBe('june');
+    g.setClock(1, 10 * 60 + LESSON_HOLD);
+    const t = treat(g, 'lesson') as Treat;
+    expect(t.right).toBe(true);
   });
   it('给错了：不算"又犯了"，两天后回来复诊（why comeback，排在一早）；复诊又错 = 再也不来', () => {
     const { g, evs, s } = mk();
-    see(g, 'harold', 'elbow-tight', 'grip');
+    see(g, 'harold', 'referee', 'shades');
     expect(returns(g)).toMatchObject([{ who: 'harold', why: 'comeback', day: 3 }]);
     until(g, 3);
     const p = dayPlan(g);
     expect(p.arrivals[0]).toMatchObject({ who: 'harold', why: 'comeback', done: true });
     expect(evs.some((e) => e.type === 'comeback' && e.data?.who === 'harold')).toBe(true);
     expect(visit(g)?.repeat).toBe(true);
-    treat(g, 'grip');
+    treat(g, 'shades');
     sleep(g);
     sleep(g);
     g.setClock(g.s.clock.day, 16 * 60);
@@ -135,8 +199,8 @@ describe('门诊 回来的人', () => {
         who,
         why: 'relapse',
         day: day + 1,
-        case: 'buzz-damp',
-        back: { case: 'buzz-damp', cure: 'damp', day },
+        case: 'clingy',
+        back: { case: 'clingy', cure: 'cover', day },
       });
     sleep(g);
     expect(g.s.clock).toEqual({ day: day + 1, minute: WAKE });
@@ -147,7 +211,7 @@ describe('门诊 回来的人', () => {
   });
   it('存档往返：约好的回来的人、记得的人都在', () => {
     const { g } = mk();
-    see(g, 'harold', 'buzz-damp', 'damp');
+    see(g, 'harold', 'clingy', 'cover');
     const g2 = createGame(5, [CLINIC], JSON.parse(g.save()));
     expect(returns(g2)).toEqual(returns(g));
     expect(g2.st<ClinicState>('clinic').met).toEqual(g.st<ClinicState>('clinic').met);

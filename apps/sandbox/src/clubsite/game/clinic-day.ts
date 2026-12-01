@@ -8,12 +8,16 @@
 //     k = 1 → 6 位、k = 2 → 5 位、k = 3 → 4 位；简单的、复杂的都有。
 //   - 先排今天到期的回来的人（复诊、同一个毛病又犯了、带新毛病来的；clinic-return.ts），最多 DAY_MAX − 1 位，排不下的推到明天；再用新人补满。
 //   - 来的时刻：9:15–16:30 之间按份量摊开（复杂的后面空得多），每位 ±10 分钟。
-//   - 新人只从"现在能来的病例"里挑（clinic-rules.ts 的 plannable：房间没建、分不开 / 治不了的病先不来）。
+//   - 新人只从"现在能来的病例"里挑（clinic-rules.ts 的 plannable：简单的要分得开、治得了；复杂的有开局的保守治法就能来）。
+//     **第 1 天全是简单的**，复杂的从第 2 天起来（cases.md"病例和设施"第 1 条）。
+//   - 建了什么房，来什么人（第 4 条）：病例的 draws 里的房间开着一间，挑到它的份量 +DRAW_BONUS（盖了手术室，"卡了东西"的更常来；
+//     有了安静室，脑子吵的更常来；有了小厨房，电量 / 过热的更常来）。
+//   - 病人：演员表里能当病人的大人（有名有姓打网球的会员 + 所有不是员工的常客 / 路人，patientPool），10 天里人够用。
 // 到点了门诊的 tick 让他进门（clinic.ts）；等候区满了他在门外等，等到 17:00 还进不来：新人就不来了，回来的人推到明天。
 import { CAST } from '../cast';
 import type { ClinicState } from './clinic';
-import { available } from './clinic-build';
-import { CASE_BY_ID, CASES, type CaseDef } from './clinic-cases';
+import { available, openRooms } from './clinic-build';
+import { CASE_BY_ID, CASES, type CaseDef, type RoomKind } from './clinic-cases';
 import { type Back, postpone, type Return, returning, takeDue, type Why } from './clinic-return';
 import { plannable } from './clinic-rules';
 import type { Game } from './core';
@@ -33,6 +37,12 @@ export const DAY_MAX = 6;
 /** 份量：一位复杂的顶两位简单的；一天的预算 */
 export const WEIGHT = { simple: 1, complex: 2 } as const;
 export const DAY_BUDGET = 7;
+/** 建了病例 draws 里的一间房：挑到它的份量多这么多（1 → 1 + DRAW_BONUS） */
+export const DRAW_BONUS = 2;
+/** 挑病例的份量（建了什么房，来什么人） */
+export function drawWeight(c: { draws?: readonly RoomKind[] }, open: readonly RoomKind[]): number {
+  return 1 + DRAW_BONUS * (c.draws ?? []).filter((r) => open.includes(r)).length;
+}
 
 /** 今天要来的一位 */
 export interface Arrival {
@@ -62,32 +72,49 @@ export const nowAbs = (g: Game) => g.s.clock.day * 1440 + g.s.clock.minute;
 
 // ── 病人从哪来 ────────────────────────────────────────────────────────────────
 
-/** 打网球的场景（病人至少有一个"家"在这里） */
+/** 打网球的场景（有名有姓的病人至少有一个"家"在这里） */
 const TENNIS_SCENES: readonly string[] = ['clubcourts', 'clubclay', 'clubstadium'];
-/** 能来门诊的人：有名有姓、打网球的大人会员 */
+/** 不来看病的（在俱乐部上班的人） */
+const STAFF_ROLES: readonly string[] = ['staff', 'vendor', 'coach'];
+/**
+ * 能来门诊的人：有名有姓、打网球的大人会员，加上演员表里所有常客 / 路人里的大人（不是员工）。
+ * lead 2026-12-01：第 1 波只有 15 位，10 天里几乎全是熟面孔；放宽到 regular / crowd
+ */
 export function patientPool(): string[] {
   return CAST.roster()
-    .filter(
-      (p) =>
-        p.tier === 'named' &&
-        p.role === 'member' &&
-        p.look.body === 'adult' &&
-        p.attrs.ntrp >= 2.5 &&
-        p.homes.some((h) => TENNIS_SCENES.includes(h.scene)),
-    )
+    .filter((p) => {
+      if (p.look.body !== 'adult' || STAFF_ROLES.includes(p.role)) return false;
+      if (p.tier === 'named')
+        return p.role === 'member' && p.attrs.ntrp >= 2.5 && p.homes.some((h) => TENNIS_SCENES.includes(h.scene));
+      return true;
+    })
     .map((p) => p.id);
 }
 
 /** 现在门诊里 / 等着见分晓的人（今天不能再当新人来） */
 export function busyIds(s: ClinicState): Set<string> {
   return new Set(
-    [s.visit?.who, s.urgent?.who, ...s.waiting.map((w) => w.who), ...s.outcomes.map((o) => o.who)].filter(
-      (x): x is string => !!x,
-    ),
+    [
+      s.visit?.who,
+      s.urgent?.who,
+      s.recovering?.who,
+      ...s.waiting.map((w) => w.who),
+      ...s.outcomes.map((o) => o.who),
+    ].filter((x): x is string => !!x),
   );
 }
 
 const pickOf = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length) % xs.length];
+/** 按份量挑一个 */
+function pickWeighted<T>(r: () => number, xs: readonly T[], w: (x: T) => number): T {
+  const ws = xs.map(w);
+  let x = r() * ws.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < xs.length; i++) {
+    x -= ws[i];
+    if (x < 0) return xs[i];
+  }
+  return xs[xs.length - 1];
+}
 
 /** 今天的安排（没排就现在排；天亮时门诊的 dawn 已经排好） */
 export function ensurePlan(g: Game, s: ClinicState): Plan {
@@ -104,7 +131,10 @@ export function buildPlan(g: Game, s: ClinicState): Plan {
     for (const a of s.plan.arrivals)
       if (!a.done && a.booked && a.why !== 'first' && a.back)
         s.returns.push({ who: a.who, why: a.why, day, case: a.case, back: a.back, out: a.out });
-  const pool = plannable(CASES, available(g));
+  // 第 1 天（门诊开张那天）只来简单的；复杂的从第 2 天起
+  const first = day <= (s.firstDay ?? 1);
+  const pool = plannable(CASES, available(g)).filter((c) => !first || !c.complex);
+  const open = openRooms(g);
   const taken = busyIds(s);
   const used = new Set<string>();
   const list: Omit<Arrival, 'at' | 'done'>[] = [];
@@ -112,7 +142,7 @@ export function buildPlan(g: Game, s: ClinicState): Plan {
     const fit = pool.filter((c) => c.id !== not && (complex === null || c.complex === complex));
     const fresh = fit.filter((c) => !used.has(c.id));
     const from = fresh.length ? fresh : fit;
-    return from.length ? pickOf(r, from) : undefined;
+    return from.length ? pickWeighted(r, from, (c) => drawWeight(c, open)) : undefined;
   };
 
   // 回来的人（最多 DAY_MAX − 1 位，给新人留一格）
@@ -128,8 +158,8 @@ export function buildPlan(g: Game, s: ClinicState): Plan {
     list.push({ who: x.who, case: c.id, why: x.why, complex: c.complex, back: x.back, out: x.out, booked: true });
   }
 
-  // 今天几位、几位复杂的
-  const k = 1 + Math.floor(r() * 3);
+  // 今天几位、几位复杂的（第 1 天 0 位复杂的）
+  const k = first ? 0 : 1 + Math.floor(r() * 3);
   const n = Math.max(DAY_MIN, Math.min(DAY_MAX, k + Math.floor((DAY_BUDGET - k * WEIGHT.complex) / WEIGHT.simple)));
   const kR = list.filter((a) => a.complex).length;
   const sR = list.length - kR;

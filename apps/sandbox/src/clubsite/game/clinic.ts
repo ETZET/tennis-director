@@ -2,9 +2,12 @@
 // 照《大脚怪》医生的一天：叫号 → 病人来（他在候诊椅上坐着，头上 "!"）→ 对话 / 看 / 带去房间查 / 问老教练的平板 → 去器材库拿东西 / 穿线机改 /
 // 理疗床 / 后院改技术动作 / 手术台 → 他当面一句 + 一张支票（存了才变成钱）→ 第二天道谢（经验上小黑板）或者回来更糟（复诊揭晓，赔钱）。
 // 保守治疗的过几天同一个毛病回来，治好的过些天带新毛病来，都记得总监。收盘以后从正门出去 = 回家睡觉 → 第二天早上。
-// 急的：场边有人中暑 / 抽筋，头上体力条在掉。熟了老教练送东西；下班前他问"要我接手吗？"。
+// 急的：被一记大力发球砸成纸片人，卷成一卷扛进来，头上一条在掉的条（打气筒打回来 + 理疗床拍平）。熟了老教练送东西；下班前他问"要我接手吗？"。
+// 病例是假医学（用户 2026-12-01 定的十个，docs/lab/2026-12-01-clinic-demo/cases.md），设施跟病例的关系（同一份文件最后一节）：
+//   复杂的病第 2 天就来、开局只能保守治 · 手术要先拍片（没片子外科医生不开刀：treat 返回 { need: 'film' }）· 一天最多一台手术、术后在二楼恢复床躺一晚 ·
+//   后院一次只上一个人的课（上完他还在后院练 LESSON_HOLD 分钟）、改动作这类根治要来 2–3 次（疗程）· 建了什么房，来什么人。
 //
-// 文件：clinic-cases.ts（病例表的结构 + 占位的 16 个）· clinic-rules.ts（谜的规矩，对任何病例表都成立的检查）·
+// 文件：clinic-cases.ts（病例表的结构 + 十个病例）· clinic-rules.ts（谜的规矩，对任何病例表都成立的检查）·
 //       clinic-day.ts（一天：几位、谁、几点来、睡觉）· clinic-return.ts（回来的人）· clinic-build.ts（楼：房间槽、二楼、开张）。
 // 说明：docs/lab/2026-12-01-clinic-demo/sim.md（命令、事件、打法对照）；旧的玩法说明 docs/lab/2026-11-26-stier/clinic-play.md。
 //
@@ -15,26 +18,31 @@
 //   · queue { n, who, case, call, why }（坐在候诊椅上排着）· return { who, case, why: 'relapse' | 'new', back, favor }（回来的人进门；
 //     back = { case, cure, day } 上回在这儿看的，演出层写他那句话）· probe { who, probe } · enter { who, next, step, settled }
 //   · give { who, case, give, right, cheque, kind } · home { who } · left { who, queued? } · better { who, case }
-//   · comeback { who, case, harm, giveUp? }（上回给错了，回来复诊）· lesson { case, who } · tier { tier }
+//   · comeback { who, case, harm, worse?, giveUp? }（上回给错了，回来复诊；worse = 他现在更怪的样子，looks.ts 画）· lesson { case, who } · tier { tier }
 //   · urgent { n, who, kind } · aid { who, item, done } · urgent-done { who, cheque } · urgent-lost { who }
 //   · offer { n }（老教练问要不要接手）· handover { n, cheque } · deposit { n, amount } · told
 //   · build { slot, kind, price, opens }（下单，那间房换施工摆件）· built { slot, kind }（第二天早上开张；二楼 = { slot: 'floor2', kind: 'floor2' }）
 //   · sleep { from, minute } · wake { day, minute }（回家睡觉、第二天醒来）
+//   · need { who, need: 'film' | 'bed' | 'yard', until? }（治不了：没片子外科医生不开刀"片子呢？"/ 今天已经做过一台、恢复床有人 / 后院有人在上课）
+//   · recover { who }（手术做完，上二楼恢复床躺一晚）· discharge { who }（第二天早上出院）
+//   · give 多了 session?: { done, of }（疗程上到第几次）、botched?（那一幕没做成：钱照付，过两天又来）
 // 命令（演出层调）：probe、enter（平板）、advise（平板现在会说什么，不改状态）、treat、sendHome、aid、takeOffer / declineOffer、deposit、tell、
 //   buildRoom(g, slot, kind)、buildFloor2(g)、sleep(g)
 // 查询：visit、waiting、urgent、cheques、lessons、available(g)（圆环里出哪几格查法 / 治法）、rooms(g)（楼的样子）、dayPlan(g)、dayOver(g)、returns(g)
 import { CAST } from '../cast';
 import { available, type BuildState, initBuild, openBuilt } from './clinic-build';
 import {
+  type AidStep,
   BASE_FEE,
   CASE_BY_ID,
   CASES,
   type CaseCore,
   type CaseDef,
   CURE_BY_ID,
+  CURES,
   type CureId,
+  type CureKind,
   type Give,
-  type Item,
   isGive,
   isRight,
   PROBES,
@@ -58,7 +66,16 @@ import {
   type Plan,
   patientPool,
 } from './clinic-day';
-import { type Back, planComeback, planReturn, type ReturnState, remember, type Why } from './clinic-return';
+import {
+  type Back,
+  planBotch,
+  planComeback,
+  planCourse,
+  planReturn,
+  type ReturnState,
+  remember,
+  type Why,
+} from './clinic-return';
 import { type Avail, baseAvail, candidatesIn, plannable } from './clinic-rules';
 import type { FeatureDef, Game } from './core';
 
@@ -128,7 +145,15 @@ export interface Urgent {
   kind: UrgentKind;
   since: number;
   until: number;
-  got: Item[];
+  /** 做到的几步（打气筒、理疗床……） */
+  got: AidStep[];
+}
+
+/** 疗程（后院改动作）上到第几次 */
+export interface Course {
+  case: string;
+  done: number;
+  of: number;
 }
 
 export interface Cheque {
@@ -170,6 +195,16 @@ export interface ClinicState extends ReturnState {
   plan: Plan | null;
   /** 楼（clinic-build.ts） */
   build: BuildState;
+  /** 门诊开张那天（第 1 天只来简单的） */
+  firstDay: number;
+  /** 疗程：谁上到第几次了 */
+  courses: Record<string, Course>;
+  /** 做过手术的那天（一天最多一台）；0 = 没做过 */
+  surgeryDay: number;
+  /** 在二楼恢复床上躺着的（做手术那天晚上） */
+  recovering: { who: string; day: number } | null;
+  /** 后院什么时候空出来（绝对分钟；上完课他还在后院练一会儿） */
+  yardUntil: number;
   /** 计数（打法对照、测试看）：进门的（按为什么来分）、走掉的 */
   stats: Record<Why, number> & { left: number };
 }
@@ -205,6 +240,8 @@ export const HAND_SHARE = 0.5;
 export const OFFER_AT = 17 * 60 + 30;
 /** 熟练：开对几个升一档 */
 export const TIER_AT = [3, 7];
+/** 上完一次课他还在后院练多久（游戏分钟）：这段时间后院不能再上别人的课 */
+export const LESSON_HOLD = 90;
 /**
  * 查一样 / 给一样大概花总监多少游戏分钟（1 真实秒 = 1 游戏分钟；演出里量的，对照测试和文档用）：对话 2、看 3；带他去房间查
  * （走过去 + 做那一幕）40，X 光 45；平板 5；去器材库拿（窗口 → 手册 → 货架 → 回来）25；穿线机 20；理疗床 10；说一句 2；
@@ -213,6 +250,11 @@ export const TIER_AT = [3, 7];
 export const MIN = {
   talk: 2,
   look: 3,
+  /** 全身像里点一处推近 */
+  zoom: 2,
+  /** 小厨房现做一样（走过去 + 做）、带他进安静室 */
+  kitchen: 20,
+  quiet: 8,
   test: 40,
   xray: 45,
   tablet: 5,
@@ -232,30 +274,13 @@ export const harms = (c: CaseCore, give: CureId) => !!c.harm?.includes(give) || 
 
 /** 日志里的主诉、给法（不进界面） */
 export const SYM_TEXT: Readonly<Record<string, string>> = {
-  elbow: '手肘疼',
-  long: '球老出底线',
-  buzz: '拍子震手',
-  snap: '线老断',
-  gas: '打两局就喘',
+  smoke: '头顶冒烟',
+  out: '老听见"出界"',
+  stuck: '拍子放不下来',
+  circle: '胳膊停不下来地画圈',
+  drain: '打两局就瘫',
 };
-export const GIVE_TEXT: Readonly<Record<CureId, string>> = {
-  lower: '降磅',
-  raise: '加磅',
-  soft: '换软线',
-  poly: '换硬线',
-  damp: '装避震器',
-  grip: '缠手胶',
-  sleeve: '护肘',
-  tape: '肌贴',
-  wrap: '护腕',
-  ice: '冰袋',
-  salts: '电解质',
-  towel: '毛巾',
-  physio: '理疗床',
-  lesson: '改技术动作',
-  rest: '回家歇着',
-  surgery: '手术',
-};
+export const GIVE_TEXT: Readonly<Record<CureId, string>> = Object.fromEntries(CURES.map((c) => [c.id, c.name]));
 const symText = (c: CaseCore) => SYM_TEXT[c.complaint] ?? c.complaint;
 const giveText = (g: CureId) => GIVE_TEXT[g] ?? g;
 
@@ -281,10 +306,15 @@ function initState(): ClinicState {
     history: [],
     plan: null,
     build: initBuild(),
+    firstDay: 1,
+    courses: {},
+    surgeryDay: 0,
+    recovering: null,
+    yardUntil: 0,
     returns: [],
     met: {},
     gone: [],
-    stats: { first: 0, relapse: 0, new: 0, comeback: 0, left: 0 },
+    stats: { first: 0, relapse: 0, new: 0, comeback: 0, course: 0, left: 0 },
   };
 }
 
@@ -466,7 +496,11 @@ function comeBack(
       who: o.who,
       favor,
     });
-    g.emit({ f: 'clinic', type: 'comeback', data: { who: o.who, case: o.case, harm, favor, giveUp: true } });
+    g.emit({
+      f: 'clinic',
+      type: 'comeback',
+      data: { who: o.who, case: o.case, harm, worse: c.worse?.[o.give], favor, giveUp: true },
+    });
     return false;
   }
   g.log({
@@ -476,7 +510,7 @@ function comeBack(
     who: o.who,
     favor,
   });
-  g.emit({ f: 'clinic', type: 'comeback', data: { who: o.who, case: o.case, harm, favor } });
+  g.emit({ f: 'clinic', type: 'comeback', data: { who: o.who, case: o.case, harm, worse: c.worse?.[o.give], favor } });
   return true;
 }
 
@@ -488,16 +522,18 @@ function admit(g: Game, s: ClinicState, a: Arrival) {
     enqueue(g, s, { who: a.who, case: a.case, why: 'comeback', back: a.back, repeat: true, prevSeen: a.out?.seen });
     return;
   }
-  if (a.why === 'relapse' || a.why === 'new') {
-    const favor = a.why === 'relapse' ? FAVOR.relapse : FAVOR.back;
+  if (a.why === 'relapse' || a.why === 'new' || a.why === 'course') {
+    const favor = a.why === 'relapse' ? FAVOR.relapse : a.why === 'new' ? FAVOR.back : 0;
     const c = caseOf(a);
     g.log({
       f: 'clinic',
-      key: a.why === 'relapse' ? 'relapse' : 'back',
+      key: a.why === 'relapse' ? 'relapse' : a.why === 'course' ? 'course' : 'back',
       text:
         a.why === 'relapse'
           ? `${nameOf(a.who)}又来了：${symText(c)}又犯了（上回给的"${giveText(a.back?.cure ?? '')}"只管了几天）`
-          : `${nameOf(a.who)}又来了，这回是${symText(c)}（上回来过，记得你）`,
+          : a.why === 'course'
+            ? `${nameOf(a.who)}来上下一次课（${symText(c)}）`
+            : `${nameOf(a.who)}又来了，这回是${symText(c)}（上回来过，记得你）`,
       who: a.who,
       favor,
     });
@@ -556,36 +592,93 @@ export interface Treat {
   right: boolean;
   cheque: number;
   repeat: boolean;
+  kind: CureKind;
+  /** 疗程：这是第几次（of 次里）；不是疗程 = 没有 */
+  session?: { done: number; of: number };
+  /** 那一幕没做成（手术 / 改动作）：钱照付，过两天同一个毛病回来 */
+  botched?: boolean;
+}
+/** 治不了：没片子外科医生不开刀（"片子呢？"）/ 今天已经做过一台（恢复床有人）/ 后院有人在上课（until = 什么时候空出来） */
+export interface Need {
+  need: 'film' | 'bed' | 'yard';
+  who: string;
+  until?: number;
+}
+export type TreatResult = Treat | Need;
+export const isNeed = (r: TreatResult | null): r is Need => !!r && 'need' in r;
+
+function needs(g: Game, v: Visit, need: Need['need'], until?: number): Need {
+  g.emit({ f: 'clinic', type: 'need', data: { who: v.who, need, until } });
+  return { need, who: v.who, until };
 }
 
 /**
- * 给他（东西 / 穿线机 / 理疗床 / 后院改动作 / 手术 / 一句话）：对错这时就定了，他要过一两天才知道；当下他说一句好话、一张支票。
- * 要的房间没建 = null。给对了：约他以后回来（clinic-return.ts）；给错了：两天后回来复诊（复诊时又错 = 他再也不来）
+ * 给他（东西 / 穿线机 / 理疗床 / 后院改动作 / 手术 / 小厨房 / 安静室 / 一句话）：对错这时就定了，他要过一两天才知道；当下他说一句好话、一张支票。
+ * 要的房间没建 = null。手术没拍片 / 今天做过了、后院有人 = Need（什么都没变）。
+ * 给对了：约他以后回来（clinic-return.ts）；疗程没上完 = 约下一次课；给错了：两天后回来复诊（复诊时又错 = 他再也不来）。
+ * o.ok === false：那一幕（手术、改动作）没做成——钱照付，过两天同一个毛病回来（给错了的照给错了算）
  */
-export function treat(g: Game, give: CureId): Treat | null {
+export function treat(g: Game, give: CureId, o: { ok?: boolean } = {}): TreatResult | null {
   const s = st(g);
   const v = s.visit;
   if (!v || !available(g).cures.includes(give)) return null;
+  const def = CURE_BY_ID[give];
+  const now = nowAbs(g);
+  const day = g.s.clock.day;
+  // 外科医生不看片子不开刀；一天一台（恢复床只有一张）
+  if (def.how === 'surgery') {
+    if (!v.seen.includes('xray')) return needs(g, v, 'film');
+    if (s.surgeryDay === day) return needs(g, v, 'bed');
+  }
+  // 后院一次只上一个人的课
+  if (def.how === 'yard' && s.yardUntil > now) return needs(g, v, 'yard', s.yardUntil);
   const c = caseOf(v);
   const right = isRight(c, give);
   // 复诊不收钱（上回的退了）
   const cheque = v.repeat ? 0 : chequeOf(give, s.tier);
-  const day = g.s.clock.day;
   if (cheque) s.cheques.push({ n: v.n, who: v.who, amount: cheque, day });
   const seen = [...v.seen];
   remember(s, v.who, { case: c.id, cure: give, day });
-  if (right) {
+  if (def.how === 'surgery') {
+    s.surgeryDay = day;
+    s.recovering = { who: v.who, day };
+    g.emit({ f: 'clinic', type: 'recover', data: { who: v.who } });
+  }
+  if (def.how === 'yard') s.yardUntil = now + LESSON_HOLD;
+  const botched = o.ok === false && def.kind === 'root';
+  let session: Treat['session'];
+  // 疗程只在后院上同一个病的课时接着上；给了别的 = 断了（白练）
+  const course = s.courses[v.who];
+  if (course && (def.how !== 'yard' || course.case !== c.id || !right || botched)) delete s.courses[v.who];
+  const finish = () => {
     s.outcomes.push({
       who: v.who,
       case: c.id,
       give,
-      right,
+      right: true,
       cheque,
       due: (day + 1) * 1440 + OPEN + 15 + ((v.n * 53) % 150),
       repeat: v.repeat,
       seen,
     });
     planReturn(g, s, v.who, c, give);
+  };
+  if (right && botched) {
+    planBotch(g, s, v.who, c, give);
+  } else if (right) {
+    const of = def.how === 'yard' ? (c.sessions ?? 1) : 1;
+    if (of > 1) {
+      const cur = s.courses[v.who] ?? { case: c.id, done: 0, of };
+      cur.done += 1;
+      session = { done: cur.done, of };
+      if (cur.done < of) {
+        s.courses[v.who] = cur;
+        planCourse(g, s, v.who, c, give);
+      } else {
+        delete s.courses[v.who];
+        finish();
+      }
+    } else finish();
   } else if (v.repeat) {
     s.outcomes.push({
       who: v.who,
@@ -608,16 +701,21 @@ export function treat(g: Game, give: CureId): Treat | null {
     });
   }
   s.history = [...s.history, { day, who: v.who, case: c.id, give, right }].slice(-30);
+  const note = `${session ? `（第 ${session.done}/${session.of} 次课）` : ''}${botched ? '（没做成）' : ''}`;
   g.log({
     f: 'clinic',
     key: 'give',
-    text: `${nameOf(v.who)}说${symText(c)}，给了"${giveText(give)}"`,
+    text: `${nameOf(v.who)}说${symText(c)}，给了"${giveText(give)}"${note}`,
     who: v.who,
     favor: FAVOR.give,
   });
-  const kind = CURE_BY_ID[give]?.kind ?? 'quick';
-  g.emit({ f: 'clinic', type: 'give', data: { who: v.who, case: c.id, give, right, cheque, kind, favor: FAVOR.give } });
-  const out = { who: v.who, case: c.id, give, right, cheque, repeat: v.repeat };
+  const kind = def.kind;
+  g.emit({
+    f: 'clinic',
+    type: 'give',
+    data: { who: v.who, case: c.id, give, right, cheque, kind, session, botched, favor: FAVOR.give },
+  });
+  const out: Treat = { who: v.who, case: c.id, give, right, cheque, repeat: v.repeat, kind, session, botched };
   next(g, s);
   return out;
 }
@@ -642,13 +740,15 @@ export function tell(g: Game): boolean {
   return true;
 }
 
-/** 急的：给他一样（冰袋 / 电解质）。两样都给到 = 救下来，一张支票 */
-export function aid(g: Game, item: Item): { done: boolean; ok: boolean } | null {
+/** 急的：做一步（打气筒打气 / 理疗床拍平；旧的：冰袋 / 电解质）。都做到 = 救下来，一张支票。按先后的（纸片人：先打气再拍平）次序不对 = 不算 */
+export function aid(g: Game, item: AidStep): { done: boolean; ok: boolean } | null {
   const s = st(g);
   const u = s.urgent;
   if (!u) return null;
-  const need = URGENT[u.kind].needs;
-  const ok = need.includes(item) && !u.got.includes(item);
+  const def = URGENT[u.kind];
+  const need = def.needs;
+  const want = need.find((x) => !u.got.includes(x));
+  const ok = need.includes(item) && !u.got.includes(item) && (!def.ordered || item === want);
   if (ok) u.got.push(item);
   const done = need.every((x) => u.got.includes(x));
   g.emit({ f: 'clinic', type: 'aid', data: { who: u.who, item, ok, done } });
@@ -659,7 +759,7 @@ export function aid(g: Game, item: Item): { done: boolean; ok: boolean } | null 
     g.log({
       f: 'clinic',
       key: 'aid',
-      text: `${nameOf(u.who)}在场边${u.kind === 'heat' ? '中暑' : '抽筋'}，救下来了`,
+      text: `${nameOf(u.who)}${URGENT_TEXT[u.kind]}，救下来了`,
       who: u.who,
       favor: FAVOR.aid,
     });
@@ -669,13 +769,20 @@ export function aid(g: Game, item: Item): { done: boolean; ok: boolean } | null 
   return { done, ok };
 }
 
+/** 急的是怎么了（日志） */
+const URGENT_TEXT: Record<UrgentKind, string> = {
+  flat: '被一记大力发球砸成了纸片人',
+  heat: '在场边中暑',
+  cramp: '在场边抽筋',
+};
+
 /** 急病人来一位（tick 到点调；测试、调试也能直接调） */
 export function spawnUrgent(g: Game, o: { who?: string; kind?: UrgentKind } = {}): Urgent | null {
   const s = st(g);
   if (s.urgent) return null;
   const who = o.who ?? pickPatient(g, s);
   if (!who) return null;
-  const kind = o.kind ?? (g.rng('clinic.urgent')() < 0.5 ? 'heat' : 'cramp');
+  const kind = o.kind ?? 'flat';
   const now = nowAbs(g);
   s.seq += 1;
   s.urgent = { n: s.seq, who, kind, since: now, until: now + URGENT[kind].minutes, got: [] };
@@ -698,7 +805,7 @@ export function takeOffer(g: Game): number {
   let total = 0;
   for (const w of all) {
     const c = caseOf(w);
-    const amount = Math.round(chequeOf(rightCures(c)[0] ?? 'rest', s.tier) * HAND_SHARE);
+    const amount = Math.round(chequeOf(rightCures(c)[0] ?? '', s.tier) * HAND_SHARE);
     total += amount;
     s.cheques.push({ n: w.n, who: w.who, amount, day: g.s.clock.day });
     s.history = [
@@ -788,6 +895,7 @@ function tickQueue(g: Game, s: ClinicState, force = false) {
     if (force || now >= w.until || m >= GIVE_UP) {
       s.waiting = s.waiting.filter((x) => x !== w);
       s.stats.left += 1;
+      delete s.courses[w.who];
       g.log({
         f: 'clinic',
         key: 'left',
@@ -800,6 +908,7 @@ function tickQueue(g: Game, s: ClinicState, force = false) {
   const v = s.visit;
   if (v && (force || m >= GIVE_UP)) {
     s.stats.left += 1;
+    delete s.courses[v.who];
     g.log({ f: 'clinic', key: 'left', text: `${nameOf(v.who)}等到下班没人管，走了`, who: v.who, favor: FAVOR.left });
     g.emit({ f: 'clinic', type: 'left', data: { who: v.who, favor: FAVOR.left } });
     next(g, s);
@@ -824,6 +933,7 @@ export const CLINIC: FeatureDef<ClinicState> = {
   init(g) {
     provideClinic(g);
     const fresh = initState();
+    fresh.firstDay = g.s.clock.day;
     // 老存档：缺的字段补上（楼、回来的人、今天的安排……）
     const old = g.s.f.clinic as Record<string, unknown> | undefined;
     if (old) for (const [k, v] of Object.entries(fresh)) if (old[k] === undefined) old[k] = v;
@@ -845,11 +955,15 @@ export const CLINIC: FeatureDef<ClinicState> = {
     if (s.urgent && now >= s.urgent.until) {
       const u = s.urgent;
       s.urgent = null;
-      g.repDelta(-1);
+      // 纸片人没赶上：被折成纸飞机飞回家（不扣钱、不掉声望）；旧的两种掉声望
+      if (u.kind !== 'flat') g.repDelta(-1);
       g.log({
         f: 'clinic',
         key: 'urgent-lost',
-        text: `${nameOf(u.who)}在场边${u.kind === 'heat' ? '中暑' : '抽筋'}，没人管，被扶回家了`,
+        text:
+          u.kind === 'flat'
+            ? `${nameOf(u.who)}没等到打气，被折成纸飞机飞回家了`
+            : `${nameOf(u.who)}${URGENT_TEXT[u.kind]}，没人管，被扶回家了`,
         who: u.who,
       });
       g.emit({ f: 'clinic', type: 'urgent-lost', data: { who: u.who } });
@@ -873,6 +987,11 @@ export const CLINIC: FeatureDef<ClinicState> = {
     const day = g.s.clock.day;
     // 昨天下单的房间、二楼今天开张
     openBuilt(g);
+    // 昨晚在恢复床上躺着的出院
+    if (s.recovering && s.recovering.day < day) {
+      g.emit({ f: 'clinic', type: 'discharge', data: { who: s.recovering.who } });
+      s.recovering = null;
+    }
     // 隔天一位急的（下午 1–4 点之间）
     const r = g.rng('clinic.urgent-at');
     s.urgentAt = r() < 0.5 ? day * 1440 + 13 * 60 + Math.floor(r() * 180) : 0;

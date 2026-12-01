@@ -1,6 +1,9 @@
 // 回来的人（docs/design/clinic.md 第 11 节第 5 条）：纯状态机，状态在门诊的状态里（ClinicState.returns、.met）。
 //
-//   - 保守治好的（给的是病例的 quick，病例表里写了 relapse 天数）：过 relapse 天**同一个毛病**回来（why 'relapse'）。
+//   - 保守治好的（给的是病例的 quick 或别的保守 alt，各管几天：clinic-cases.ts 的 relapseOf）：过那几天**同一个毛病**回来（why 'relapse'）。
+//     小厨房、安静室的保守比货架上的管得久（回来得晚）；理疗床冰敷当场好、管得短。
+//   - 后院改动作的疗程（病例的 sessions，2–3 次）：上完一次约下一次（why 'course'，隔一天）；上完最后一次才算根治。
+//   - 手术、改动作没做成（那一幕失败）：钱照付，过两天同一个毛病回来（why 'relapse'）。
 //   - 根治的（lesson、surgery），或者保守治好、病根不会回来的：有 NEW_CHANCE 的机会过 NEW_DAYS 天**带着新毛病**来（why 'new'）。
 //     根治的不会回来同一个毛病。
 //   - 给错了的：两天后回来复诊（why 'comeback'，老规矩：支票退、可能赔钱；见 clinic.ts 的 comeBack）。
@@ -10,11 +13,11 @@
 //
 // 什么时候来：clinic-day.ts 排一天的时候，把今天到期的回来的人先排进去（一天最多 DAY_MAX 位，排不下的往后推一天）。
 import type { CaseCore, CureId, ProbeId } from './clinic-cases';
-import { CURE_BY_ID } from './clinic-cases';
+import { CURE_BY_ID, relapseOf } from './clinic-cases';
 import type { Game } from './core';
 
-/** 这一位为什么来：第一次 / 同一个毛病又犯了 / 治好了带新毛病来 / 上回给错了回来复诊 */
-export type Why = 'first' | 'relapse' | 'new' | 'comeback';
+/** 这一位为什么来：第一次 / 同一个毛病又犯了 / 治好了带新毛病来 / 上回给错了回来复诊 / 来上疗程的下一次课 */
+export type Why = 'first' | 'relapse' | 'new' | 'comeback' | 'course';
 
 /** 上回在这儿看的（他记得你） */
 export interface Back {
@@ -29,7 +32,7 @@ export interface Return {
   why: Exclude<Why, 'first'>;
   /** 哪天来 */
   day: number;
-  /** 什么病（relapse / comeback = 上回那个；new = 排那天再挑，先空着） */
+  /** 什么病（relapse / comeback / course = 上回那个；new = 排那天再挑，先空着） */
   case?: string;
   back: Back;
   /** 复诊：上回那张支票的数、上回查过的（到了才退钱、赔钱；复诊那张纸用） */
@@ -46,6 +49,10 @@ export interface ReturnState {
 /** 治好了以后带新毛病来的机会、隔几天 */
 export const NEW_CHANCE = 0.4;
 export const NEW_DAYS = [3, 6] as const;
+/** 疗程：隔几天来上下一次课 */
+export const COURSE_GAP = 1;
+/** 手术、改动作没做成：过几天同一个毛病回来 */
+export const BOTCH_DAYS = 2;
 
 /** 记住他（不管给对给错） */
 export function remember(s: ReturnState, who: string, back: Back): void {
@@ -68,10 +75,29 @@ export function planReturn(g: Game, s: ReturnState, who: string, c: CaseCore, cu
   const kind = CURE_BY_ID[cure]?.kind ?? 'quick';
   const r = g.rng('clinic.return');
   let out: Return | null = null;
-  if (kind === 'quick' && c.relapse) out = { who, why: 'relapse', day: day + c.relapse, case: c.id, back };
+  const days = kind === 'quick' ? relapseOf(c, cure) : undefined;
+  if (days) out = { who, why: 'relapse', day: day + days, case: c.id, back };
   else if (r() < NEW_CHANCE)
     out = { who, why: 'new', day: day + NEW_DAYS[0] + Math.floor(r() * (NEW_DAYS[1] - NEW_DAYS[0] + 1)), back };
   if (out) s.returns.push(out);
+  return out;
+}
+
+/** 疗程：约他隔 COURSE_GAP 天来上下一次课（同一个病） */
+export function planCourse(g: Game, s: ReturnState, who: string, c: CaseCore, cure: CureId): Return {
+  const day = g.s.clock.day;
+  const out: Return = { who, why: 'course', day: day + COURSE_GAP, case: c.id, back: { case: c.id, cure, day } };
+  s.returns = s.returns.filter((x) => x.who !== who);
+  s.returns.push(out);
+  return out;
+}
+
+/** 手术、改动作没做成：钱照付，过 BOTCH_DAYS 天同一个毛病回来 */
+export function planBotch(g: Game, s: ReturnState, who: string, c: CaseCore, cure: CureId): Return {
+  const day = g.s.clock.day;
+  const out: Return = { who, why: 'relapse', day: day + BOTCH_DAYS, case: c.id, back: { case: c.id, cure, day } };
+  s.returns = s.returns.filter((x) => x.who !== who);
+  s.returns.push(out);
   return out;
 }
 
@@ -84,8 +110,8 @@ export function planComeback(s: ReturnState, r: Return): void {
 export function takeDue(s: ReturnState, day: number): Return[] {
   const due = s.returns.filter((r) => r.day <= day);
   s.returns = s.returns.filter((r) => r.day > day);
-  // 复诊先（他在等一个说法），再同一个毛病的，最后新毛病的；同一类按约的先后
-  const rank: Record<Return['why'], number> = { comeback: 0, relapse: 1, new: 2 };
+  // 复诊先（他在等一个说法），再上课的（疗程断不得），再同一个毛病的，最后新毛病的；同一类按约的先后
+  const rank: Record<Return['why'], number> = { comeback: 0, course: 1, relapse: 2, new: 3 };
   return due.sort((a, b) => rank[a.why] - rank[b.why] || a.day - b.day);
 }
 

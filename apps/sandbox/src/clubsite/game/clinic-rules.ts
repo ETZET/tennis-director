@@ -1,12 +1,17 @@
 // 谜的规矩（docs/design/clinic.md 第 4.2 节）写成对**任何病例表**都成立的检查：换病例表（第 2 波 CASES）不换规矩。
 // 纯函数，只读表；clinic-rules.test.ts 拿占位表跑一遍（应该一条问题都没有），再拿几张故意做坏的小表证明每条规矩真的会响。
 //
-//   规矩 1  单查一样永远分不全：每一样查法在每个主诉里都有两个病例看起来一样。
-//   规矩 2  不走路能猜个大概：对话 + 看在每个主诉里至少分成两堆；整张表至少有一组要走一趟的陷阱。
-//   规矩 3  每组陷阱要去的房间不一样：没有哪一间房能把所有陷阱都分开（不能只学一间房）。
+// 用户 2026-12-01 定的病例是"五对长得像的"（一个主诉两个病例），规矩按"一对"写（三个以上的主诉也照样成立）：
+//   规矩 1  单查一样永远分不全：每一样查法都至少在一个主诉里分不开（两个病例查着一样）——没有哪一样是万能钥匙。
+//           主诉里有三个以上病例时更严：那个主诉里每一样查法都有两个看着一样（第 1 波占位表的写法）。
+//   规矩 2  不走路能猜个大概：至少一个主诉光靠对话 + 看（全身像）就分得开；整张表至少有一组要再查一样的陷阱（对话 + 看分不开）。
+//   规矩 3  每组陷阱要去的房间不一样：没有哪一间房能把所有陷阱都分开（不能只学一间房；推近不算房间）。
 //   规矩 4  全查一遍一定分得出来：所有查法都查过，每个主诉里每个病例都不一样。
-//   数据    每样查法都有事实；对的治法在治法表里、保守 / 根治对得上；会回来的要有保守治法；会伤人的不是对的治法；
-//           简单 / 复杂和"对话 + 看分不分得开"对得上；陷阱里的人对的治法互不相同（不然不用分）。
+//   数据    每样查法都有事实；对的治法在治法表里、保守 / 根治对得上；别的保守治法是保守的、天数 ≥ 1；会回来的要有保守治法；
+//           会伤人的、"更怪"的不是对的治法；疗程只给后院的根治、2–3 次；
+//           简单的：对话 + 看 + 最多一间开局就有的房就分得开，而且有开局就能用的治法；
+//           复杂的：一定有开局就能用的保守治法（复杂的病从第 2 天就来，开局只能保守治：cases.md"病例和设施"第 1 条）；
+//           陷阱里的人开局就能用的对的治法互不相同、根治互不相同（不然不用分）。
 //
 // 引擎也用这里的几样：candidatesIn（按查到的，还剩哪几种可能）、plannable（房间没建时哪些病例能来）。
 import {
@@ -17,9 +22,9 @@ import {
   PROBE_IDS,
   PROBE_ROOM,
   type ProbeId,
+  ROOM_TESTS,
   type RoomKind,
   rightCures,
-  TEST_IDS,
   WALK_FREE,
 } from './clinic-cases';
 
@@ -80,11 +85,15 @@ export function availWith(rooms: readonly RoomKind[], cures: readonly CureDef[] 
 }
 
 /**
- * 现在能来的病例：至少一样对的治法能用，而且用现在能用的查法能跟同一主诉的每一个对手分开
- * （房间没建，要靠那间房才分得开 / 治得了的病就先不来；建了才开始来）
+ * 现在能来的病例：
+ *   - 简单的：至少一样对的治法能用，而且用现在能用的查法能跟同一主诉的每一个对手分开；
+ *   - 复杂的：只要有一样现在能用的**保守**治法就能来（cases.md"病例和设施"第 1 条：复杂的病从第 2 天就来，开局只能保守治，
+ *     他们两三天回来一次——回来的人就是想扩建的理由）。哪天开始来复杂的归 clinic-day.ts（第 1 天全是简单的）。
  */
-export function plannable<C extends CaseCore>(table: readonly C[], av: Avail): C[] {
+export function plannable<C extends CaseCore>(table: readonly C[], av: Avail, cures: readonly CureDef[] = CURES): C[] {
+  const kind = new Map(cures.map((c) => [c.id, c.kind]));
   return table.filter((c) => {
+    if (c.complex) return rightCures(c).some((x) => av.cures.includes(x) && kind.get(x) === 'quick');
     if (!rightCures(c).some((x) => av.cures.includes(x))) return false;
     return candidatesIn(table, c, av.probes).length === 1;
   });
@@ -95,6 +104,8 @@ export function checkTable(table: readonly CaseCore[], cures: readonly CureDef[]
   const out: RuleProblem[] = [];
   const bad = (rule: RuleProblem['rule'], text: string) => out.push({ rule, text });
   const cureById = new Map(cures.map((c) => [c.id, c]));
+  const base = baseAvail(cures);
+  const baseCure = (x: CureId) => base.cures.includes(x);
 
   // ── 数据 ──
   const ids = new Set<string>();
@@ -114,47 +125,75 @@ export function checkTable(table: readonly CaseCore[], cures: readonly CureDef[]
       if (!d) bad('data', `${c.id}：${slot} 的 ${id} 不在治法表里`);
       else if (d.kind !== kind) bad('data', `${c.id}：${id} 是 ${d.kind}，不能当 ${slot}`);
     }
+    for (const [id, days] of Object.entries(c.alt ?? {})) {
+      const d = cureById.get(id);
+      if (!d) bad('data', `${c.id}：别的保守 ${id} 不在治法表里`);
+      else if (d.kind !== 'quick') bad('data', `${c.id}：别的保守 ${id} 是 ${d.kind}`);
+      if (!(days >= 1)) bad('data', `${c.id}：别的保守 ${id} 管的天数要 ≥ 1`);
+    }
     if (c.relapse !== undefined && (!c.quick || c.relapse < 1)) bad('data', `${c.id}：会回来的要有保守治法、天数 ≥ 1`);
+    if (c.sessions !== undefined) {
+      const how = c.root ? cureById.get(c.root)?.how : undefined;
+      if (how !== 'yard') bad('data', `${c.id}：疗程只给后院的根治`);
+      if (c.sessions < 2 || c.sessions > 3) bad('data', `${c.id}：疗程 2–3 次`);
+    }
     for (const h of c.harm ?? []) {
       if (!cureById.has(h)) bad('data', `${c.id}：伤人的 ${h} 不在治法表里`);
       if (right.includes(h)) bad('data', `${c.id}：${h} 既是对的又伤人`);
     }
-    for (const w of Object.keys(c.worse ?? {})) if (right.includes(w)) bad('data', `${c.id}：${w} 是对的，不会"更糟"`);
+    for (const w of Object.keys(c.worse ?? {})) {
+      if (!cureById.has(w)) bad('data', `${c.id}：更怪的 ${w} 不在治法表里`);
+      if (right.includes(w)) bad('data', `${c.id}：${w} 是对的，不会"更怪"`);
+    }
+    // 复杂的：开局就有保守治法（第 2 天就来）；简单的：开局就有对的治法
+    if (c.complex && !right.some((x) => baseCure(x) && cureById.get(x)?.kind === 'quick'))
+      bad('data', `${c.id}：复杂的要有开局就能用的保守治法`);
+    if (!c.complex && !right.some(baseCure)) bad('data', `${c.id}：简单的要有开局就能用的治法`);
   }
   const complaints = byComplaint(table);
   for (const [k, cs] of complaints) {
     if (cs.length < 2) bad('data', `${k}：一个主诉至少两种原因（不然没有谜）`);
+    // 简单的：对话 + 看 + 最多一间开局就有的房就分得开
+    for (const c of cs) {
+      if (c.complex) continue;
+      const ok =
+        candidatesIn(cs, c, WALK_FREE).length === 1 ||
+        ROOM_TESTS.some((t) => base.probes.includes(t) && candidatesIn(cs, c, [...WALK_FREE, t]).length === 1);
+      if (!ok) bad('data', `${c.id}：标的是简单，可对话 + 看 + 一间开局的房分不开`);
+    }
+    // 陷阱里的人：开局就能用的对的治法互不相同、根治互不相同
     for (const g of groupsBy(cs, WALK_FREE)) {
-      for (const c of g)
-        if (c.complex !== g.length > 1)
-          bad(
-            'data',
-            `${c.id}：标的是${c.complex ? '复杂' : '简单'}，可对话 + 看${g.length > 1 ? '分不开' : '就分得开'}`,
-          );
-      // 陷阱里的人对的治法互不相同
+      if (g.length < 2) continue;
       const seen = new Set<string>();
       for (const c of g)
-        for (const x of rightCures(c)) {
-          if (g.length > 1 && seen.has(x)) bad('data', `${k}：陷阱里两个病例都能用 ${x} 治（不用分）`);
+        for (const x of rightCures(c).filter(baseCure)) {
+          if (seen.has(x)) bad('data', `${k}：陷阱里两个病例都能用 ${x} 治（不用分）`);
           seen.add(x);
         }
+      const roots = g.map((c) => c.root).filter((x): x is CureId => !!x);
+      if (new Set(roots).size < roots.length) bad('data', `${k}：陷阱里两个病例根治一样（不用分）`);
     }
   }
 
   // ── 规矩 1：单查一样永远分不全 ──
+  const multi = [...complaints.values()].filter((cs) => cs.length > 1);
+  for (const p of PROBE_IDS)
+    if (multi.length && multi.every((cs) => splitsAll(cs, p))) bad(1, `单查 ${p} 就能把每个主诉都分开（万能钥匙）`);
   for (const [k, cs] of complaints)
-    for (const p of PROBE_IDS)
-      if (cs.length > 1 && splitsAll(cs, p)) bad(1, `${k}：单查 ${p} 就把 ${cs.length} 个全分开了`);
+    if (cs.length > 2)
+      for (const p of PROBE_IDS) if (splitsAll(cs, p)) bad(1, `${k}：单查 ${p} 就把 ${cs.length} 个全分开了`);
 
   // ── 规矩 2：不走路能猜个大概 ──
+  if (multi.length && !multi.some((cs) => groupsBy(cs, WALK_FREE).length > 1))
+    bad(2, '没有一个主诉光靠对话 + 看就分得开（全靠走）');
   for (const [k, cs] of complaints)
-    if (cs.length > 1 && groupsBy(cs, WALK_FREE).length < 2) bad(2, `${k}：对话 + 看一点都分不开（全靠走）`);
+    if (cs.length > 2 && groupsBy(cs, WALK_FREE).length < 2) bad(2, `${k}：对话 + 看一点都分不开（全靠走）`);
   const ts = traps(table);
-  if (!ts.length) bad(2, '整张表没有要走一趟的陷阱（对话 + 看全分得开）');
+  if (!ts.length) bad(2, '整张表没有要再查一样的陷阱（对话 + 看全分得开）');
 
-  // ── 规矩 3：每组陷阱要去的房间不一样 ──
+  // ── 规矩 3：每组陷阱要去的房间不一样（推近不算房间） ──
   if (ts.length)
-    for (const t of TEST_IDS) if (ts.every((g) => splitsAll(g, t))) bad(3, `只去 ${t} 一间房就能把所有陷阱都分开`);
+    for (const t of ROOM_TESTS) if (ts.every((g) => splitsAll(g, t))) bad(3, `只去 ${t} 一间房就能把所有陷阱都分开`);
 
   // ── 规矩 4：全查一遍一定分得出来 ──
   for (const [k, cs] of complaints)
