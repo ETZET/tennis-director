@@ -8,7 +8,6 @@
 import type * as THREE from 'three';
 import type { CastMount } from '../../clubsite/castui';
 import type { Kit2, RingMenuItem } from '../../clubsite/hud/kit2';
-import { ringGlyphAlias } from '../../clubsite/hud/ring-glyphs';
 import type { RingItem, RingWho } from './host';
 import { pickRing, RING_MAX, RING_TALK } from './integ-logic';
 
@@ -16,25 +15,8 @@ const TXT = {
   card: '人物卡',
 };
 
-/**
- * 玩法的圆环图标 → 单色图标（ring-glyphs.ts 里画好的）。没列的自动压成单色。
- * 门诊（clubgame/clinic）的五个：对话 / 看 / 测 / 给（急救箱）/ 让他走（门 + 往外的箭头；原来的小房子读不出）；
- * 测的三间（录像 = 摄像机、体能 = 心 + 心跳线、查拍子自动压）、给的四种（穿线 = 拍面上的线、回家歇着 = 月牙 + z、理疗床 / 上课自动压）；老教练那一圈的 ✓ ✗
- */
-ringGlyphAlias({
-  'cl-talk': 'talk',
-  'cl-look': 'look',
-  'cl-test': 'test',
-  'cl-give': 'give',
-  'cl-home': 'leave',
-  'cl-cam': 'camera',
-  'cl-fit': 'pulse',
-  'cl-string': 'restring',
-  'cl-rest': 'rest',
-  'cl-yes': 'yes',
-  'cl-no': 'no',
-  's6-eye': 'look',
-});
+// 圆环的图标一律单色（hud/ring-glyphs.ts）：玩法直接用通用 id（talk / look / test / give / leave / camera / pulse / restring / rest / yes / no），
+// 自己的动作（门诊的 X 光、手术、上课、小厨房、安静室）用 registerRingGlyphs 画；别的彩色图标自动压成单色。
 
 export interface RingMount {
   ring(who: string | THREE.Object3D, items?: RingItem[]): void;

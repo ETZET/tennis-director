@@ -10,8 +10,9 @@ import type {
   Probe,
   ProbeId,
   RacketFacts,
+  RoomKind,
+  RoomTest,
   SwingClue,
-  Test,
   UrgentKind,
 } from '../../clubsite/game/clinic';
 import { CASE_BY_ID, CURES } from '../../clubsite/game/clinic';
@@ -20,12 +21,10 @@ import { CASE_BY_ID, CURES } from '../../clubsite/game/clinic';
 
 /** 他的原话（对话；同一个键 = 同一句。第二、五对是陷阱：两个病说的一样） */
 export const TALK_LINE: Readonly<Record<string, string>> = {
-  faster: '我发球越发越快，*刹不住*了',
-  argue: '每一球打之前，脑子里都有人在*吵*',
+  smoke: '打着打着，头顶就*冒烟*了',
   out: '我老听见有人喊"*出界！*"',
   morning: '早上起来，拍子就*黏*在手上了',
-  topspin: '我拉了一整天*上旋*，停不下来了',
-  bounce: '胳膊里有个东西在*弹*',
+  circle: '我右胳膊*停不下来*了',
   drain: '打两局，人就*瘫*了',
 };
 /** 他的原话（对话那一下；病历纸上加引号） */
@@ -35,24 +34,22 @@ export function talkLine(c: CaseCore): string {
 
 /** 看（全身像）：看得出的样子（病历、平板的卡上；不写是什么病） */
 export const LOOK_FACT: Readonly<Record<string, string>> = {
-  'smoke-hand': '头顶冒烟，右手*通红发亮*',
   smoke: '头顶在*冒烟*',
   listen: '歪着头，手拢在*耳朵*上听',
-  'stuck-honey': '拍子粘在手上，手指缝*亮晶晶*的',
-  'stuck-face': '拍子粘在手上，拍框上有张*小脸*',
-  'circle-eyes': '右胳膊一直画圈，*眼睛*跟着转',
+  stuck: '拍子粘在手上，*甩不掉*',
   circle: '右胳膊一直在*画圈*',
+  'nose-fuzz': '鼻子红，身上起了黄色*小绒疹*',
+  battery: '胸口一个*电池*在闪红',
   slump: '整个人*瘫*着',
 };
 /** 推近那一处才看清的 */
 export const ZOOM_FACT: Readonly<Record<string, string>> = {
   none: '推近看：没看出别的',
-  voices: '推近耳朵：里面有几个*小人影*在吵',
   ladder: '推近耳朵：耳朵口露出一截*小梯子*',
   checker: '推近眼睛：黑白*格子*，一卡一卡',
   bump: '推近手肘：一个*圆包*一跳一跳',
-  fuzz: '推近脸：鼻子红，起了黄色*小绒疹*',
-  battery: '推近胸口：一个*电池*图标在闪红',
+  spin: '推近眼睛：一圈*螺旋*在转',
+  ball: '推近手肘：顶出来一颗*网球*',
 };
 /** 后院看他打球（慢放 / 现场看到的） */
 export const VIDEO_FACT: Readonly<Record<string, string>> = {
@@ -63,7 +60,6 @@ export const VIDEO_FACT: Readonly<Record<string, string>> = {
   shakeoff: '打得正常，就是拍子*甩不掉*',
   dragged: '拍子自己挥，*拉着他*满场跑',
   orbit: '每个球都绕着他*飞一圈*才过网',
-  thunk: '球正常，每一拍肘里"*咚*"一声',
   droop: '打了两局，人*蔫*下去了',
 };
 /** 跑步机（体能室的屏上） */
@@ -270,20 +266,56 @@ export const TABLET_SETTLED = '查得差不多了，该你拿主意了';
 /** 给法的名字（完成小块、复诊纸上的"上回：…"） */
 export const GIVE_NAME: Readonly<Record<CureId, string>> = Object.fromEntries(CURES.map((c) => [c.id, c.name]));
 
-export const TEST_NAME: Record<Test, string> = { video: '后院', fit: '体能', check: '查拍子' };
+export const TEST_NAME: Record<RoomTest, string> = { video: '后院', fit: '体能', check: '查拍子', xray: 'X 光' };
 export const RING = {
   talk: '对话',
   look: '看',
   test: '测',
   give: '给',
   home: '让他走',
-  string: '穿线',
   bed: '理疗床',
+  icepack: '冰敷',
+  pat: '拍背',
   lesson: '上课',
-  rest: '回家',
+  say: '说一句',
+  surgery: '手术',
+  quiet: '安静室',
   yes: '好',
   no: '不用',
 };
+
+/** 完成那一下的标题（lead 定：一律"看完了"，给对给错都一样——第 0 条） */
+export const CHEER_TITLE = '看完了';
+
+/** 房间的名字（扩建图纸上的卡；不写治什么） */
+export const ROOM_NAME: Record<RoomKind | 'floor2', string> = {
+  xray: '影像室',
+  kitchen: '小厨房',
+  quiet: '安静室',
+  surgery: '手术室',
+  floor2: '加盖二楼',
+};
+
+/** 小厨房现做的三样（递东西时手里那样东西的样子借货架上的） */
+export const KITCHEN_ITEM: Record<string, Item> = { lemonade: 'icecover', homebanana: 'banana', homecookie: 'cookie' };
+export const KITCHEN_NAME: Record<string, string> = {
+  lemonade: '冰镇柠檬水',
+  homebanana: '现做闪电香蕉',
+  homecookie: '现烤饼干',
+};
+
+/** 总监当面说的那一句（治法"说一句"） */
+export const SAY_LINE = '晚上别抱手机，*抱着拍子*睡';
+
+/** 外科医生、回家的转场 */
+export const SURGEON = {
+  ask: '开吗？',
+  empty: '打开……什么也*没有*',
+  done: '取出来了',
+  botched: '没取干净',
+};
+/** 回家睡觉的黑幕上那一行（只写第几天，不写玩法） */
+export const dayTitle = (day: number) => `第 ${day} 天`;
 
 // ── 旧几幕还在用的（stages.ts 的录像、跑步机；INTEG 换成新事实以后删） ──
 /** @deprecated 旧录像那一幕：慢放看到的 */
@@ -308,3 +340,5 @@ export const oldFit = (c: CaseCore): FitClue =>
   c.facts.fit === 'ok' ? 'steady' : c.facts.fit === 'spinrun' ? 'spike' : 'drift';
 /** @deprecated 旧圆环用的五样（Probe）：同 PROBE_NAME */
 export const OLD_PROBE_NAME: Record<Probe, string> = PROBE_NAME;
+/** 后院看他打球那一句（按 video 事实键） */
+export const videoFact = (c: CaseCore) => VIDEO_FACT[c.facts.video] ?? '挥得很顺';

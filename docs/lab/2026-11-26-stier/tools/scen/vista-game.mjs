@@ -331,7 +331,7 @@ export default async ({ page, shot, game, log, sleep, W, H }) => {
       }
     }
   const ringInfo = await game((G) => ({ ...G.integ2().ring }));
-  const sayN = await page.evaluate(() => document.querySelectorAll('.k2-say').length);
+  const sayN = await page.evaluate(() => document.querySelectorAll('.k2-talk').length);
   const toast = await page.evaluate(() => {
     const e = document.querySelector('.pxh-toast');
     return e && !e.classList.contains('gone') ? e.textContent : null;
@@ -422,7 +422,7 @@ export default async ({ page, shot, game, log, sleep, W, H }) => {
   // 当场一句
   if (who) await game((G, id) => G.host.say(id, '谢谢你*总监*', 'heart'), who.id);
   await sleep(300);
-  const says = await page.evaluate(() => [...document.querySelectorAll('.k2-say')].map((e) => e.textContent));
+  const says = await page.evaluate(() => [window.__game.host.kit2.talking()?.text].filter(Boolean));
   check(says.length >= 1, '当场一句（头上白气泡）', says);
   await shot('say');
 

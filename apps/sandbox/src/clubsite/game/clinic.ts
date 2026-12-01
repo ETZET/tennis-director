@@ -16,7 +16,7 @@
 // 事件（f 'clinic'）：
 //   arrive { n, who, case, repeat, queued, call, why, back? }（轮到他了；why = 'first' | 'relapse' | 'new' | 'comeback'）
 //   · queue { n, who, case, call, why }（坐在候诊椅上排着）· return { who, case, why: 'relapse' | 'new', back, favor }（回来的人进门；
-//     back = { case, cure, day } 上回在这儿看的，演出层写他那句话）· probe { who, probe } · enter { who, next, step, settled }
+//     back = { case, cure, day } 上回在这儿看的，演出层写他那句话）· probe { who, probe } · enter { who, step, settled }
 //   · give { who, case, give, right, cheque, kind } · home { who } · left { who, queued? } · better { who, case }
 //   · comeback { who, case, harm, worse?, giveUp? }（上回给错了，回来复诊；worse = 他现在更怪的样子，looks.ts 画）· lesson { case, who } · tier { tier }
 //   · urgent { n, who, kind } · aid { who, item, done } · urgent-done { who, cheque } · urgent-lost { who }
@@ -42,11 +42,7 @@ import {
   CURES,
   type CureId,
   type CureKind,
-  type Give,
-  isGive,
   isRight,
-  PROBES,
-  type Probe,
   type ProbeId,
   type RacketFacts,
   racketFor,
@@ -99,8 +95,6 @@ export interface Visit {
   entered: ProbeId[];
   /** 复诊（上回给错了，回来更糟） */
   repeat: boolean;
-  /** 旧演出用：上回给的（只装旧的十五样；新的看 back.cure） */
-  prev?: Give;
   /** 复诊：上回查过的 */
   prevSeen?: ProbeId[];
   /** 来的时刻（绝对分钟） */
@@ -355,8 +349,6 @@ export function candidates(v: Visit, av: Avail = baseAvail()): CaseCore[] {
  */
 export interface Advice {
   step: ProbeId | null;
-  /** 旧演出用：同 step，但只装旧的五样（step 是 xray 时为 null）。INTEG 换成 step 以后删 */
-  next: Probe | null;
   /** 输进去的东西已经够分出是哪一种了（平板只说"该你拿主意了"） */
   settled: boolean;
   /** 有查过、还没输进去的 */
@@ -365,12 +357,7 @@ export interface Advice {
 export function advise(v: Visit, av: Avail = baseAvail()): Advice {
   const c = caseOf(v);
   const fresh = v.seen.filter((p) => !v.entered.includes(p));
-  const out = (step: ProbeId | null, settled: boolean): Advice => ({
-    step,
-    next: step && (PROBES as readonly string[]).includes(step) ? (step as Probe) : null,
-    settled,
-    fresh,
-  });
+  const out = (step: ProbeId | null, settled: boolean): Advice => ({ step, settled, fresh });
   if (!v.entered.includes('talk')) return out('talk', false);
   const left = candidatesBy(c, v.entered, av);
   if (left.length <= 1) return out(null, true);
@@ -415,7 +402,6 @@ function seat(g: Game, s: ClinicState, w: Waiting, queued = false) {
     seen: [],
     entered: [],
     repeat: !!w.repeat,
-    prev: w.repeat && back && isGive(back.cure) ? back.cure : undefined,
     prevSeen: w.prevSeen,
     at: nowAbs(g),
     why: w.why ?? 'first',
@@ -581,7 +567,7 @@ export function enter(g: Game, items?: readonly ProbeId[]): Advice | null {
   if (!v) return null;
   for (const p of items ?? v.seen) if (v.seen.includes(p) && !v.entered.includes(p)) v.entered.push(p);
   const a = advise(v, available(g));
-  g.emit({ f: 'clinic', type: 'enter', data: { who: v.who, next: a.next, step: a.step, settled: a.settled } });
+  g.emit({ f: 'clinic', type: 'enter', data: { who: v.who, step: a.step, settled: a.settled } });
   return a;
 }
 

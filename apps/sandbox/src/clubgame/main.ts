@@ -59,6 +59,8 @@ function mountGame() {
   const params = new URLSearchParams(location.search);
   // 一份存档：新开一局（?gamereset=1）连演员表一起清
   if (params.get('gamereset') === '1') params.set('castreset', '1');
+  // 游戏只在门诊三张图里玩（clinic.md"游戏流程 demo 的范围"）：开局、读档都站在门诊楼 1F 的 start（?map= 照旧能看别的图）
+  if (!params.has('map')) params.set('map', 'clinic');
   const store = createCastStore(params);
   let active: World = 'vista';
   ensureTownExits();
@@ -162,6 +164,8 @@ function mountGame() {
       mapButton,
       outer: (to, entry) => {
         if (to === 'town') void toTown(entry === 'car' ? 'car' : 'bus');
+        // 门诊正门出去 = 回家睡觉（clinic/index.ts 接）
+        else if (to === 'home') vg.outer(to, entry);
       },
       ...vg.hooks,
     }),

@@ -18,6 +18,11 @@ const NAMES: Record<string, { zh: string; en: string }> = {
   golf: { zh: '果岭', en: 'The Green' },
   club: { zh: '俱乐部内场（旧）', en: 'Old Grounds' },
   town: { zh: '小镇', en: 'Town' },
+  // 球员门诊（2026-12-01）：门诊楼 1F、二楼、后院球场；正门出去 = 回家
+  clinic: { zh: '球员门诊', en: 'Player Clinic' },
+  clinic2f: { zh: '门诊二楼', en: 'Clinic 2F' },
+  yard: { zh: '后院球场', en: 'Back Court' },
+  home: { zh: '回家', en: 'Home' },
 };
 export const mapName = (id: string): string => NAMES[id]?.[lang()] ?? id;
 /** 小地图牌子底下的短名（格子窄） */
@@ -36,6 +41,10 @@ const SHORT: Record<string, { zh: string; en: string }> = {
   golf: { zh: '果岭', en: 'Green' },
   club: { zh: '旧内场', en: 'Old' },
   town: { zh: '小镇', en: 'Town' },
+  clinic: { zh: '门诊', en: 'Clinic' },
+  clinic2f: { zh: '二楼', en: '2F' },
+  yard: { zh: '后院', en: 'Court' },
+  home: { zh: '回家', en: 'Home' },
 };
 export const mapShort = (id: string): string => SHORT[id]?.[lang()] ?? mapName(id);
 
@@ -53,6 +62,10 @@ export const CAST_SCENE: Record<string, SceneId> = {
   street: 'clubclay',
   academy: 'clubcourts',
   golf: 'clubgolf',
+  // 门诊楼里摆的人（管器材的、家属）按会所选角，后院的按球场
+  clinic: 'clubhouse',
+  clinic2f: 'clubhouse',
+  yard: 'clubcourts',
 };
 
 /**

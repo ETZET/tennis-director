@@ -18,6 +18,7 @@ import { VISTA_FEATURES } from '../clubsite/game';
 import type { ChoreKind } from '../clubsite/game/types';
 import { createDresser } from '../clubsite/people/dress';
 import type { AssetCtx } from '../clubsite/render/ctx';
+import { attachRooms } from '../clubvista/rooms';
 import type { VistaApi, VistaHooks } from '../clubvista/world';
 import { type GameMount, mountGame } from '../clubwalk/game/mount';
 import { presentClinic } from './clinic';
@@ -104,6 +105,8 @@ export interface VistaGame {
   worldChanged(w: World): void;
   /** 俱乐部的账（右上的钱）；游戏层没挂 = null */
   cash(): number | null;
+  /** 分图的出口通到图外（hooks.outer）：门诊正门 { to: 'home' } = 回家睡觉；接上了返回 true */
+  outer(to: string, entry: string): boolean;
 }
 
 export function createVistaGame(o: {
@@ -123,6 +126,8 @@ export function createVistaGame(o: {
   const seekVisits = new Map<string, string>();
   /** 玩法要 life 让开的（前台一班：柜台前的队、拎行李）；玩法挂上时填 */
   let lifeGate: LifeGate = {};
+  /** 门诊正门出去 = 回家睡觉（clinic/index.ts 挂上时登记） */
+  const homeFns = new Set<(entry: string) => void>();
 
   /** 锚点 → 在哪张图、本图坐标（世界坐标 = 本图 + ox） */
   function resolve(name: string): { map: string; at: V2 | null } | null {
@@ -156,7 +161,8 @@ export function createVistaGame(o: {
 
   const hooks: VistaGame['hooks'] = {
     seekBubbles: false,
-    lifeClosed: (m, k) => lifeGate.closed?.(m, k) ?? false,
+    // 门诊楼：候诊椅（wait-1…6，rest）归游戏层的病人坐，闲人不坐上去
+    lifeClosed: (m, k) => (m === 'clinic' && k === 'sit') || (lifeGate.closed?.(m, k) ?? false),
     luggage: (m) => lifeGate.luggage?.(m) ?? true,
     money: () => (gm ? gm.game.s.cash : null),
     earn(key, money) {
@@ -215,6 +221,11 @@ export function createVistaGame(o: {
     hooks,
     gm: () => gm,
     cash: () => (gm ? gm.game.s.cash : null),
+    outer(to, entry) {
+      if (to !== 'home' || !homeFns.size) return false;
+      for (const fn of homeFns) fn(entry);
+      return true;
+    },
     worldChanged(w) {
       const id = w === 'town' ? 'town' : (vista?.cur() ?? 'arrive');
       for (const fn of mapFns) fn(id);
@@ -243,6 +254,8 @@ export function createVistaGame(o: {
       v.onMap((id) => {
         for (const fn of mapFns) fn(id);
       });
+      // 门诊楼的房间切换（clubvista/rooms.ts）：接上建好的分图，之后 setRoom / setFloor2 换摆件
+      attachRooms(v);
       gm = mountGame({
         play: v.play,
         hud,
@@ -257,6 +270,12 @@ export function createVistaGame(o: {
           const obj = v.kit.makeAsset(kind === 'kid' ? 'kid' : 'player', 0).obj;
           const p = id ? v.cast?.person(id) : undefined;
           if (p && dresser) dresser.dress(obj, p.look);
+          // 记上他是谁：演员表扫场景时见到没有 castId 的人会把他绑成一个随机客人、再换一身衣服
+          // （门诊的病人名字牌、人物卡就成了别人）。记上了 = 演员表认得他是这个人，不换装
+          if (p) {
+            obj.userData.castId = p.id;
+            obj.userData.castDressed = p.id;
+          }
           return obj;
         },
         // 分图上还没有台面模块（第 3 波：clubgame/stage/）
@@ -265,7 +284,7 @@ export function createVistaGame(o: {
         hasTown: true,
         // 第 3 波起逐条挂玩法：球员门诊（取代 S6 穿线台，CLINIC-PLAY）、前台一班（到达图的露天前台，DESK-VISTA）
         presenters: [
-          presentClinic(v),
+          presentClinic(v, { onHome: (fn) => homeFns.add(fn) }),
           presentFront(v, (gt) => {
             lifeGate = gt;
           }),

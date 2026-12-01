@@ -79,9 +79,9 @@ let liveZoom: { s: StageScene; spots(): { id: string; x: number; y: number }[] }
  * 全身像里"点他身上哪儿就推到哪儿"（ZOOM-CLUES；2026-12-01 clinic.md 第 8 节第 5 条去掉放大镜点）：
  * 手、肘、膝、脚、口袋、拍面（拿着拍子的）、背（转过去才有）。身上不画任何点、不提示该看哪（第 0 条：别把答案写出来）——
  * 点在他身上 = 推到离手指最近的那一处；点在他身边 ZOOM_NEAR 像素内 = 一样；点空白 = 什么都不做。推近以后点哪儿都 / ✕ = 拉回全身。
- * 只动镜头，不记任何东西；门诊、前台的"看"都接这个
+ * 只动镜头，不记任何东西（onZoom = 推近了哪一处，门诊拿来记一样查法）；门诊、前台的"看"都接这个
  */
-export function portraitZoom(s: StageScene, p: Portrait): ZoomCtl {
+export function portraitZoom(s: StageScene, p: Portrait, onZoom?: (id: string) => void): ZoomCtl {
   const q = new THREE.Quaternion();
   const spots = p.spots.map((sp) => ({
     id: sp.id,
@@ -124,7 +124,11 @@ export function portraitZoom(s: StageScene, p: Portrait): ZoomCtl {
         best = v.id;
       }
     }
-    if (best) z.zoom(best);
+    if (best) {
+      z.zoom(best);
+      // 门诊：推近任何一处 = 查了一样"推近"（CL.probe(g, 'zoom')，INTEG 接）
+      onZoom?.(best);
+    }
   };
   liveZoom = { s, spots: onScreen };
   return z;

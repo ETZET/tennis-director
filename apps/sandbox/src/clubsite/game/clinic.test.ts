@@ -207,7 +207,7 @@ describe('门诊 一位病人', () => {
     expect(g.s.rep).toBe(rep0 - 1);
     const v = visit(g);
     expect(v?.repeat).toBe(true);
-    expect(v?.prev).toBe('banana');
+    expect(v?.back?.cure).toBe('banana');
     expect(v?.why).toBe('comeback');
     expect(v?.back).toEqual({ case: 'overheat', cure: 'banana', day: 1 });
     expect(s().hurt).toBe(0);
