@@ -1,0 +1,22 @@
+[
+  { "name": "01-store", "map": "clinic", "at": [5.5, 8] },
+  { "name": "02-stringer", "map": "clinic", "at": [12.5, 8] },
+  { "name": "03-slot-a-empty", "map": "clinic", "at": [19.5, 8] },
+  { "name": "04-slot-b-empty", "map": "clinic", "at": [26.5, 8] },
+  { "name": "05-exam", "map": "clinic", "at": [5.5, 16] },
+  { "name": "06-fitness", "map": "clinic", "at": [12.5, 16] },
+  { "name": "07-physio", "map": "clinic", "at": [19.5, 16] },
+  { "name": "08-stairs-closed", "map": "clinic", "at": [26.5, 16] },
+  { "name": "09-lobby-wait", "map": "clinic", "at": [7, 22] },
+  { "name": "10-lobby-desk", "map": "clinic", "at": [14, 22] },
+  { "name": "11-lobby-door", "map": "clinic", "at": [21, 22] },
+  { "name": "12-slot-a-xray", "map": "clinic", "at": [19.5, 8], "rooms": { "a": "xray" } },
+  { "name": "13-slot-b-building", "map": "clinic", "at": [26.5, 8], "rooms": { "b": "building" } },
+  { "name": "14-stairs-open", "map": "clinic", "at": [26.5, 16], "floor2": true },
+  { "name": "15-2f-surgery", "map": "clinic2f", "at": [6, 8] },
+  { "name": "16-2f-recover", "map": "clinic2f", "at": [13, 8] },
+  { "name": "17-2f-slot-c", "map": "clinic2f", "at": [19.5, 8] },
+  { "name": "18-2f-lounge", "map": "clinic2f", "at": [22, 12] },
+  { "name": "19-yard-serve", "map": "yard", "at": [14, 11] },
+  { "name": "20-yard-net", "map": "yard", "at": [12, 24] }
+]

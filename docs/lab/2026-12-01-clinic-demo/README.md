@@ -82,3 +82,10 @@ INTEG 照做：
 3. 圆环图标用通用 id（`talk / look / test / give / leave / camera / pulse / restring / rest / yes / no`），删掉 `integ2-ring.ts` 的别名表；X 光、手术、改动作、小厨房、安静室用 `registerRingGlyphs` 画单色图标。
 4. 病人对象继续叫 `clinic:${who}`；`host-vista.ts` 的 makePerson 把病人绑成随机客人的问题修掉（人物卡上名字不对）。
 5. 场景脚本：`clinic-vista.mjs`、`desk-vista.mjs` 读 `.stg-spot` 的地方改用 `__portrait.spots()`（改好的副本 `scen/clinic-vista-ui.mjs`）；`vista-game.mjs` 读 `.k2-say` 的字改读 `.k2-talk` 或 `kit2.talking()`。
+
+### MAP（已合；截图 `~/workspace/tennis-director-refs/clinic-demo/map/`，工具 `tools/mapshot.mjs`、`roomswalk.mjs`）
+三张图 `clinic` / `clinic2f` / `yard`，`rooms.ts`（`attachRooms(vista)` 在 mountVista 以后调一次，再 `setRoom` / `setFloor2`），调试 `clubvista.html?map=clinic`。
+房间盲测（13 张，不知情代理）：12 间读对，器材库读成"用品店"（货架 + 柜台 + 收银机）算半对，≈ 92%。
+INTEG 要做：`text.ts` 的 `NAMES` / `SHORT` / `CAST_SCENE` 加 clinic / clinic2f / yard；正门出口 `{ to: 'home', entry: 'fromClinic' }` 走 `hooks.outer` 接回家睡觉；候诊椅 `wait-1…6` 是 rest（闲人会坐上去）。
+没做完：小厨房 / 安静室的资产（`clinic2-kitchen`、`-fridge`、`-quiet`、`-beanbag`、`-dim-lamp`、门牌 v12 / v13），缺的显示成灰白模。
+lead 美术意见：隔墙 1.3 米在 7 米镜头下是一条条很重的灰紫带子；地面还是碎石纹（第 8 节第 3 条要"大片平静"）；器材库像商店（收银机去掉、窗口改成发药窗口那种）；室内光不跟时刻走（门诊没有傍晚 / 夜里）。
