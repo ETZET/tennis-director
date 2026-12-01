@@ -1,0 +1,55 @@
+# 球员门诊 · 游戏流程 demo（2026-12-01 起）
+
+设计：[docs/design/clinic.md](../../design/clinic.md)（尤其第 3、4、6.2、7、8、11 节和最后的"游戏流程 demo 的范围"）、[ADR 0031](../../adr/0031-clinic-core-loop.md)。
+现在的门诊（起点）：[clinic-play.md](../2026-11-26-stier/clinic-play.md)、[clinic-space.md](../2026-11-26-stier/clinic-space.md)、[integ4.md](../2026-11-26-stier/integ4.md)（专门的一幕、近景人像）、[review-2.md](../2026-11-26-stier/review-2.md)（第 0 条）、[review-3.md](../2026-11-26-stier/review-3.md)。
+分支 `feat/clinic-demo`（lead 在 worktree `bridge-cse_015fpBNPVZY8CHzHQrnoPNGF`）；代理各自的 worktree，**不提交**，做完报给 lead，lead 合。
+
+## 目标
+
+`clubvista.html?gamereset=1` 打开就站在**新的门诊楼 1F** 里，能从第 1 天玩到第 3 天：叫号 → 一天 4–6 位（简单的、复杂的都有）→ 收盘存支票 → 从正门出去 = 回家睡觉 → 第二天；
+保守治疗的人过几天回来、治好的人带新毛病来；走进空房间点"待建"牌 → 图纸那一幕 → 付钱 → 第二天影像室（X 光）开张；加盖二楼 → 手术室；后院球场看他打球、改技术动作。
+
+**病例内容（假医学，不用真实医学常识，搞怪、自洽）还在等用户定**（clinic.md 第 4.5 节）。第 1 波所有代理都**不写病的内容**：病例表做成数据驱动，查法 / 治法 / 一幕都能接任何病例；占位病例用现在的 16 个也行，但不要为它们画新东西。
+
+## 第 1 波（并行，文件不重叠）
+
+| 代理 | 做什么 | 只改这些 |
+| --- | --- | --- |
+| **MAP** | 门诊楼 1F（新图 `clinic`）、二楼（`clinic2f`，没盖时楼梯口封着）、后院球场（`yard`）；空房间的"空 / 建好"两套摆件能在运行时切换；按 pixel-scene 的规矩画、7 米镜头下不空、房间一眼读得出（clinic.md 第 7、8 节第 3 条） | `clubvista/map-clinic*.ts`、`map-yard.ts`、`clubvista/assets/clinic2-*`（新资产）、`clubvista/maps.ts`（登记）、`clubvista/rooms.ts`（新：房间切换） |
+| **SIM** | 纯层：一天的流程（4–6 位，简单 / 复杂的权重，复杂的要去更多房间）、回来的人（保守治疗 N 天后同一个毛病回来；治好的过些天带新毛病来；记得总监）、楼（房间槽 → 建了什么、二楼盖没盖、施工第二天开张、价钱）、查法 / 治法加 `xray`、`lesson`（改动作）、`surgery`，病例表数据驱动；单测守 clinic.md 第 4.2 节的谜题规矩 | `clubsite/game/clinic*.ts`、新文件 `clubsite/game/clinic-day.ts`、`clinic-build.ts`、`clinic-return.ts` 和它们的 `*.test.ts` |
+| **STAGES** | 新的几幕（用 `host.stage`，见 integ4.md）：**X 光**（拧电压、摇杆对准、按红钮；照过头他喊疼；片子拿到手）、**手术小 demo**（手拿镊子 / 钳子做一个动作，头上一条心跳条，做歪了条往下掉）、**扩建图纸**（桌上摊开的图纸，几张房间卡拖一张上去，付钱）、**改技术动作**（慢放里拖他的关节点到对的位置）、**平板做成真正的一幕**（桌面、平板、手在屏上拖）。每一幕都有**总监的手**。看到的东西从参数来（病例给什么就画什么），先用占位图形 | 新文件 `clubgame/clinic/stage-xray.ts`、`stage-surgery.ts`、`stage-build.ts`、`stage-lesson.ts`、`stage-tablet.ts`、`clubgame/clinic/hands.ts`（手的画法，共用） |
+| **UI** | clinic.md 第 8 节里和地图、新一幕无关的几条：圆环（细线串起一样大的单色图标、名字牌、让开病人本人）、全身像去掉放大镜点（点到哪推近到哪）、切进一幕时藏掉地图上的日钟 / 屏外箭头、完成时画面中间弹一下（他好了 + 支票图标 + 数）、说话框（底部深色框、左上写人名、一次一句，地图上同时飘的字签 ≤ 1） | `clubsite/hud/`（圆环、完成、说话框）、`clubgame/portrait.ts`、`clubwalk/game/integ2-ring.ts`；要动 `clubgame/clinic/index.ts` 的地方**写成清单报给 lead**，不直接改 |
+
+## 第 2 波
+
+- **CASES**：用户定了病例以后，把病例写进 SIM 的表、画全身像上的样子 / 片子上的东西 / 货架上的新东西。
+- **INTEG**：`clubgame/clinic/index.ts` 和 `host-vista.ts` 接线：游戏从 `clinic` 图开局；锚点从 `lobby:*` 换到 `clinic:*`；接 SIM 的一天 / 回来 / 楼、STAGES 的几幕、UI 的清单；正门出口 = 回家睡觉；楼梯口按二楼盖没盖开关。
+- 每条两轮独立的可玩性评判（`docs/lab/2026-11-26-stier/judge.md` 的写法，九项打分），lead 复验后合。
+
+## 锚点（MAP 按这个名字放 `MapDef.spots`，别的代理按名字用）
+
+`clinic`（1F）：`door-front`（正门，出 = 回家）· `start`（开局总监站的地方）· `desk`（前台，存支票）· `call-board`（叫号牌）· `wait-1`…`wait-6`（候诊椅）·
+`exam-stand`（诊室里病人站的地方）· `exam-tablet`（平板）· `exam-bed` · `treadmill` · `treadmill-stand` · `physio-bed-1` · `physio-bed-2` · `blackboard` · `physio-cart` ·
+`stringer` · `stringer-stand` · `store-window` · `store-manual` · `store-shelf-a` / `-b` / `-c` · `store-fridge` ·
+`slot-a` / `slot-b`（两间空房间的中心）· `slot-a-sign` / `slot-b-sign`（"待建"牌）· `xray-machine` · `xray-bed` · `xray-panel`（建了影像室以后才有东西）·
+`stairs`（楼梯口）· `door-back`（后门 → 后院）。
+`clinic2f`：`stairs-top` · `surgery-table` · `surgery-surgeon` · `surgery-lamp` · `recover-bed` · `slot-c` / `slot-c-sign`（二楼的空房间）。
+`yard`：`door-back` · `court` · `serve-spot`（他发球 / 挥拍）· `tripod`（摄像机）· `coach-spot`（总监站着看）· `bench`。
+
+房间切换（MAP 提供，INTEG 调）：`clubvista/rooms.ts` 导出 `setRoom(map: string, slot: 'a' | 'b' | 'c', kind: 'empty' | 'building' | 'xray' | 'surgery')`，
+运行时换掉那间房的摆件（建好的门牌也跟着换）；`setFloor2(open: boolean)` 开关楼梯口。
+
+## 纯层的命令和事件（SIM 定，写进 `clinic.ts` 头上的注释；INTEG 照着接）
+
+在现有的 `probe / enter / advise / treat / sendHome / deposit …` 之外：
+`buildRoom(g, slot, kind)`（扣钱，第二天开张）· `buildFloor2(g)` · `rooms(g)` · `dayPlan(g)`（今天会来几位、谁、简单 / 复杂，演出不用但测试用）·
+事件 `built { slot, kind }` · `return { who, case, why: 'relapse' | 'new' }` · 查法 `xray`、治法 `lesson`、`surgery`（要的房间没建 = 圆环里不出那一格）。
+
+## 验收（每个代理报告前自己跑，lead 合并前再跑）
+
+- `pnpm typecheck`、`pnpm lint`、`pnpm check:deps`、相关的 `vitest` 全过；控制台 0 报错。
+- MAP：pixel-scene 的数字门槛（`docs/lab/2026-11-07-3d-pixel/tools/stats.mjs`、`lum.mjs`）、`clinicshot.mjs` 的空地面、`vistawalk.mjs` 每个锚点走得到；正午 / 傍晚 / 夜里三张；**房间盲测**：只给截图，让一个不知情的代理说出每间屋是干什么的（≥ 80%）。
+- SIM：单测覆盖第 4.2 节的规矩（换内容不换规矩）、一天 4–6 位、回来的人、楼；跑 5 个种子 × 10 天的打法对照表（照 clinic-play.md 的那张）。
+- STAGES：每一幕一个场景脚本（`docs/lab/2026-11-26-stier/tools/stplay.mjs`，竖屏 390×844 触屏），截图在 `~/workspace/tennis-director-refs/clinic-demo/<代理>/`（不进仓库）；每一幕手在画面里。
+- UI：`hud.test.ts` 过；圆环、完成、说话框各一张对比图（改前 / 改后）。
+- 所有截图过 `refcheck.mjs`；参考图（大脚怪的帧）永远不进仓库。
