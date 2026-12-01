@@ -36,7 +36,7 @@
 `clinic2f`：`stairs-top` · `surgery-table` · `surgery-surgeon` · `surgery-lamp` · `recover-bed` · `slot-c` / `slot-c-sign`（二楼的空房间）。
 `yard`：`door-back` · `court` · `serve-spot`（他发球 / 挥拍）· `tripod`（摄像机）· `coach-spot`（总监站着看）· `bench`。
 
-房间切换（MAP 提供，INTEG 调）：`clubvista/rooms.ts` 导出 `setRoom(map: string, slot: 'a' | 'b' | 'c', kind: 'empty' | 'building' | 'xray' | 'surgery')`，
+房间切换（MAP 提供，INTEG 调）：`clubvista/rooms.ts` 导出 `setRoom(map: string, slot: 'a' | 'b' | 'c', kind: 'empty' | 'building' | 'xray' | 'kitchen' | 'quiet' | 'surgery')`（2026-12-01 加小厨房、安静室：1F 三选二；建好的房各有一个病人用的位置 `slot-a-use` / `slot-b-use` / `slot-c-use`），
 运行时换掉那间房的摆件（建好的门牌也跟着换）；`setFloor2(open: boolean)` 开关楼梯口。
 
 ## 纯层的命令和事件（SIM 定，写进 `clinic.ts` 头上的注释；INTEG 照着接）
