@@ -107,21 +107,36 @@ describe('门诊 平板（老教练的"虚拟医生"）', () => {
     expect(b?.settled).toBe(true);
     expect(JSON.stringify(b)).not.toMatch(/cookie|surgery|cause|give|referee/); // 平板不说答案
   });
-  it('只输进去的才算：去了跑步机没输，平板还是说下一步（瘫的那一对：推近、跑步机、查拍子都分得开）', () => {
+  it('只输进去的才算：去了跑步机没输，平板还是说下一步（画圈的那一对：推近、跑步机、X 光分得开）', () => {
     const { g } = mk();
-    spawnVisit(g, { who: 'harold', case: 'battery' });
+    spawnVisit(g, { who: 'harold', case: 'elbowball' });
     probe(g, 'talk');
     probe(g, 'look');
     probe(g, 'fit');
     expect(enter(g, ['talk', 'look'])?.step).toBe('zoom');
     expect(enter(g, ['fit'])?.settled).toBe(true);
   });
-  it('冒烟、粘手、画圈：对话 + 看就查够了（平板只说该你拿主意了）', () => {
-    for (const cs of ['overheat', 'meeting', 'honey', 'clingy', 'topspin', 'elbowball']) {
+  it('瘫（两个都简单）：对话 + 看就查够了（平板只说该你拿主意了）', () => {
+    for (const cs of ['fuzz', 'battery']) {
       const { g } = mk();
       spawnVisit(g, { who: 'harold', case: cs });
       probe(g, 'talk');
       probe(g, 'look');
+      expect(enter(g)?.settled, cs).toBe(true);
+    }
+  });
+  it('冒烟、粘手：推近也分不开，平板说去房间（后院 / 查拍子），去了才查够', () => {
+    for (const cs of ['overheat', 'meeting', 'honey', 'clingy']) {
+      const { g } = mk();
+      spawnVisit(g, { who: 'harold', case: cs });
+      probe(g, 'talk');
+      probe(g, 'look');
+      const a = enter(g);
+      expect(a?.settled, cs).toBe(false);
+      expect(a?.step, cs).toBe('video');
+      probe(g, 'zoom');
+      expect(enter(g)?.settled, cs).toBe(false);
+      probe(g, 'video');
       expect(enter(g)?.settled, cs).toBe(true);
     }
   });

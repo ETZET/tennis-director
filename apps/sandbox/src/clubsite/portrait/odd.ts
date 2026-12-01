@@ -1,6 +1,7 @@
 // 门诊假医学的线索（CASES，2026-12-01；病例见 docs/lab/2026-12-01-clinic-demo/cases.md）：近景人像身上 / 手里的怪样子。
-// 都不写字，靠形状、颜色、动画读出来；第二、五对（listen / ladder / checker、slump / fuzzRash / battery）的区别做得小，推近那一处才看清，
-// 别的线索全身像上就读得出。index.ts 的 makePortrait 建完老线索以后调 clinicOdd，往同一套 poseFns / anims 里加。
+// 都不写字，靠形状、颜色、动画读出来。index.ts 的 makePortrait 建完老线索以后调 clinicOdd，往同一套 poseFns / anims 里加。
+// **推近才有的**（第 2 轮，用户定"混着来"）：ladder、checker、spinEyes、bump 只在镜头推近（一屏短边 < NEAR_M 米）时画出来，
+// 全身像上那一对长得一模一样（复杂的病和它的简单邻居）；推近那一处才分得开。镜头多远靠一个看不见的小三角在每次画之前记下相机。
 //
 //   smoke 头顶冒烟 · hotHand 右手通红发亮 · earChat 右耳边几个吵架的小人 · listen 歪头、左手拢在左耳后听 · ladder 右耳口一截小梯子
 //   checker 黑白格子眼（一卡一卡）· stuck 拍子粘在右手掌心 · honey 手指缝的蜂蜜 · circle 右胳膊一直画大圈 · spinEyes 眼睛跟着转
@@ -94,6 +95,45 @@ const fuzzRamp = [0xecf464, 0xc8d444, 0x76883e] as const;
 const iceRamp = [0x9ee8ff, 0x4aa8e4, 0x2a5aa8] as const;
 const woodRamp = [0xf0c890, 0xc8905e, 0x6e4a52] as const;
 
+/** 推近才画的细节：一屏短边小于这个（米）算"推近了"（全身像 1.3–1.5 米；推近那几处 0.26–0.66 米） */
+export const NEAR_M = 0.9;
+/**
+ * 镜头多远：人像上挂一个看不见的小三角（不写颜色、不写深度、不投影），每次画之前记下正交相机的一屏短边，
+ * 每帧（tick）取这一帧里最小的那个（按人像的缩放折回大人的尺寸）。on() = 推近了
+ */
+function nearWatch(root: THREE.Object3D) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1e-5, 0, 0, 0, 1e-5, 0], 3));
+  const m = new THREE.Mesh(
+    geo,
+    new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false }),
+  );
+  m.name = 'near-watch';
+  m.frustumCulled = false;
+  m.castShadow = false;
+  m.receiveShadow = false;
+  let seen = Number.POSITIVE_INFINITY;
+  let view = Number.POSITIVE_INFINITY;
+  m.onBeforeRender = (_r, _s, cam) => {
+    const o = cam as THREE.OrthographicCamera;
+    if (!o.isOrthographicCamera) return;
+    const s = Math.min(o.right - o.left, o.top - o.bottom) / (o.zoom || 1);
+    if (s > 0) seen = Math.min(seen, s);
+  };
+  root.add(m);
+  const sc = new THREE.Vector3();
+  return {
+    tick: () => {
+      if (seen < Number.POSITIVE_INFINITY) {
+        root.getWorldScale(sc);
+        view = seen / (sc.x || 1);
+      }
+      seen = Number.POSITIVE_INFINITY;
+    },
+    on: () => view < NEAR_M,
+  };
+}
+
 /** 一团团的烟（头组坐标里，从 y0 往上冒；每帧调 tick） */
 function puffs(
   k: PKit,
@@ -169,6 +209,10 @@ export function clinicOdd(c: OddCtx): void {
   const smokeM = k.m('clothWhite', smokeRamp, { ...SMALL_O, convex: 0.35, edge: 0.5 });
   const steamM = k.m('clothWhite', steamRamp, { ...SMALL_O, convex: 0.35, edge: 0.45 });
 
+  // ── 推近才有的细节：记下这一帧相机一屏短边多少米（正交相机），远了（全身像）就藏起来 ──
+  const near = nearWatch(root);
+  c.anims.unshift(near.tick);
+
   // ── 冒烟：头顶一团团灰白的烟往上冒、越冒越大 ──
   if (has('smoke')) {
     const g = new THREE.Group();
@@ -225,6 +269,14 @@ export function clinicOdd(c: OddCtx): void {
         rig.reach('R', c.sp(-0.26, 0.12 + j, 0.24), V(-1, -0.6, -0.2));
         c.orient('R', V(0.1, 1, 0.05), V(0, 0, -1));
         rig.hand('R', 'open');
+      });
+    } else {
+      // 拿着拍子：发红的拳头举到胸前（垂在身边会被全身像左边的 ‹ 按钮挡住）
+      c.poseFns.push((t) => {
+        const j = Math.sin(t * 40) * 0.004;
+        rig.reach('R', c.sp(-0.26, 0.04 + j, 0.26), V(-1, -0.6, -0.2));
+        c.orientZ('R', V(-0.9, 0.7, 0.1), V(0, 0, 1));
+        rig.hand('R', 'fist');
       });
     }
     c.anims.push((t) => {
@@ -304,6 +356,10 @@ export function clinicOdd(c: OddCtx): void {
     // 梯子往外、往上斜，梯面朝镜头
     g.rotation.set(Math.PI / 2 - 0.25, 0, -0.55);
     head.group.add(g);
+    // 推近右耳才看得见（全身像上和鹰眼焦虑那位一样）
+    c.anims.push(() => {
+      g.visible = near.on();
+    });
   }
 
   // ── 鹰眼焦虑：两只眼睛变成 3 × 3 的黑白格子，每 0.25 秒黑白翻一下（一卡一卡） ──
@@ -343,6 +399,10 @@ export function clinicOdd(c: OddCtx): void {
     bb.done(B, 'tell-checker-b');
     g.add(A, B);
     c.anims.push((t) => {
+      // 全身像上是平常的眼睛（和小裁判那位一样）；推近脸才看见格子
+      const on = near.on();
+      head.hideEyes(on);
+      g.visible = on;
       const f = Math.floor(t / 0.25) % 2 === 0;
       A.visible = f;
       B.visible = !f;
@@ -498,6 +558,10 @@ export function clinicOdd(c: OddCtx): void {
       return { pg, s };
     });
     c.anims.push((t) => {
+      // 全身像上是平常的眼睛（和肘里卡了球那位一样）；推近脸才看见在转
+      const on = near.on();
+      head.hideEyes(on);
+      g.visible = on;
       const a = t * ARM_W;
       for (const { sg, s } of spirals) {
         const m = onHead(s * EYE_X, EYE_Y, 0.005);
@@ -511,19 +575,38 @@ export function clinicOdd(c: OddCtx): void {
     });
   }
 
-  // ── 肘里卡了颗球：右肘外侧一个圆包，一跳一跳（"咚"的那一下鼓大、旁边闪两道短线） ──
+  // ── 肘里卡了颗球：右肘朝镜头那一面鼓出半颗网球（黄绿、两道白缝线），一跳一跳（"咚"的那一下顶出来、旁边闪几道短线）。
+  //    推近手肘才看得见（全身像上和上旋过量那位一样） ──
   if (has('bump')) {
     const g = new THREE.Group();
     g.name = 'tell-bump';
+    const ball = new THREE.Group();
     const b = k.bin();
-    const bm = k.m('skinLight', tintRamp(skinR, 0xe84a4a, 0.32), { ...SKIN_O, convex: 0.55 });
-    b.add(bm, ellipsoid([0.032, 0.032, 0.028], V(0, 0, 0), 14, 10));
-    b.done(g, 'tell-bump');
+    const felt = k.m('clothWhite', [0xe4f25a, 0xb4cc3c, 0x5e7a3a], { ...SMALL_O, convex: 0.55, edge: 0.55 });
+    const seam = k.flat(0xfffaf0, 'clothWhite');
+    const R = 0.044;
+    b.add(felt, new THREE.SphereGeometry(R, 16, 12));
+    // 两道弯缝：两条反着弯的弧，贴在球面上（朝镜头那半边）
+    for (const sd of [-1, 1]) {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 14; i++) {
+        const a = -1.1 + (i / 14) * 2.2;
+        const x = sd * (0.017 + 0.017 * Math.cos(a)) - sd * 0.008;
+        const y = Math.sin(a) * 0.035;
+        const z = Math.sqrt(Math.max(0, R * R - x * x - y * y)) + 0.0008;
+        pts.push(V(x, y, z));
+      }
+      b.add(seam, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.0036, 5, false));
+    }
+    // 皮肤绷着的一圈（球从肘里顶出来的口）
+    b.add(skin, new THREE.TorusGeometry(R * 0.98, 0.006, 6, 18).translate(0, 0, -0.008));
+    b.done(ball, 'tell-bump');
+    g.add(ball);
     // 挂在人像上、每帧摆到肘关节朝镜头那一面（胳膊怎么转都看得见）
     root.add(g);
     c.anims.push(() => {
       const e = rig.toFig(arm.R.b);
-      g.position.set(e.x - 0.012, e.y - 0.006, e.z + 0.038);
+      g.position.set(e.x - 0.012, e.y - 0.006, e.z + 0.05);
     });
     const mk = new THREE.Group();
     mk.name = 'tell-bump-mark';
@@ -531,18 +614,22 @@ export function clinicOdd(c: OddCtx): void {
     for (const a of [0.5, 1.1, -0.1]) {
       const cc = Math.cos(a + Math.PI);
       const ss = Math.sin(a + Math.PI);
-      mb.add(white, slab(barShape(cc * 0.038, ss * 0.038, cc * 0.06, ss * 0.06, 0.008), 0.004));
+      mb.add(white, slab(barShape(cc * 0.042, ss * 0.042, cc * 0.064, ss * 0.064, 0.008), 0.004));
     }
     mb.done(mk, 'tell-bump-mark');
     root.add(mk);
     c.anims.push((t) => {
+      const on = near.on();
+      g.visible = on;
+      // 弹：每 0.67 秒顶出来一下（球往外一冲、压扁一点）
       const ph = (t * 1.5) % 1;
-      const kk = ph < 0.12 ? Math.sin((ph / 0.12) * Math.PI) : 0;
-      g.scale.setScalar(1 + kk * 0.45);
+      const kk = ph < 0.16 ? Math.sin((ph / 0.16) * Math.PI) : 0;
+      ball.position.z = kk * 0.014;
+      ball.scale.set(1 + kk * 0.08, 1 - kk * 0.1, 1);
       const p = rig.toFig(g);
-      mk.position.set(p.x, p.y, p.z + 0.04);
+      mk.position.set(p.x, p.y, p.z + 0.045);
       c.billboard(mk);
-      mk.visible = kk > 0.15;
+      mk.visible = on && kk > 0.2;
     });
   }
 
@@ -599,7 +686,7 @@ export function clinicOdd(c: OddCtx): void {
       [0.15, 0.02],
     ] as const) {
       const p = onHeadPos(x, y, 0.004);
-      tuft(hb, p, p.clone().sub(HC).normalize(), 0.009);
+      tuft(hb, p, p.clone().sub(HC).normalize(), 0.014);
     }
     hb.done(head.group, 'tell-fuzz-face');
     for (const side of ['R', 'L'] as Side[]) {
@@ -611,7 +698,7 @@ export function clinicOdd(c: OddCtx): void {
         [-0.18, 0.9],
       ] as const) {
         const n = V(s * Math.sin(a), 0, Math.cos(a));
-        tuft(fb, V(n.x * 0.043, y, n.z * 0.043), n, 0.008);
+        tuft(fb, V(n.x * 0.043, y, n.z * 0.043), n, 0.012);
       }
       fb.done(arm[side].b, 'tell-fuzz-arm');
     }
@@ -659,6 +746,8 @@ export function clinicOdd(c: OddCtx): void {
     const zFront = 0.186 * c.zs;
     g.position.set(0.055 * c.stout, 0.29, zFront + 0.006);
     g.rotation.y = 0.28 / c.stout;
+    // 第五对两个都简单：一眼读得出（第 2 轮放大一半）
+    g.scale.setScalar(1.6);
     spine.add(g);
     c.anims.push((t) => {
       const on = t % 0.8 < 0.45;
@@ -668,37 +757,55 @@ export function clinicOdd(c: OddCtx): void {
     });
   }
 
-  // ── 纸片人：整个人压成一张纸（前后很薄），下半截卷成一卷（卷筒两头看得见一圈圈纸边），斜靠着 ──
+  // ── 纸片人：整个人压成一张纸（前后很薄），贴在一张白纸上（人形的海报，纸的白边一圈、右上角翘起来一个卷角），
+  //    下半截卷成一卷（卷筒两头看得见一圈圈纸边），斜靠着。正面看也读得出"扁"：白纸边 + 卷角 + 卷筒 + 折痕 ──
   if (has('flat')) {
     rig.body.scale.z = 0.07;
     leg.R.a.visible = false;
     leg.L.a.visible = false;
+    const zf = 0.22 / 0.07;
     // 折过的纸：胸口、脸上横两道、竖一道浅色折痕（身子压扁了，z 放大回来贴在前面）
     {
       const cb = k.bin();
       const crease = k.flat(0xfffaf0, 'clothWhite');
-      const zf = 0.22 / 0.07;
       for (const y of [DIM.hipY + 0.32, DIM.hipY + 0.68])
         cb.add(crease, slab(barShape(-0.3 * c.stout, y, 0.3 * c.stout, y - 0.02, 0.008), 0.01).translate(0, 0, zf));
       cb.add(crease, slab(barShape(0.02, DIM.hipY - 0.05, -0.03, DIM.hipY + 1.0, 0.007), 0.01).translate(0, 0, zf));
       cb.done(rig.body, 'tell-paper-crease');
     }
+    const paper = k.m('clothWhite', [0xfcf8f0, 0xdcd6e4, 0x8a86a8], CLOTH_O);
+    // 人背后的一张白纸（比人宽一圈）+ 右上角翘起来的卷角
+    {
+      const sb = k.bin();
+      const W = 0.7 * c.stout;
+      const y0 = DIM.hipY - 0.12;
+      const y1 = DIM.hipY + 1.14;
+      sb.add(paper, rbox(W, y1 - y0, 0.05, V(0, (y0 + y1) / 2, -0.3), 0.01));
+      // 卷角：左上（他的左手边、画面右上）一截往前卷的纸筒
+      sb.add(
+        paper,
+        new THREE.CylinderGeometry(0.05, 0.05, 0.16, 12, 1, true, 0, Math.PI * 1.4)
+          .rotateZ(Math.PI / 4)
+          .scale(1, 1, zf)
+          .translate(W / 2 - 0.06, y1 - 0.06, -0.3 + 0.05 * zf),
+      );
+      sb.done(rig.body, 'tell-paper-sheet');
+    }
     const roll = new THREE.Group();
     roll.name = 'tell-paper-roll';
     const rb = k.bin();
     const R = 0.17;
-    const Lw = 0.42 * c.stout;
+    const Lw = 0.5 * c.stout;
     const bottom = k.m('clothWhite', CLOTH[look.bottom], CLOTH_O);
-    const paper = k.m('clothWhite', [0xfcf8f0, 0xdcd6e4, 0x8a86a8], CLOTH_O);
     rb.add(paper, new THREE.CylinderGeometry(R, R, Lw, 24).rotateZ(Math.PI / 2));
     // 卷筒外面印着的一截裤子 / 腿（纸背白里露出的一道颜色）
     rb.add(
       bottom,
-      new THREE.CylinderGeometry(R + 0.003, R + 0.003, Lw * 0.9, 24, 1, true, 0.2, 1.4).rotateZ(Math.PI / 2),
+      new THREE.CylinderGeometry(R + 0.003, R + 0.003, Lw * 0.8, 24, 1, true, 0.2, 1.4).rotateZ(Math.PI / 2),
     );
     rb.add(
       skin,
-      new THREE.CylinderGeometry(R + 0.003, R + 0.003, Lw * 0.9, 24, 1, true, 1.6, 1.0).rotateZ(Math.PI / 2),
+      new THREE.CylinderGeometry(R + 0.003, R + 0.003, Lw * 0.8, 24, 1, true, 1.6, 1.0).rotateZ(Math.PI / 2),
     );
     // 两头：一圈圈纸边（裤子色 / 皮肤 / 纸背白交替）
     const rings: Mat[] = [bottom, paper, skin, paper, bottom, paper];
@@ -716,11 +823,12 @@ export function clinicOdd(c: OddCtx): void {
     rb.add(paper, rbox(Lw * 0.98, 0.012, 0.03, V(0, R - 0.004, 0.02), 0.004));
     rb.done(roll, 'tell-paper-roll');
     roll.position.set(0, R, 0.03);
-    roll.rotation.y = 0.75;
+    roll.rotation.y = 0.35;
     root.add(roll);
     c.poseFns.push((t) => {
       rig.body.position.y = 2 * R - DIM.hipY + 0.1;
-      rig.body.rotation.set(-0.08, 0.75, Math.sin(t * 1.1) * 0.02);
+      // 斜一点（看得见纸的薄边），但大半张脸还朝着你
+      rig.body.rotation.set(-0.08, 0.35, Math.sin(t * 1.1) * 0.02);
       spine.rotation.x = -0.05;
       for (const side of ['R', 'L'] as Side[]) {
         const A = arm[side];
@@ -910,6 +1018,8 @@ export function clinicOdd(c: OddCtx): void {
       rig.body.rotation.z = 0.07;
       spine.rotation.z = 0.05;
       rig.headG.rotation.set(0.18, -0.25, 0.08);
+      // 冻住的手挪到肚子前面（靠边会被全身像左边的 ‹ 按钮挡住）
+      rig.reach('R', c.sp(-0.12, 0.04, 0.3), V(-1, -0.6, -0.2));
     });
   }
 

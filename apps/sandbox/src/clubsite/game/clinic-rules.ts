@@ -7,6 +7,9 @@
 //   规矩 2  不走路能猜个大概：至少一个主诉光靠对话 + 看（全身像）就分得开；整张表至少有一组要再查一样的陷阱（对话 + 看分不开）。
 //   规矩 3  每组陷阱要去的房间不一样：没有哪一间房能把所有陷阱都分开（不能只学一间房；推近不算房间）。
 //   规矩 4  全查一遍一定分得出来：所有查法都查过，每个主诉里每个病例都不一样。
+//   规矩 5  混着来（用户 2026-12-01 第 2 轮）：简单的病读得出就分得开——只有简单病例的主诉，对话 + 看就全分开；
+//           复杂的病和它的简单邻居长得一样——有复杂病例的主诉，对话 + 看一点都分不开（原话一样、全身像一样）；
+//           至少两组陷阱推近也分不开，**要去房间**（不让"推近一下"解决全部）。
 //   数据    每样查法都有事实；对的治法在治法表里、保守 / 根治对得上；别的保守治法是保守的、天数 ≥ 1；会回来的要有保守治法；
 //           会伤人的、"更怪"的不是对的治法；疗程只给后院的根治、2–3 次；
 //           简单的：对话 + 看 + 最多一间开局就有的房就分得开，而且有开局就能用的治法；
@@ -29,7 +32,7 @@ import {
 } from './clinic-cases';
 
 export interface RuleProblem {
-  rule: 1 | 2 | 3 | 4 | 'data';
+  rule: 1 | 2 | 3 | 4 | 5 | 'data';
   text: string;
 }
 
@@ -194,6 +197,19 @@ export function checkTable(table: readonly CaseCore[], cures: readonly CureDef[]
   // ── 规矩 3：每组陷阱要去的房间不一样（推近不算房间） ──
   if (ts.length)
     for (const t of ROOM_TESTS) if (ts.every((g) => splitsAll(g, t))) bad(3, `只去 ${t} 一间房就能把所有陷阱都分开`);
+
+  // ── 规矩 5：混着来——简单的读得出，复杂的那一对单看全身像 + 原话分不开；至少两组陷阱要去房间 ──
+  for (const [k, cs] of complaints) {
+    if (cs.length < 2) continue;
+    const n = groupsBy(cs, WALK_FREE).length;
+    if (cs.some((c) => c.complex)) {
+      if (n > 1) bad(5, `${k}：有复杂的病，可对话 + 看就分开了一部分（复杂的那一对要长得一样）`);
+    } else if (n < cs.length) bad(5, `${k}：都是简单的病，可对话 + 看分不全（简单的要读得出就分得开）`);
+  }
+  const FREE: readonly ProbeId[] = [...WALK_FREE, 'zoom'];
+  const roomOnly = ts.filter((g) => groupsBy(g, FREE).length < g.length);
+  if (ts.length && roomOnly.length < 2)
+    bad(5, `推近就能分开 ${ts.length - roomOnly.length} 组陷阱，要去房间的只有 ${roomOnly.length} 组（至少两组）`);
 
   // ── 规矩 4：全查一遍一定分得出来 ──
   for (const [k, cs] of complaints)

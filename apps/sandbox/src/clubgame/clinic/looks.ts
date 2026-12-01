@@ -25,21 +25,27 @@ export interface CaseLook {
   expr?: Expr;
 }
 
-/** 十个病例的样子（键 = 病例 id） */
+/**
+ * 十个病例的样子（键 = 病例 id）。第 2 轮（用户定"混着来"）：
+ *   - 复杂的病和它那一对里的简单邻居，全身像上一模一样（只画这一对共有的样子）；
+ *   - 出界、画圈两对的区别是"推近才有的"线索（ladder、checker、spinEyes、bump：clubsite/portrait/odd.ts 里镜头推近才画），
+ *   - 冒烟、粘手两对推近也一样（zoom 是没东西的那一处），要去房间：查拍子（烤焦 / 滴蜜 / 哭）、后院、X 光；
+ *   - 瘫那一对（两个都简单）线索留在全身像上，一眼读得出。
+ */
 export const LOOKS: Readonly<Record<string, CaseLook>> = {
-  // 第一对：头顶冒烟
-  overheat: { clues: ['smoke', 'hotHand'], zoom: 'hand' },
-  meeting: { clues: ['smoke', 'earChat'], zoom: 'ear' },
-  // 第二对：老听见"出界"（全身一样：歪头听；区别推近才看清）
+  // 第一对：头顶冒烟（推近也一样，要去房间）
+  overheat: { clues: ['smoke'], zoom: 'hand' },
+  meeting: { clues: ['smoke'], zoom: 'ear' },
+  // 第二对：老听见"出界"（全身一样：歪头听；推近右耳 = 梯子 / 推近脸 = 格子眼）
   referee: { clues: ['listen', 'ladder'], zoom: 'ear' },
   hawkeye: { clues: ['listen', 'checker'], zoom: 'face' },
-  // 第三对：拍子放不下来（拍框上的小脸是拍子的 odd = cry）
-  honey: { clues: ['stuck', 'honey'], zoom: 'hand' },
+  // 第三对：拍子放不下来（推近也一样，要去房间：拍子有点像主人，查拍子才看得见滴蜜 / 在哭）
+  honey: { clues: ['stuck'], zoom: 'hand' },
   clingy: { clues: ['stuck'], zoom: 'racket' },
-  // 第四对：右胳膊停不下来地画圈
+  // 第四对：右胳膊停不下来地画圈（推近脸 = 眼睛在转 / 推近手肘 = 一颗网球顶出来）
   topspin: { clues: ['circle', 'spinEyes'], zoom: 'face' },
   elbowball: { clues: ['circle', 'bump'], zoom: 'elbow' },
-  // 第五对：打两局就瘫（全身一样：瘫着；区别推近才看清）
+  // 第五对：打两局就瘫（两个都简单：全身像一眼读得出）
   fuzz: { clues: ['slump', 'fuzzRash'], zoom: 'face' },
   battery: { clues: ['slump', 'battery'], zoom: 'chest' },
 };
@@ -67,10 +73,10 @@ export const WORSE_LOOK: Readonly<Record<string, { clues: readonly Clue[]; expr?
 /** 他手里那把拍子（病例的拍子；拍子有点像主人：烤焦 / 滴蜜 / 在哭 / 全是绒毛） */
 export const racketLookOf = (f: RacketFacts): RacketLook => ({ ...f });
 /**
- * 全身像里拍子上看得见的怪样子：只有本来就是"看"的那一样（认主的拍框上的小脸、蜂蜜手胶握把上的蜜）。
- * 烤焦、绒毛是查拍子（穿线间）才查得到的事实：全身像里他手里那把是普通的——不然瘫的那一对光看全身就分开了
+ * 全身像里拍子上看得见的怪样子：第 2 轮起一样都没有。烤焦、滴蜜、在哭、绒毛都是查拍子（穿线间）才查得到的事实
+ * （拍子有点像主人：门诊常识 2）——全身像里他手里那把是普通的，不然冒烟、粘手两对光看全身就分开了
  */
-const LOOK_ODD: readonly string[] = ['cry', 'honey'];
+const LOOK_ODD: readonly string[] = [];
 
 /**
  * 全身像的参数（portraitOf(ctx, who, …)）：线索、拍子、表情。worse = 复诊时上回给错了的那样（纯层 comeback 事件的 data.worse）。

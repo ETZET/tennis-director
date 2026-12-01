@@ -264,8 +264,8 @@ describe('门诊 打法对照：5 个种子 × 10 天', () => {
     expect(smart.wrong).toBe(0);
     expect(direct.comeback).toBeGreaterThan(look.comeback);
     expect(look.favor).toBeGreaterThan(direct.favor);
-    // 都测的代价：时间是看情况的两倍以上、等不及走掉的人多
-    expect(all.busy).toBeGreaterThan(smart.busy * 2);
+    // 都测的代价：时间是看情况的 1.5 倍以上、等不及走掉的人多
+    expect(all.busy).toBeGreaterThan(smart.busy * 1.5);
     expect(all.lost).toBeGreaterThan(smart.lost);
     // 看情况：钱比都测好
     expect(smart.cash).toBeGreaterThan(all.cash);

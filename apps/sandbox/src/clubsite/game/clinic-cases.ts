@@ -11,8 +11,11 @@
 //
 // 谜的形状（单测守着，clinic-rules.ts）：主诉 = 一对长得像的（头顶冒烟 / 老听见出界 / 拍子放不下来 / 胳膊画圈 / 打两局就瘫）。
 //   - 看（全身像）只看全身读得出的；推近那一处（耳朵、脸、胸口、手肘……）才看得清的是另一样查法 zoom（不用走，但得知道往哪看）。
-//   - 冒烟、画圈两对原话就分得开，粘手那一对原话一样、全身像分得开（"不走路能猜个大概"）；出界、瘫两对是陷阱：原话一样、全身一样，
-//     出界要推近 / 后院 / X 光，瘫要推近 / 跑步机 / 查拍子——两组陷阱要去的房间不一样。
+//   - 第 2 轮（用户定"混着来"）：**简单的病读得出就分得开**——瘫那一对（新球过敏 / 电量不足，两个都简单）原话一样，全身像一眼分得开。
+//     **复杂的病（开会、小裁判、肘里的球、拍子认主）和它那一对里的简单邻居是陷阱**：原话一样、全身像一样（只画这一对共有的样子）。
+//       出界、画圈：推近一处就分得开（耳朵的梯子 / 脸上的格子眼；手肘的网球 / 脸上转的眼睛），也可以去房间；
+//       冒烟、粘手：推近也没用，**要去房间**（冒烟：查拍子 / 后院 / X 光；粘手：查拍子 / 后院）。
+//     四组陷阱要去的房间不一样：没有哪一间房能把四组都分开。
 //   - X 光只看得见多出来的东西（开会的小人、耳朵里的小裁判、肘里的球），别的片子都是空的。
 
 // ═══ 一、结构（引擎认的） ═══════════════════════════════════════════════════════
@@ -247,14 +250,14 @@ const R = (odd?: RacketOdd, o: Partial<RacketFacts> = {}): RacketFacts => ({
  *   fit 跑步机 · check 查拍子 · xray 片子（clear = 没东西）
  */
 export const CASES: readonly CaseDef[] = [
-  // ── 第一对：头顶冒烟（原话、全身像就分得开） ──
+  // ── 第一对：头顶冒烟（陷阱：原话一样、全身一样、推近也一样；查拍子 / 后院 / X 光分得开） ──
   {
     id: 'overheat',
     name: '发球过热',
     complaint: 'smoke',
     facts: {
-      talk: 'faster',
-      look: 'smoke-hand',
+      talk: 'smoke',
+      look: 'smoke',
       zoom: 'none',
       video: 'sparks',
       fit: 'ok',
@@ -278,9 +281,9 @@ export const CASES: readonly CaseDef[] = [
     name: '脑子里在开会',
     complaint: 'smoke',
     facts: {
-      talk: 'argue',
+      talk: 'smoke',
       look: 'smoke',
-      zoom: 'voices',
+      zoom: 'none',
       video: 'freeze',
       fit: 'ok',
       check: 'ok',
@@ -297,7 +300,7 @@ export const CASES: readonly CaseDef[] = [
     cause: '脑袋里坐了三个小人在开会',
     lesson: '冒烟、耳朵里吵：塞耳塞',
   },
-  // ── 第二对：老听见"出界！"（陷阱：原话一样、全身一样；推近 / 后院 / X 光分得开） ──
+  // ── 第二对：老听见"出界！"（陷阱：原话一样、全身一样；推近耳朵 / 脸、后院、X 光分得开） ──
   {
     id: 'referee',
     name: '耳朵里住了个小裁判',
@@ -339,14 +342,14 @@ export const CASES: readonly CaseDef[] = [
     cause: '回放看多了，眼睛自己在回放',
     lesson: '格子眼：不回放墨镜',
   },
-  // ── 第三对：拍子放不下来（原话一样；全身像分得开：手指缝的蜂蜜 / 拍框上的小脸） ──
+  // ── 第三对：拍子放不下来（陷阱：原话一样、全身一样、推近也一样；查拍子 / 后院分得开：拍子有点像主人） ──
   {
     id: 'honey',
     name: '蜂蜜手胶',
     complaint: 'stuck',
     facts: {
       talk: 'morning',
-      look: 'stuck-honey',
+      look: 'stuck',
       zoom: 'none',
       video: 'shakeoff',
       fit: 'ok',
@@ -366,7 +369,7 @@ export const CASES: readonly CaseDef[] = [
     complaint: 'stuck',
     facts: {
       talk: 'morning',
-      look: 'stuck-face',
+      look: 'stuck',
       zoom: 'none',
       video: 'dragged',
       fit: 'ok',
@@ -383,15 +386,15 @@ export const CASES: readonly CaseDef[] = [
     cause: '拍子舍不得他',
     lesson: '拍框上有脸：给它个拍套',
   },
-  // ── 第四对：右胳膊停不下来地画圈（原话、全身像就分得开：眼睛跟着转 / 没跟着转） ──
+  // ── 第四对：右胳膊停不下来地画圈（陷阱：原话一样、全身一样；推近手肘 / 脸、跑步机、X 光分得开） ──
   {
     id: 'topspin',
     name: '上旋过量',
     complaint: 'circle',
     facts: {
-      talk: 'topspin',
-      look: 'circle-eyes',
-      zoom: 'none',
+      talk: 'circle',
+      look: 'circle',
+      zoom: 'spin',
       video: 'orbit',
       fit: 'spinrun',
       check: 'ok',
@@ -412,10 +415,10 @@ export const CASES: readonly CaseDef[] = [
     name: '肘里卡了颗球',
     complaint: 'circle',
     facts: {
-      talk: 'bounce',
+      talk: 'circle',
       look: 'circle',
-      zoom: 'bump',
-      video: 'thunk',
+      zoom: 'ball',
+      video: 'orbit',
       fit: 'ok',
       check: 'ok',
       xray: 'ball',
@@ -430,15 +433,15 @@ export const CASES: readonly CaseDef[] = [
     cause: '一颗网球钻进手肘里还在弹',
     lesson: '手肘一跳一跳：倒着拍背',
   },
-  // ── 第五对：打两局就瘫（陷阱：原话一样、全身一样；推近 / 跑步机 / 查拍子分得开） ──
+  // ── 第五对：打两局就瘫（两个都简单：原话一样，全身像一眼分得开——红鼻头 + 绒疹 / 胸口的电池） ──
   {
     id: 'fuzz',
     name: '新球过敏',
     complaint: 'drain',
     facts: {
       talk: 'drain',
-      look: 'slump',
-      zoom: 'fuzz',
+      look: 'nose-fuzz',
+      zoom: 'none',
       video: 'droop',
       fit: 'sneeze',
       check: 'fluff',
@@ -460,8 +463,8 @@ export const CASES: readonly CaseDef[] = [
     complaint: 'drain',
     facts: {
       talk: 'drain',
-      look: 'slump',
-      zoom: 'battery',
+      look: 'battery',
+      zoom: 'none',
       video: 'droop',
       fit: 'lowbatt',
       check: 'ok',
