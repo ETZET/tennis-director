@@ -30,13 +30,26 @@ import { clinicRoom } from '../sets';
 import { DATA_ICON, GIVE_ICON, ITEM_ICON, registerClinicPlayIcons } from './icons';
 import { lessonFor, portraitFor, surgeryFor, URGENT_LOOK, xrayFor } from './looks';
 import { itemMesh } from './props';
+import { bankStage } from './stage-bank';
+import { boardStage } from './stage-board';
 import { type BuildCard, buildStage, type Plan } from './stage-build';
 import type { Joint, LessonResult } from './stage-lesson';
 import { lessonStage } from './stage-lesson';
+import { paperStage } from './stage-paper';
 import { type SurgeryResult, surgeryStage } from './stage-surgery';
 import { tabletStage } from './stage-tablet';
 import { type XrayShot, xrayStage } from './stage-xray';
-import { checkStage, fitStage, portraitStage, type StageDeps, shelfStage, videoStage } from './stages';
+import {
+  checkStage,
+  fitStage,
+  type LookSwap,
+  portraitStage,
+  type React,
+  type ReactOut,
+  type StageDeps,
+  shelfStage,
+  videoStage,
+} from './stages';
 import {
   CHEER_TITLE,
   dayTitle,
@@ -50,6 +63,7 @@ import {
   PROBE_NAME,
   RING,
   ROOM_NAME,
+  reactLine,
   SAY_LINE,
   SURGEON,
   TABLET_SETTLED,
@@ -168,19 +182,19 @@ const GLYPHS: Record<string, readonly string[]> = {
   ],
 };
 
-/** 扩建图纸：门诊楼 1F 的平面（照 clubvista/map-clinic.ts：北排器材库、穿线间、两间空的；中排诊室、体能室、理疗室、楼梯；南边大堂） */
+/** 扩建图纸：门诊楼 1F 的平面（照 clubvista/map-clinic.ts 第 3 轮：北排 空 a · 穿线间 · 理疗室 · 空 b；中排 体能室 · 诊室 · 器材库 · 楼梯；南边大堂） */
 const PLAN_CLINIC: Plan = {
   cols: 4,
   rows: 3.6,
   rooms: [
-    { id: 'store', x: 0, y: 0, w: 1, h: 1, mark: 'store' },
+    { id: 'slot-a', x: 0, y: 0, w: 1, h: 1, kind: 'slot' },
     { id: 'string', x: 1, y: 0, w: 1, h: 1, mark: 'string' },
-    { id: 'slot-a', x: 2, y: 0, w: 1, h: 1, kind: 'slot' },
+    { id: 'physio', x: 2, y: 0, w: 1, h: 1, mark: 'physio' },
     { id: 'slot-b', x: 3, y: 0, w: 1, h: 1, kind: 'slot' },
     { id: 'hall', x: 0, y: 1, w: 4, h: 0.5, kind: 'hall' },
-    { id: 'exam', x: 0, y: 1.5, w: 1, h: 1, mark: 'exam' },
-    { id: 'fit', x: 1, y: 1.5, w: 1, h: 1, mark: 'fit' },
-    { id: 'physio', x: 2, y: 1.5, w: 1, h: 1, mark: 'physio' },
+    { id: 'fit', x: 0, y: 1.5, w: 1, h: 1, mark: 'fit' },
+    { id: 'exam', x: 1, y: 1.5, w: 1, h: 1, mark: 'exam' },
+    { id: 'store', x: 2, y: 1.5, w: 1, h: 1, mark: 'store' },
     { id: 'stairs', x: 3, y: 1.5, w: 1, h: 1, kind: 'hall' },
     { id: 'lobby', x: 0, y: 2.5, w: 4, h: 1.1, kind: 'hall', mark: 'desk' },
   ],
@@ -271,13 +285,12 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     manual: () => sp('clinic', 'store-manual', [6.25, 11.2]),
     shelf: (L: 'A' | 'B' | 'C') => sp('clinic', `store-shelf-${L.toLowerCase()}`, [3.25, 4.3]),
     fridge: () => sp('clinic', 'store-fridge', [7.55, 6.2]),
-    /** 打气筒挂在器材库东墙上（冰柜南边、门口里面；北边挨着 C 架，点打气筒会点成货架）：MAP 还没摆打气筒的摆件，演出层自己挂一个 */
-    pump: (): V2 => {
-      const f = sp('clinic', 'store-fridge', [7.55, 6.2]);
-      return [f[0] + 0.85, f[1] + 2.0];
-    },
+    /** 打气筒前站的地方（MAP-3 的锚点 store-pump；摆件 clinic2-pump 在它东边 0.9 米的墙上） */
+    pump: () => sp('clinic', 'store-pump', [24.6, 15.4]),
     stairs: () => sp('clinic', 'stairs', [28.8, 19.3]),
     wait: (i: number) => sp('clinic', `wait-${i + 1}`, [2.92 + i * 0.63, 20.2]),
+    /** 诊室门口（大堂这一侧）：开局 / 醒来站这儿，病人进门时门里亮一下。MAP-3 把 start 放在诊室南门口了 */
+    examDoor: () => spot('clinic', 'exam-door') ?? sp('clinic', 'start', [8.0, 20.6]),
   };
 
   // ── 场景里的东西（摆好的资产，按 id 找；钩子：叫号牌 setNumber、平板 setAlert、摄像机 setRec、小黑板 setNew）──
@@ -288,15 +301,6 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
   const boardObj = placed('clinic', 'clinic-coach-board');
   const hook = (o: THREE.Object3D | null, k: string, ...a: unknown[]) =>
     (o?.userData[k] as ((...x: unknown[]) => void) | undefined)?.(...a);
-  // 打气筒：器材库墙上挂一个（演出层摆的，MAP 补摆件以后去掉）
-  const pumpObj = itemMesh(ctx, 'pump');
-  pumpObj.scale.setScalar(1.2);
-  {
-    const p = C.pump();
-    pumpObj.position.set(p[0], B.clinic.groundAt(p[0], p[1]) + 0.55, p[1]);
-    pumpObj.rotation.y = -Math.PI / 2;
-    B.clinic.root.add(pumpObj);
-  }
 
   // ── 人 ──
   const pts = new Map<string, Pt>();
@@ -447,20 +451,39 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
   }
   const dale = staff('dale', 'clinic', C.dale(), 0);
   const surgeonAt = sp('clinic2f', 'surgery-surgeon', [7, 6]);
-  const surgeon = staff('gloria', 'clinic2f', surgeonAt, spotYaw('clinic2f', 'surgery-surgeon'));
+  /**
+   * 外科医生（格洛丽亚）在手术台边：穿手术服那一身（MAP-3 的 clinic2-scrubs：绿帽、手术绿上衣 / 长裤、白鞋、浅蓝口罩）。
+   * 只在 surgery-surgeon 这儿这样穿（她在别处还是演员表的那身）；名字照旧叫 clinic:gloria（名字牌、说话框写她），
+   * 记上 castId，演员表扫场景时不把她绑成随机客人、换装。肤色按她的演员表长相挑深浅两档。建不出来 = 照旧穿她自己的
+   */
+  const surgeon = (() => {
+    const yaw = spotYaw('clinic2f', 'surgery-surgeon');
+    const skin = host.cast?.person('gloria')?.look.skin;
+    const o = deps.asset('clinic2-scrubs', skin === 'brown' || skin === 'deep' || skin === 'olive' ? 1 : 0);
+    if (!o) return staff('gloria', 'clinic2f', surgeonAt, yaw);
+    o.name = 'clinic:gloria';
+    o.userData.castId = 'gloria';
+    o.userData.castDressed = 'gloria';
+    o.position.set(surgeonAt[0], B.clinic2f.groundAt(surgeonAt[0], surgeonAt[1]), surgeonAt[1]);
+    o.rotation.y = yaw;
+    o.userData.pose?.('idle');
+    B.clinic2f.root.add(o);
+    return o;
+  })();
+  // 前台（第 2 轮）：柜台后面站一个人（健身房前台布莱斯借来），存支票、收盘那句话由他说（说话框左上写得出是谁）
+  const clerk = staff('bryce', 'clinic', C.desk(), spotYaw('clinic', 'desk'));
+  // 每句都有说话的人（第 2 轮）：老教练、外科医生的话从他们本人嘴里出（说话框左上写名字），不再借总监的嘴
   const daleSay = (text: string) => {
-    if (
-      dale &&
-      here() === 'clinic' &&
-      dale.position.distanceTo(new THREE.Vector3(play.state().x, dale.position.y, play.state().z)) < 9
-    )
-      sayLong(dale, text, 's6-lesson');
-    else sayLong(host.director, text, 's6-dale');
+    if (dale) sayLong(dale, text, 's6-lesson');
   };
   const surgeonSay = (text: string) => {
-    if (surgeon && here() === 'clinic2f') sayLong(surgeon, text, '?');
-    else sayLong(host.director, text, '?');
+    if (surgeon) sayLong(surgeon, text, '?');
   };
+  const clerkSay = (text: string, mood = 'clinic-cheque') => {
+    if (clerk) sayLong(clerk, text, mood);
+  };
+  /** 系统提示（拿到了片子、平板没新东西）：不进说话框，钱下面一行图标小提示 */
+  const hint = (name: string, icon: string) => host.done(name, 0, { icon });
 
   // ── 楼：按纯层的 rooms(g) 摆房间（开局、读档、下单、开张都调一次） ──
   function applyRooms() {
@@ -513,6 +536,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
         seatOf.delete(v.n);
         walk(p, C.exam(), examRest());
         hook(callBoard, 'setNumber', CL.CALL0 + v.n);
+        callFx();
       }
     }
     for (const w of s.waiting) {
@@ -535,6 +559,9 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
         p.obj.userData.setProp?.(null);
         if (here() === 'clinic') sayLong(p.obj, TXT.urgent[u.kind], 'zzz');
       }
+      // 纸片人：打气以前世界里画成扁的一张纸（脚那头卷成一卷），打完气鼓回来
+      const up = pts.get(k);
+      if (up) setFlat(up, u.kind === 'flat' && !u.got.includes('pump'));
     }
     const rc = s.recovering;
     if (rc) {
@@ -553,16 +580,58 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       // 不在名单上了：看完 / 等不及 / 交给老教练了 → 走出去
       const p = pts.get(k);
       if (!p) continue;
+      setFlat(p, false);
       rekey(p, `out:${k}`);
       leave(p.key);
     }
+  }
+
+  // ── 急的纸片人：世界里扁的（第 2 轮：lead 复验时世界里画的是普通人）──
+  const paperOf = new WeakMap<THREE.Object3D, THREE.Object3D>();
+  /** 一张纸：奶白的纸身子（印着他衣服颜色的一块）、圆脑袋、脚那头卷成一卷；躺在床面上（床长边沿 z） */
+  function paperDoll(who: string): THREE.Object3D {
+    const g = new THREE.Group();
+    g.name = 'clinic-paper';
+    const look = host.cast?.person(who)?.look as { shirt?: string } | undefined;
+    const paper = ctx.mat('clothWhite', { ramp: [0xfffaf0, 0xf0e6d6, 0xa89cae], lightUp: 1, bands: [-2, -1.5] });
+    const ink = ctx.mat('clothWhite', { ramp: [0x8a7aa8, 0x6a5a88, 0x3c3460], bands: [-2, -1.5] });
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+      const me = new THREE.Mesh(geo, m);
+      me.position.set(x, y, z);
+      ctx.mats.prepare(me, { cast: false });
+      g.add(me);
+      return me;
+    };
+    // 纸身子（扁）+ 衣服那一块 + 脑袋
+    add(new THREE.BoxGeometry(0.5, 0.02, 1.0), paper, 0, 0, -0.15);
+    add(new THREE.BoxGeometry(0.4, 0.025, 0.42), ink, 0, 0.004, -0.2);
+    add(new THREE.CylinderGeometry(0.15, 0.15, 0.025, 12), paper, 0, 0.004, -0.78);
+    // 脚那头卷成一卷
+    add(new THREE.CylinderGeometry(0.11, 0.11, 0.52, 10).rotateZ(Math.PI / 2), paper, 0, 0.1, 0.42);
+    g.userData.shirt = look?.shirt ?? null;
+    return g;
+  }
+  function setFlat(p: Pt, flat: boolean) {
+    let paper = paperOf.get(p.obj);
+    if (flat && !paper) {
+      paper = paperDoll(p.who);
+      paperOf.set(p.obj, paper);
+      // 床面高（照 lie 的座高）：纸贴在床上
+      paper.position.y = (p.rest?.lie ?? 0.75) + 0.03;
+      p.obj.add(paper);
+    }
+    if (!paper) return;
+    paper.visible = flat;
+    for (const c of p.obj.children) if (c !== paper) c.visible = !flat;
+    p.obj.userData.flat = flat;
   }
 
   // ── 头顶标记、窄条、钩子（每帧）──
   const onHere = (p: Pt | null | undefined): p is Pt => !!p && p.map === here();
   function marks() {
     const s = st();
-    const idle = !host.staged();
+    // 一幕开着、圆环开着（第 2 轮：圈开着时藏掉 "!"）都不冒
+    const idle = !host.staged() && !host.kit2.ringOpen();
     const v = s.visit;
     const vp = v ? ptOf(v.n) : null;
     host.attention.mark('clinic:visit', idle && onHere(vp) && vp.mode !== 'walk' ? vp.obj : null, '!', {
@@ -610,10 +679,10 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       const s = st();
       const v = s.visit;
       const vp = v ? ptOf(v.n) : null;
-      if (onHere(vp) && near(vp.obj)) return () => goTo(vp.obj, () => tapVisit());
+      if (onHere(vp) && near(vp.obj)) return () => goBeside(vp.obj, () => tapVisit());
       const u = s.urgent;
       const up = u ? pts.get(`ug:${u.n}`) : null;
-      if (onHere(up) && near(up.obj)) return () => goTo(up.obj, () => urgentRing(up));
+      if (onHere(up) && near(up.obj)) return () => goBeside(up.obj, () => urgentRing(up));
       for (const [k, p] of pts)
         if (k.startsWith('ty:') && onHere(p) && near(p.obj)) return () => goTo(p.obj, () => thank(k));
       if (here() === 'clinic2f' && surgeon && near(surgeon)) return () => goTo(surgeon, surgeonRing);
@@ -626,7 +695,73 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
   });
   /** 点了远处的人：总监先走到他跟前（2.2 米内）再做 */
   function goTo(o: THREE.Object3D, fn: () => void) {
-    if (!play.approach({ at: () => o.getWorldPosition(new THREE.Vector3()), radius: 2.2 }, fn)) fn();
+    const go = once(fn);
+    if (!play.approach({ at: () => o.getWorldPosition(new THREE.Vector3()), radius: 2.2 }, go)) go();
+    else watchArrive(go, () => o.getWorldPosition(new THREE.Vector3()));
+  }
+  /** 只做一次 */
+  function once(fn: () => void): (() => void) & { done(): boolean } {
+    let fired = false;
+    const f = () => {
+      if (fired) return;
+      fired = true;
+      fn();
+    };
+    return Object.assign(f, { done: () => fired });
+  }
+  /**
+   * 走过去的保险：寻路停下了（站住 0.75 秒）、离他 3.2 米内，"到了"那一下却没来（终点被挪到够不着的地方）——照样接着做。
+   * 中途手指按住别处走开了（停在远处）= 不做
+   */
+  function watchArrive(go: (() => void) & { done(): boolean }, at: () => THREE.Vector3) {
+    let n = 0;
+    let still = 0;
+    const id = setInterval(() => {
+      n++;
+      if (go.done() || n > 60 || host.staged()) {
+        clearInterval(id);
+        return;
+      }
+      const ps = play.state();
+      still = ps.speed < 0.05 ? still + 1 : 0;
+      const q = at();
+      if (still >= 3 && Math.hypot(ps.x - q.x, ps.z - q.z) < 3.2) {
+        clearInterval(id);
+        go();
+      }
+    }, 250);
+  }
+  /**
+   * 点病人 / 急的：总监走到他东边或西边约 1.2 米（挑离自己近、走得到的那边）再出圆环，不站正南挡住他（第 2 轮）。
+   * 站的点先找好（导航上空着、走得到），到了一定接着做：lead 复验时急的那位躺在床上，"走到够得着"的点落在床里，
+   * 寻路挪到了南墙外的走廊上，到了也不算够着，圆环一直不出
+   */
+  function goBeside(o: THREE.Object3D, fn: () => void) {
+    const q = o.getWorldPosition(new THREE.Vector3());
+    const me = play.state();
+    const dx = me.x - q.x;
+    const dz = me.z - q.z;
+    const face = once(() => {
+      play.face(q.x, q.z);
+      fn();
+    });
+    // 已经在他身边、不挡着他（在他东西两侧，或者在他北边）
+    if (Math.hypot(dx, dz) < 2.0 && (Math.abs(dx) >= 0.8 || dz < -0.2)) return face();
+    const N = play.nav;
+    const order = dx <= 0 ? [-1, 1] : [1, -1];
+    for (const sx of order)
+      for (const oz of [0, 0.5, -0.5]) {
+        const f = N.nearestFree(q.x + sx * 1.2, q.z + oz, 0.5);
+        if (!f || Math.hypot(f[0] - q.x, f[1] - q.z) > 1.9 || Math.abs(f[0] - q.x) < 0.7) continue;
+        if (!N.findPath(me.x, me.z, f[0], f[1])) continue;
+        const at = new THREE.Vector3(f[0], q.y, f[1]);
+        if (play.approach({ at: () => at, radius: 0.45, stand: () => [f[0], f[1]] }, face)) {
+          watchArrive(face, () => q);
+          return;
+        }
+      }
+    // 两边都站不了：走到够得着
+    goTo(o, fn);
   }
   function approach(map: MapId, at: V2, fn: () => void, radius = 1.4) {
     if (here() !== map) return;
@@ -699,35 +834,22 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     const c = CL.caseOf(v);
     const first = !v.seen.includes('talk');
     if (v.repeat && first && v.back) {
-      // 复诊纸：上回给了什么（✗）、他现在怎么样、退的钱（第 0 条：只写纸上的事实）
+      // 复诊纸（STAGES-2 的那一幕）：上回给了什么（红笔划掉）、他现在怎么样、退的支票（撕成两半）（第 0 条：只写纸上的事实）
       host.kit2.ringClose();
-      const worse = c.worse?.[v.back.cure];
-      await host.closeup({
-        f: 'clinic',
-        surface: 'paper',
-        title: `${nameZh(v.who)} · 复诊`,
-        icon: 'cl-test',
-        items: [
-          {
-            kind: 'row',
-            icon: GIVE_ICON[v.back.cure] ?? 'give',
-            text: `上回：${GIVE_NAME[v.back.cure] ?? '—'}`,
-            bad: true,
-          },
-          ...(worse
-            ? [{ kind: 'row' as const, icon: 'cl-d-look', text: WORSE_LINE[worse].replaceAll('*', ''), bad: true }]
-            : []),
-          { kind: 'rule' },
-          {
-            kind: 'row',
-            icon: 'clinic-cheque',
-            text: '支票退了',
-            value: `−${CL.chequeOf(v.back.cure, st().tier)}`,
-            bad: true,
-          },
-          { kind: 'row', icon: 'clock', text: '这几天的场退了', value: `−${CL.CANCEL_FEE}`, bad: true },
-        ],
-      });
+      const worse = v.back.cure ? c.worse?.[v.back.cure] : undefined;
+      await host.stage(
+        paperStage(deps, {
+          who: v.who,
+          name: nameZh(v.who),
+          last: v.back.cure
+            ? [{ id: v.back.cure, label: GIVE_NAME[v.back.cure] ?? '—', icon: GIVE_ICON[v.back.cure] ?? 'give' }]
+            : [],
+          now: worse
+            ? { text: WORSE_LINE[worse].replaceAll('*', ''), face: 'dizzy' }
+            : { text: TXT.repeat, face: 'sad' },
+          refund: v.refund ?? (v.back.cure ? CL.chequeOf(v.back.cure, st().tier, c) : 0),
+        }),
+      );
       CL.probe(g, 'talk');
       sayLong(p.obj, worse ? WORSE_LINE[worse] : TXT.repeat, 'sad');
       later(() => sayLong(p.obj, talkLine(c), 'sad'), 3800);
@@ -735,10 +857,18 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       return;
     }
     CL.probe(g, 'talk');
-    // 回来的人（又犯了 / 带新毛病 / 上下一次课）：第一句先提上回（他记得你）
-    if (first && (v.why === 'relapse' || v.why === 'new' || v.why === 'course')) {
-      sayLong(p.obj, TXT.back(v.why, c, v.back), v.why === 'new' ? 'happy' : 'sad');
-      if (v.why !== 'course') later(() => sayLong(p.obj, talkLine(c), 'sad'), 3800);
+    // 回来的人（又犯了 / 带新毛病 / 上下一次课 / 等的那间房开张了）：第一句先提上回（他记得你）
+    if (first && (v.why === 'relapse' || v.why === 'new' || v.why === 'course' || v.why === 'room')) {
+      sayLong(p.obj, TXT.back(v.why, c, v.back, v.room), v.why === 'new' || v.why === 'room' ? 'happy' : 'sad');
+      // 又犯了：上回那样管了几天（SIM-2 的 lasted = 今天 − 上回那天）
+      const lasted = v.why === 'relapse' && v.back?.cure ? g.s.clock.day - v.back.day : 0;
+      let t = 3800;
+      if (lasted > 0 && v.back) {
+        const nm = GIVE_NAME[v.back.cure] ?? '';
+        later(() => sayLong(p.obj, TXT.lasted(nm, lasted), 'sad'), t);
+        t += 3800;
+      }
+      if (v.why !== 'course') later(() => sayLong(p.obj, talkLine(c), 'sad'), t);
       return;
     }
     sayLong(p.obj, talkLine(c), c.complaint === 'drain' ? 'tired' : 'sad');
@@ -879,14 +1009,15 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     if (!got) return; // ✕ 了：他还在那儿等着，再点一次机器接着来
     pending = null;
     backToExam(v.n);
-    host.say(host.director, `拿到了*${PROBE_NAME[t]}*`, 'note');
+    // 系统提示不进说话框（第 2 轮）：钱下面一行图标小提示
+    hint(PROBE_NAME[t], DATA_ICON[t] ?? 'note');
   }
 
   // ── 老教练的平板（诊室桌上）：一叠查到的拖到屏上，它只说下一步 ──
   async function openTablet() {
     const v = CL.visit(g);
     if (!v) {
-      sayLong(tabletObj ?? host.director, TXT.noData, 'cl-tablet');
+      hint(TXT.noData, 'cl-tablet');
       return;
     }
     const av = CL.available(g);
@@ -898,6 +1029,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
         entered: v.entered.map(card),
         enter: (ids) => {
           const a = CL.enter(g, ids as CL.ProbeId[]) ?? CL.advise(v, CL.available(g));
+          // 陷阱那一对：纯层（SIM-2）的 advise 问完就把 step 定在分得开的那间房（后院 / 体能室 / 穿线间 / 影像室），平板照它说去哪
           // 只说下一步；查够了只说"该你拿主意了"，不说是什么、给什么（用户 2026-11-29 定）
           return a.settled ? TABLET_SETTLED : a.step ? tabletNext(a.step) : TABLET_SETTLED;
         },
@@ -965,7 +1097,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
         return undefined;
       }),
       item('clinic:g-say', 'cl-say', RING.say, () => {
-        later(() => sayCure());
+        later(() => void sayCure());
         return undefined;
       }),
     ];
@@ -1002,29 +1134,61 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     ]);
   }
   /**
-   * 给了（纯层 treat）以后：完成那一下（"看完了 + 支票"，他当面一句）、他走。
-   * need（没片子 / 恢复床有人 / 后院有人）：纯层发 need 事件，那边说话；这里返回 null
+   * 给对给错他身上怎么变（第 2 轮：反馈靠身体不靠字）：照纯层 treat 结果的 react——
+   * ease（线索消退一点）/ same（线索不动）/ odd（冒出一点"给错了"那一栏的怪样子）
    */
-  function given(n: number, cure: CL.CureId, line: string, o: { ok?: boolean; stay?: boolean } = {}): CL.Treat | null {
-    const r = CL.treat(g, cure, o.ok === undefined ? {} : { ok: o.ok });
+  const reactOf = (r: CL.Treat): React => r.react;
+  /** 他当面那一句：两池（ease 安心、same / odd 犹豫），按人和给法挑，不按来访序号轮着取 */
+  const lineFor = (v: CL.Visit, cure: CL.CureId, react: React) => reactLine(react === 'ease', `${v.who}:${cure}`);
+  /** 给错了冒出来的样子（复诊时那一身：looks.ts 的 WORSE_LOOK；纯层 treat 的 odd 就是这个键） */
+  const worseSwap = (v: CL.Visit, cure: CL.CureId): LookSwap | null => {
+    const w = CL.caseOf(v).worse?.[cure];
+    if (!w) return null;
+    const L = portraitFor(CL.caseOf(v).id, { worse: w, racket: v.facts });
+    return { clues: L.clues, expr: L.expr };
+  };
+  /** 纯层 treat：need（没片子 / 恢复床有人 / 后院有人）= null（纯层发 need 事件，那边说话） */
+  function treatNow(cure: CL.CureId, ok?: boolean): { r: CL.Treat; react: React; line: string; n: number } | null {
+    const v = CL.visit(g);
+    if (!v) return null;
+    const r = CL.treat(g, cure, ok === undefined ? {} : { ok });
     if (!r || CL.isNeed(r)) return null;
+    const react = reactOf(r);
+    return { r, react, line: lineFor(v, cure, react), n: v.n };
+  }
+  /**
+   * 给了以后：完成那一下（"看完了 + 支票"，他当面一句；框里的旧话先清掉）、他走。stay = 他还要去别处（理疗床、后院、恢复床）
+   */
+  function cheerGiven(n: number, r: CL.Treat, line: string, stay = false) {
+    host.kit2.talkClear();
     // UI 第 1 条：一个 cheer（标题一律"看完了"，第 0 条），他那句只在 cheer 里出一次
     host.kit2.cheer({
       title: CHEER_TITLE,
       ...(r.cheque > 0 ? { amount: r.cheque, unit: 'clinic-cheque' } : {}),
       line,
     });
-    if (!o.stay) {
+    if (!stay) {
       keep.add(`pt:${n}`);
       later(() => leaveVisit(n), 1600);
     } else later(sync, 50);
-    return r;
   }
-  const okLine = (n: number) => TXT.ok[n % TXT.ok.length];
+  /** treat + 完成那一下（line 不给 = 按对错从两池里挑） */
+  function given(
+    n: number,
+    cure: CL.CureId,
+    line: string | null,
+    o: { ok?: boolean; stay?: boolean } = {},
+  ): CL.Treat | null {
+    const t = treatNow(cure, o.ok);
+    if (!t || t.n !== n) return null;
+    cheerGiven(n, t.r, line ?? t.line, o.stay);
+    return t.r;
+  }
+  /** 递东西那一幕：东西放在画面下方的托盘上，拖到他身上 = 给了（纯层这一下就算），他身上当场反应，一会儿收场 */
   async function giveStage(v: CL.Visit, h: Held) {
     const cure = h.cure;
     if (!cure) return;
-    let said = '';
+    let done: { r: CL.Treat; line: string } | null = null;
     const L = lookOf(v);
     await host.stage(
       portraitStage(deps, {
@@ -1035,18 +1199,22 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
         clues: L.clues,
         racket: L.racket,
         expr: L.expr,
+        swap: { odd: worseSwap(v, cure) },
         give: {
           item: h.item,
-          give: () => {
-            said = okLine(v.n);
-            return said;
+          give: (): ReactOut => {
+            const t = CL.visit(g)?.n === v.n ? treatNow(cure) : null;
+            if (!t) return { line: '……', react: 'same' };
+            done = { r: t.r, line: t.line };
+            return { line: t.line, react: t.react };
           },
         },
       }),
     );
-    if (!said || CL.visit(g)?.n !== v.n) return;
+    const d = done as { r: CL.Treat; line: string } | null;
+    if (!d) return;
     usedItem();
-    given(v.n, cure, said);
+    cheerGiven(v.n, d.r, d.line);
   }
   /** 理疗床：他躺上去（理疗师在旁边），一会儿自己走 */
   function toBed(cure: 'icepack' | 'pat') {
@@ -1054,7 +1222,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     const p = v ? ptOf(v.n) : null;
     if (!v || !p) return;
     const n = v.n;
-    if (!given(n, cure, TXT.physio, { stay: true })) return;
+    if (!given(n, cure, null, { stay: true })) return;
     rekey(p, `sit:${n}`);
     host.attention.mark('clinic:visit', null);
     goVia(p, 'clinic', C.bed1(), { yaw: spotYaw('clinic', 'physio-bed-1'), lie: 0.75 }, () =>
@@ -1067,12 +1235,38 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       }, 9000),
     );
   }
-  /** 说一句（"抱着拍子睡"）：总监当面说，他记下 */
-  function sayCure() {
+  /**
+   * 说一句（"抱着拍子睡"）：先切到当面——他看着你，底下是你要说的那句；按 ✓ 才算说了（纯层这一下才 treat），
+   * 他身上当场反应 + 一句，收场。✕ = 没说
+   */
+  async function sayCure() {
     const v = CL.visit(g);
     if (!v) return;
-    sayLong(host.director, SAY_LINE, 'note');
-    later(() => given(v.n, 'bedtime', okLine(v.n + 1)), 900);
+    let done: { r: CL.Treat; line: string } | null = null;
+    const L = lookOf(v);
+    await host.stage(
+      portraitStage(deps, {
+        who: v.who,
+        name: nameZh(v.who),
+        facts: v.facts,
+        hurt: false,
+        clues: L.clues,
+        racket: L.racket,
+        expr: L.expr,
+        swap: { odd: worseSwap(v, 'bedtime') },
+        say: {
+          line: SAY_LINE,
+          commit: (): ReactOut => {
+            const t = CL.visit(g)?.n === v.n ? treatNow('bedtime') : null;
+            if (!t) return { line: '……', react: 'same' };
+            done = { r: t.r, line: t.line };
+            return { line: t.line, react: t.react };
+          },
+        },
+      }),
+    );
+    const d = done as { r: CL.Treat; line: string } | null;
+    if (d) cheerGiven(v.n, d.r, d.line);
   }
   /** 安静室：他进去坐一会儿，自己走 */
   function toRoom(kind: 'quiet') {
@@ -1082,7 +1276,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     if (!v || !p || !s) return;
     const n = v.n;
     const use = spot(slotMap(s), `slot-${s}-use`);
-    if (!given(n, kind, TXT.physio, { stay: true })) return;
+    if (!given(n, kind, null, { stay: true })) return;
     rekey(p, `sit:${n}`);
     host.attention.mark('clinic:visit', null);
     if (use)
@@ -1139,7 +1333,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     // 改好了没有（调用方判，stages.md）：歪的那个关节回到标准 4 厘米以内，别的没被拖歪
     const others = (Object.keys(got.err) as Joint[]).filter((j) => j !== fault.joint);
     const ok = got.err[fault.joint] < 0.05 && others.every((j) => got.err[j] < 0.08);
-    const t = given(v.n, 'lesson', TXT.ok[(v.n + 2) % TXT.ok.length], { ok, stay: true });
+    const t = given(v.n, 'lesson', null, { ok, stay: true });
     // 上完一次他还在后院练一会儿（LESSON_HOLD），坐到场边长椅上，然后走
     const p = ptOf(v.n);
     if (t && p) {
@@ -1261,8 +1455,15 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
   };
   function windowTalk() {
     greeted = storeKey();
-    sayLong(keeperObj(), TXT.keeper, 'cup');
+    // 只有真有人站在窗口里才说（没人 = 不说：说话框里每句都要有说话的人）
+    const k = keeperObj();
+    if ((k as THREE.Object3D).isObject3D) {
+      keeperSet.add(k as THREE.Object3D);
+      sayLong(k, TXT.keeper, 'cup');
+    }
   }
+  /** 窗口里管器材的人（说话框的门放行他） */
+  const keeperSet = new WeakSet<THREE.Object3D>();
   async function openManual() {
     await host.closeup({
       f: 'clinic',
@@ -1310,46 +1511,35 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
   // ── 小黑板（理疗室北墙：老教练的经验）──
   async function openBoard() {
     const ls = CL.lessons(g);
+    // 新的那条（上次看了以后才学到的）：手当场写、钉一枚黄图钉
+    const fresh = st().lessons.length > boardRead ? ls[ls.length - 1]?.id : undefined;
     boardRead = st().lessons.length;
-    await host.closeup({
-      f: 'clinic',
-      surface: 'machine',
-      title: '小黑板',
-      icon: 's6-lesson',
-      items: ls.length
-        ? ls.map((c) => ({ kind: 'row' as const, icon: GIVE_ICON[CL.rightCures(c)[0]] ?? 'give', text: c.lesson }))
-        : [{ kind: 'row', icon: 's6-lesson', text: '……' }],
-    });
+    await host.stage(
+      boardStage(deps, {
+        rows: ls.map((c) => ({ id: c.id, text: c.lesson, icon: GIVE_ICON[CL.rightCures(c)[0]] ?? 'give' })),
+        ...(fresh ? { fresh } : {}),
+      }),
+    );
   }
 
-  // ── 存支票（前台）──
+  // ── 存支票（前台）：STAGES-2 的存支票那一幕（柜台上那一叠拖进存款机的槽；张数 = 今天治了几位），也替代收盘发票 ──
   async function bank() {
     const cs = CL.cheques(g);
-    const staffAt = W('clinic', C.desk(), 1.6).add(new THREE.Vector3(0, 0, -1.2));
-    if (!cs.length) {
-      sayLong(staffAt, '没有支票呀', '?');
-      return;
-    }
-    sayLong(staffAt, TXT.bankAsk, '?');
-    const r = await host.closeup({
-      f: 'clinic',
-      surface: 'counter',
-      title: '前台 · 存支票',
-      icon: 'clinic-cheque',
-      items: [
-        ...cs.map((c) => ({ kind: 'row' as const, icon: 'clinic-cheque', text: nameZh(c.who), value: c.amount })),
-        // 一叠支票一起拖（一张一张拖，支票多了点不完）
-        { kind: 'drag' as const, id: 'all', icon: 'clinic-cheque' },
-      ],
-      zone: { icon: 'coin', text: '存' },
-      auto: true,
-    });
-    if (!r.taken.includes('all')) return;
-    const sum = CL.deposit(
-      g,
-      cs.map((c) => c.n),
+    let sum = 0;
+    await host.stage(
+      bankStage(deps, {
+        checks: cs.map((c) => ({ id: String(c.n), who: nameZh(c.who), amount: c.amount })),
+        balance: g.s.cash,
+        // 支票进槽那一下：真去存（之后 ✕ 收也算存了）
+        deposit: () => {
+          sum = CL.deposit(
+            g,
+            cs.map((c) => c.n),
+          );
+        },
+      }),
     );
-    sayLong(staffAt, `${TXT.bankDone}：${sum}`, 'coin');
+    if (sum) clerkSay(`${TXT.bankDone}：${sum}`, 'coin');
   }
 
   // ── 扩建：待建牌 / 楼梯口的牌子 → 图纸那一幕 ──
@@ -1450,10 +1640,13 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       sayLong(p.obj, TXT.wrongItem, '?');
       return;
     }
-    if (r.done)
-      // 救下来了：同样"看完了"那一下（UI 第 2 条），他当面一句
-      host.kit2.cheer({ title: CHEER_TITLE, amount: CL.AID_CHEQUE, unit: 'clinic-cheque', line: TXT.aidDone });
+    if (r.done) aidCheer();
     else sayLong(p.obj, TXT.aidOk, 'happy');
+  }
+  /** 救下来了：同样"看完了"那一下（UI 第 2 条），他当面一句；框里的旧话先清掉 */
+  function aidCheer() {
+    host.kit2.talkClear();
+    host.kit2.cheer({ title: CHEER_TITLE, amount: CL.AID_CHEQUE, unit: 'clinic-cheque', line: TXT.aidDone });
   }
   async function aidStage(it: CL.Item) {
     const u = CL.urgent(g);
@@ -1468,11 +1661,14 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
         clues: URGENT_LOOK.clues,
         racket: null,
         expr: URGENT_LOOK.expr,
+        // 打对了（打气筒）：当场鼓回来（纸片人换回一个人）；不对的东西：不动
+        swap: { ease: { clues: [], expr: 'blank' } },
         give: {
           item: it,
-          give: () => {
+          give: (): ReactOut => {
             r = CL.aid(g, it);
-            return r?.done ? TXT.aidDone : r?.ok ? TXT.aidOk : TXT.wrongItem;
+            const line = r?.done ? TXT.aidDone : r?.ok ? TXT.aidOk : TXT.wrongItem;
+            return { line, react: r?.ok ? 'ease' : 'same' };
           },
         },
       }),
@@ -1480,8 +1676,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     const res = r as { done: boolean; ok: boolean } | null;
     if (!res) return;
     if (res.ok) usedItem();
-    if (res.done)
-      host.kit2.cheer({ title: CHEER_TITLE, amount: CL.AID_CHEQUE, unit: 'clinic-cheque', line: TXT.aidDone });
+    if (res.done) aidCheer();
   }
 
   // ── 第二天道谢 / 经验 ──
@@ -1573,13 +1768,14 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       (L): Thing => ({
         id: `clinic:shelf-${L}`,
         map: 'clinic',
+        // 点货架的上半截（MAP-3 以后站的地方就在货架正南：点下层会点在总监身上）
         at: at(
           'clinic',
           () => {
             const s = C.shelf(L);
-            return [s[0], s[1] - 0.4];
+            return [s[0], s[1] - 0.9];
           },
-          0.35,
+          1.3,
         ),
         stand: () => C.shelf(L),
         radius: 1.3,
@@ -1594,14 +1790,15 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       map: 'clinic',
       at: at(
         'clinic',
+        // 冰柜门面（站的地方往东 0.5 米）：MAP-3 以后冰柜挨着 C 架，按得太靠里，站在冰柜前动作键会挑成 C 架
         () => {
           const f = C.fridge();
-          return [f[0] + 0.9, f[1]];
+          return [f[0] + 0.5, f[1]];
         },
-        0.8,
+        1.1,
       ),
       stand: () => C.fridge(),
-      radius: 1.3,
+      radius: 1.6,
       label: '冰柜',
       priority: 3,
       onTap: () => void holdItem('icecover'),
@@ -1610,12 +1807,14 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     {
       id: 'clinic:pump',
       map: 'clinic',
-      at: () => pumpObj.getWorldPosition(new THREE.Vector3()),
-      stand: () => {
+      // 打气筒的把手那头（站的地方往东 0.5 米、1 米高）：挂在器材库东墙上，室内镜头夹着它常在屏幕右边沿上，
+      // 点的那一点往里收一点；站到跟前动作键就是它
+      at: () => {
         const p = C.pump();
-        return [p[0] - 0.9, p[1]];
+        return W('clinic', [p[0] + 0.5, p[1]], 1.0);
       },
-      radius: 1.3,
+      stand: () => C.pump(),
+      radius: 1.6,
       label: '打气筒',
       priority: 3,
       onTap: () => void holdItem('pump'),
@@ -1770,6 +1969,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     for (const k of [...pts.keys()]) if (!k.startsWith('rc:')) drop(k);
     seatOf.clear();
     vista.enter('clinic', '');
+    toStart();
     applyRooms();
     sync();
     (veil.firstElementChild as HTMLElement).textContent = dayTitle(r.day);
@@ -1796,6 +1996,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       case 'left':
       case 'handover':
       case 'urgent':
+      case 'aid':
       case 'urgent-done':
       case 'urgent-lost':
         later(sync, 0);
@@ -1805,6 +2006,14 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       case 'wake':
         later(applyRooms, 0);
         break;
+      case 'wait-room': {
+        // 缺房间（SIM-2）：他留一句"等你们有机器了我再来"走掉（他可能已经在往外走：找得到就让他说）
+        const who = d.who as string;
+        const p = [...pts.values()].find((q) => q.who === who);
+        const room = d.room as string;
+        if (p) later(() => sayLong(p.obj, room === 'surgery' ? TXT.waitSurgery : TXT.waitRoom, 'wait'), 1900);
+        break;
+      }
       case 'need': {
         // 治不了：没片子 / 今天开过一台了 → 外科医生；后院有人在上课 → 老教练
         const need = d.need as 'film' | 'bed' | 'yard';
@@ -1869,6 +2078,145 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       nudge(d.who, d.favor, e.type);
   });
 
+  // ── 说话框（第 2 轮）：门诊三张图上只有门诊里的人说话进框——病人 / 复诊的 / 外科医生 > 老教练、前台、管器材的 > 路人（不进框）。
+  //    地上一点、东西、总监自己（没有说话的人）也不进框；系统提示走 hint()。别的图照旧（优先级 0）
+  host.kit2.setTalkGate((at) => {
+    if (!isMap(here())) return 0;
+    const o = at as THREE.Object3D;
+    if (!o?.isObject3D) return null;
+    if (o === surgeon) return 3;
+    for (const p of pts.values()) if (p.obj === o) return 3;
+    if (o === dale || o === clerk || keeperSet.has(o)) return 2;
+    return null;
+  });
+
+  // ── 叫号（第 2 轮）：病人进门时一声铃 + 诊室门口的地亮一下 + 叫号牌跳一下（屏上看得见）──
+  let actx: AudioContext | null = null;
+  function bell() {
+    if (host.params.get('mute') === '1') return;
+    try {
+      actx ??= new AudioContext();
+      if (actx.state === 'suspended') void actx.resume();
+      const t = actx.currentTime;
+      // 叮——咚（两声三角波）
+      for (const [f, d] of [
+        [1318.5, 0],
+        [987.8, 0.18],
+      ] as const) {
+        const osc = actx.createOscillator();
+        const gn = actx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = f;
+        gn.gain.setValueAtTime(0.0001, t + d);
+        gn.gain.exponentialRampToValueAtTime(0.16, t + d + 0.01);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.7);
+        osc.connect(gn).connect(actx.destination);
+        osc.start(t + d);
+        osc.stop(t + d + 0.75);
+      }
+    } catch {
+      // 没有声音（没有 AudioContext）：只亮
+    }
+  }
+  // 门里那一块地亮黄（实心、一闪一闪：像素画里不用半透明）
+  const doorGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.6, 1.4).rotateX(-Math.PI / 2),
+    ctx.mat('clothWhite', { ramp: [0xfff4a8, 0xffe070, 0xffcf48], lightUp: 1, bands: [-2, -1.5], edge: 0 }),
+  );
+  ctx.mats.prepare(doorGlow, { cast: false });
+  doorGlow.name = 'clinic-door-glow';
+  doorGlow.visible = false;
+  B.clinic.root.add(doorGlow);
+  let callT = -1;
+  let callN = 0;
+  const boardScale = callBoard?.scale.x ?? 1;
+  function callFx() {
+    bell();
+    callT = 0;
+    callN++;
+    // 门口那一块：诊室门（大堂这一侧，门洞往北一点 = 门里）
+    const d = C.examDoor();
+    // 门里（诊室这一侧）：门口外站着总监，亮在他脚下会被他挡住
+    doorGlow.position.set(d[0], B.clinic.groundAt(d[0], d[1] - 2.0) + 0.015, d[1] - 2.0);
+  }
+  /** 每帧：门口亮三下（2 秒）、叫号牌跳一下 */
+  function callTick(dt: number) {
+    if (callT < 0) return;
+    callT += dt;
+    const k = callT / 2;
+    // 亮三下（每下 0.4 秒亮、0.27 秒灭）
+    doorGlow.visible = k < 1 && callT % 0.67 < 0.4;
+    if (callBoard)
+      callBoard.scale.setScalar(boardScale * (callT < 0.5 ? 1 + Math.sin((callT / 0.5) * Math.PI) * 0.15 : 1));
+    if (k >= 1) callT = -1;
+  }
+
+  // ── 开局 / 醒来站在诊室门口（第 2 轮）：MAP-3 把 start 挪到诊室门口以后这段不动（start 离诊室门 4 米内就照它）──
+  function toStart() {
+    if (here() !== 'clinic' || host.params.has('at')) return;
+    const s0 = spot('clinic', 'start');
+    const d = C.examDoor();
+    if (s0 && Math.hypot(s0[0] - d[0], s0[1] - d[1]) < 4) return;
+    play.teleport(d[0] + B.clinic.ox, d[1], Math.PI);
+  }
+
+  // ── 钟（第 2 轮）：开着一幕 / 特写时钟停；22:00 还没回家 = 自动收盘睡觉 ──
+  let frozenSpeed: number | null = null;
+  function clockTick() {
+    const busy = isMap(here()) && (host.staged() || host.kit2.closeupOpen());
+    if (busy && frozenSpeed === null) {
+      frozenSpeed = host.day.speed;
+      host.day.speed = 0;
+    } else if (!busy && frozenSpeed !== null) {
+      host.day.speed = frozenSpeed;
+      frozenSpeed = null;
+    }
+  }
+  /** 22:00 还在门诊楼里（或者过了半夜）：自己回家睡觉 */
+  const LATE = 22 * 60;
+  function lateCheck() {
+    if (sleeping || !isMap(here()) || host.staged() || host.kit2.closeupOpen()) return;
+    const m = g.s.clock.minute;
+    if (m >= LATE || m < 5 * 60) void goHome();
+  }
+
+  // ── 收盘（第 2 轮，clinic.md 第 3 节）：不弹满屏发票。门诊关门时前台说一句；柜台上那一叠支票有多厚 = 还没存的有几张 ──
+  let closeSaid = -1;
+  function closeCheck() {
+    const day = g.s.clock.day;
+    if (closeSaid === day || !CL.dayOver(g)) return;
+    closeSaid = day;
+    if (here() !== 'clinic') return;
+    const n = CL.cheques(g).filter((c) => c.day === day).length;
+    clerkSay(n ? TXT.closeSome(n) : TXT.closeNone);
+  }
+  const stack = new THREE.Group();
+  stack.name = 'clinic-cheque-stack';
+  B.clinic.root.add(stack);
+  const chequeMat = ctx.mat('clothWhite', { ramp: [0xf6fff0, 0xd8ecd0, 0x7a9a86], bands: [-2, -1.5], edge: 0.6 });
+  let stackN = -1;
+  let stackY: number | null = null;
+  /** 柜台上的支票一叠：一张 1.2 厘米（夸张一点，三四张就看得出厚），最多 30 张 */
+  function stackTick() {
+    const n = Math.min(30, CL.cheques(g).length);
+    if (n === stackN) return;
+    stackN = n;
+    if (stackY === null) {
+      const counter = placed('clinic', 'lobby:counter');
+      stackY = counter ? new THREE.Box3().setFromObject(counter).max.y : 1.0;
+    }
+    stack.clear();
+    const d = C.desk();
+    stack.position.set(d[0] + 0.45, stackY + 0.002, d[1] + 0.75);
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.011, 0.13), chequeMat);
+      m.position.set(((i * 37) % 5) * 0.006 - 0.012, i * 0.012 + 0.0055, ((i * 13) % 3) * 0.006 - 0.006);
+      m.rotation.y = (((i * 29) % 7) - 3) * 0.04;
+      ctx.mats.prepare(m, { cast: false });
+      stack.add(m);
+    }
+  }
+
   // ── 每个模拟步：走路（固定步长，帧慢了也照样走到）；每帧：姿势、标记 ──
   function finishWalk(p: Pt) {
     const to = p.path[p.path.length - 1];
@@ -1911,9 +2259,12 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       o.y = B[p.map].groundAt(o.x, o.z);
       p.obj.rotation.y = Math.atan2(dx, dz);
     }
+    lateCheck();
     ruleT -= dt;
     if (ruleT <= 0) {
       ruleT = 0.5;
+      closeCheck();
+      stackTick();
       const s = play.state();
       // 有病人（或急的）时走到器材库窗口 / 门口跟前：管器材的人自己招呼一句"去拿你要的"
       if (here() === 'clinic' && (CL.visit(g) || CL.urgent(g)) && greeted !== storeKey()) {
@@ -1937,10 +2288,22 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
           ud.castDressed = p.who;
         }
       }
+      // 老教练、外科医生（手术服）、前台也一样
+      for (const [o, id] of [
+        [dale, 'dale'],
+        [surgeon, 'gloria'],
+        [clerk, 'bryce'],
+      ] as const)
+        if (o && o.userData.castId !== id) {
+          o.userData.castId = id;
+          o.userData.castDressed = id;
+        }
     }
   });
   host.onFrame((dt) => {
     t0 += dt;
+    clockTick();
+    callTick(dt);
     for (const p of pts.values()) {
       if (p.map !== here()) continue;
       if (p.mode === 'walk' && p.path.length) {
@@ -1957,6 +2320,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
   if (!host.params.has('hour') && g.s.clock.day === 1 && g.s.clock.minute < CL.WAKE) host.day.setHour(CL.WAKE / 60);
   applyRooms();
   onMap(here());
+  toStart();
 
   // 调试钩子（场景脚本用）：病人、东西在屏幕上哪、手里拿着什么；跳天、直接建房
   const scr = (v: THREE.Vector3) => play.project(v, innerWidth, innerHeight);
@@ -2044,7 +2408,7 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
     /** 调试：直接给现在这位（不走那一幕） */
     treat(cure: CL.CureId, ok?: boolean) {
       const v = CL.visit(g);
-      if (v) given(v.n, cure, okLine(v.n), ok === undefined ? {} : { ok });
+      if (v) given(v.n, cure, null, ok === undefined ? {} : { ok });
     },
     look: () => void look(),
     /** 调试：跳天（同走出正门：收盘、睡觉、第二天 8 点在 start 醒来） */
@@ -2094,5 +2458,26 @@ function mountClinic(host: GameHost, vista: VistaApi, hooks?: ClinicHooks) {
       })),
     seats: () => Object.fromEntries(seatOf),
     room: (kind: CL.RoomKind) => slotOf(kind),
+    /** 第 2 轮：急的那位在世界里是不是扁的（纸片人） */
+    flat: () => {
+      const u = st().urgent;
+      const p = u ? pts.get(`ug:${u.n}`) : null;
+      return p ? !!p.obj.userData.flat : null;
+    },
+    /** 叫号：叫过几次、门口那块现在亮不亮 */
+    call: () => ({ n: callN, lit: callT >= 0 }),
+    /** 柜台上那一叠支票有几张 */
+    stack: () => stack.children.length,
+    /** 钟是不是停着（开着一幕 / 特写） */
+    frozen: () => frozenSpeed !== null,
+    /** 总监离在看的那位多远（dx 东西、dz 南北；正南挡着他 = |dx| 小、dz > 0） */
+    side() {
+      const v = st().visit;
+      const p = v ? ptOf(v.n) : null;
+      if (!p || p.map !== here()) return null;
+      const q = p.obj.getWorldPosition(new THREE.Vector3());
+      const s = play.state();
+      return { dx: +(s.x - q.x).toFixed(2), dz: +(s.z - q.z).toFixed(2) };
+    },
   };
 }

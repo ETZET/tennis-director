@@ -66,6 +66,11 @@ export interface MountGameOpts {
   stage?: StageBackend;
   /** 挂哪些玩法的纯状态（默认 FEATURES：九个；分图把 S6 穿线台换成球员门诊） */
   features?: readonly FeatureDef[];
+  /**
+   * 收盘时弹不弹那张满屏发票（默认弹）。门诊不弹（clinic.md 第 3 节：收盘不弹满屏数字，前台一句话 + 支票那一叠的厚度），
+   * 分图按总监在哪张图给
+   */
+  settleCard?(): boolean;
 }
 
 export interface GameMount {
@@ -349,7 +354,7 @@ export function mountGame(o: MountGameOpts): GameMount {
   // 收盘：结算卡（准则 5：每天收盘结算一次，讲清楚为什么）。声望不写数（review-2 第 0 条）：换成一句世界里的话
   game.on('core/day-end', () => {
     const c = game.s.lastClose;
-    if (!c || params.get('settle') === '0') return;
+    if (!c || params.get('settle') === '0' || o.settleCard?.() === false) return;
     // 一张发票（同 main 的半屏纸卡）：逐项列钱；某一项第一次出现的那天，那一行微微亮一下（不加说明）；不写声望（挪去第二天的传闻）
     void kit.sheet({
       title: `第 ${c.day} 天 · 发票`,

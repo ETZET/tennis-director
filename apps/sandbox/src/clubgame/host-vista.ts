@@ -93,6 +93,9 @@ const LINE_OF: Record<string, string> = {
 type V2 = [number, number];
 type World = 'vista' | 'town';
 
+/** 门诊楼的三张图（游戏流程 demo 只在这三张里玩） */
+export const CLINIC_MAPS: readonly string[] = ['clinic', 'clinic2f', 'yard'];
+
 export interface VistaGame {
   /** 交给 mountVista 的口子（mountVista 之前拿） */
   hooks: Pick<VistaHooks, 'step' | 'frame' | 'money' | 'earn' | 'seekBubbles' | 'lifeClosed' | 'luggage'>;
@@ -128,6 +131,11 @@ export function createVistaGame(o: {
   let lifeGate: LifeGate = {};
   /** 门诊正门出去 = 回家睡觉（clinic/index.ts 挂上时登记） */
   const homeFns = new Set<(entry: string) => void>();
+  /**
+   * 门诊的 demo（开局在门诊楼，main 没给别的 ?map= 时就是）：不挂前台一班的演出（门诊第 2 轮：前台玩法的台词
+   * "算了，我自己签"串进门诊的说话框）；纯层的 FRONT 照跑，没人演就没人说
+   */
+  const clinicDemo = CLINIC_MAPS.includes(params.get('map') ?? '');
 
   /** 锚点 → 在哪张图、本图坐标（世界坐标 = 本图 + ox） */
   function resolve(name: string): { map: string; at: V2 | null } | null {
@@ -166,7 +174,8 @@ export function createVistaGame(o: {
     luggage: (m) => lifeGate.luggage?.(m) ?? true,
     money: () => (gm ? gm.game.s.cash : null),
     earn(key, money) {
-      if (!gm) return;
+      // 门诊的 demo：钱只从门诊来（SIM-2 的价钱表按"开局 300、一位 100–300"算的）。分图 life 的杂活（拎行李、收杯子……）不进账
+      if (!gm || clinicDemo) return;
       gm.game.earn('core', `chore.${key}`, LINE_OF[key] ?? key, money);
       const kind = CHORE_OF[key];
       if (kind) gm.host.chore(kind);
@@ -189,7 +198,8 @@ export function createVistaGame(o: {
   function syncSeekers() {
     const v = vista;
     const g = gm;
-    if (!v?.life || !g) return;
+    // 门诊的 demo：没有"找你的人"（他们给小费、订金，钱的节奏会乱；"!" 也只给门诊里的人）
+    if (!v?.life || !g || clinicDemo) return;
     const now = v.life.seekers();
     const ids = new Set(now.map((k) => k.id));
     for (const [cid, vid] of seekVisits)
@@ -285,10 +295,16 @@ export function createVistaGame(o: {
         // 第 3 波起逐条挂玩法：球员门诊（取代 S6 穿线台，CLINIC-PLAY）、前台一班（到达图的露天前台，DESK-VISTA）
         presenters: [
           presentClinic(v, { onHome: (fn) => homeFns.add(fn) }),
-          presentFront(v, (gt) => {
-            lifeGate = gt;
-          }),
+          ...(clinicDemo
+            ? []
+            : [
+                presentFront(v, (gt) => {
+                  lifeGate = gt;
+                }),
+              ]),
         ],
+        // 门诊楼里收盘不弹满屏发票（clinic.md 第 3 节：前台一句话 + 支票那一叠的厚度，clinic/index.ts 演）
+        settleCard: () => !CLINIC_MAPS.includes(here()),
         anchor(name) {
           const r = resolve(name);
           return r?.at && r.map === here() ? r.at : null;

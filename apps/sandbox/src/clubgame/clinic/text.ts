@@ -175,23 +175,34 @@ export const TXT = {
   rule: '拿不准就问*平板*',
   keeper: '去拿你要的',
   keeperFirst: '先到窗口说一声',
-  ok: ['好多了！', '我试试看', '谢谢！', '这就对了'],
-  physio: '躺一会儿舒服多了',
+  /** 躺上理疗床时那一句（还没见分晓，只说要去躺：对不对看他起来以后的那句） */
+  physio: '那我去躺一会儿',
   lesson: '好，我去后院上课',
   rest: '那我回家歇两天',
   stringer: '拍子给你，我等着',
   /** 治好了第二天道谢 */
   thanks: (c: { id: string }) => THANKS[c.id] ?? '打得顺多了',
   better: '打得顺多了',
-  /** 又犯了 / 带新毛病来 / 上下一次课：他进门那一句（上回在这儿看的 back） */
-  back: (why: 'relapse' | 'new' | 'course', c: { id: string }, back?: Back) =>
+  /** 又犯了 / 带新毛病来 / 上下一次课 / 等的那间房开张了：他进门那一句（上回在这儿看的 back） */
+  back: (why: 'relapse' | 'new' | 'course' | 'room', c: { id: string }, back?: Back, room?: RoomKind) =>
     why === 'relapse'
       ? (RELAPSE[c.id] ?? '又犯了')
       : why === 'course'
         ? '我来上*下一次*课'
-        : back
-          ? '又是我，这回是*别的*毛病'
-          : '我又来了',
+        : why === 'room'
+          ? room === 'surgery'
+            ? '你们能*开刀*了？我来了'
+            : room === 'xray'
+              ? '你们有 *X 光*了？我来了'
+              : `你们有*${ROOM_NAME[room ?? 'xray'] ?? '新屋子'}*了？我来了`
+          : back
+            ? '又是我，这回是*别的*毛病'
+            : '我又来了',
+  /** 又犯了：上回那样管了几天 */
+  lasted: (give: string, days: number) => (give ? `上回的*${give}*撑了 ${days} 天` : `撑了 ${days} 天`),
+  /** 缺房间（SIM-2 的 wait-room）：他留一句走掉 */
+  waitRoom: '等你们有*机器*了我再来',
+  waitSurgery: '等你们能*开刀*了我再来',
   /** 治不了（纯层的 need）：外科医生、老教练当面一句 */
   need: { film: '*片子*呢？', bed: '今天开过一台了，*恢复床*有人', yard: '后院有人在*上课*' },
   /** 手术做完：上二楼恢复床躺一晚；第二天出院 */
@@ -206,8 +217,12 @@ export const TXT = {
   tier2: '门诊交给你了',
   offer: '要我接手吗？',
   offerYes: '交给我，你歇着',
-  bankAsk: '要存支票吗？',
+  bankAsk: '支票给我吧，我去存',
   bankDone: '存好了',
+  /** 收盘（门诊关门）时前台一句话（clinic.md 第 3 节：不弹满屏发票）；按今天收了几张支票挑 */
+  closeNone: '今天一张支票也没收',
+  closeSome: (n: number) => `今天收了 *${n}* 张支票，都在这儿`,
+  closeLeft: '桌上还有没存的支票',
   wrongItem: '这个不是给我的吧',
   noData: '没有新东西要输',
 };
@@ -262,6 +277,23 @@ export function tabletNext(p: ProbeId): string {
 
 /** 查够了：平板只说这一句，不说是什么、给什么（用户 2026-11-29 定） */
 export const TABLET_SETTLED = '查得差不多了，该你拿主意了';
+
+// ── 给完以后他当面那一句（门诊第 2 轮：按对错分两池，不说对错、不说反话；第 0 条）──
+/** 给对了（线索当场消退一点）：安心 */
+export const EASE_LINE: readonly string[] = ['嗯……松快点了', '这感觉对了', '舒服多了', '好像好点了'];
+/** 给错了（线索不动 / 冒出一点怪样子）：犹豫 */
+export const UNSURE_LINE: readonly string[] = ['……先这样吧', '嗯……我回去看看', '好吧……', '是吗……那我试试'];
+/** 从池里挑一句：按人和给法定（同一个人同一样东西总是同一句；不按来访序号轮着取） */
+export function reactLine(easy: boolean, key: string): string {
+  const pool = easy ? EASE_LINE : UNSURE_LINE;
+  let h = 7;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return pool[h % pool.length];
+}
+/** 说一句：你当面说的那一句之前他的样子（他在听） */
+export const LISTEN_LINE = '……嗯？';
+/** 说话的人（一幕里的对话框左上；总监 = 你） */
+export const YOU = '你';
 
 /** 给法的名字（完成小块、复诊纸上的"上回：…"） */
 export const GIVE_NAME: Readonly<Record<CureId, string>> = Object.fromEntries(CURES.map((c) => [c.id, c.name]));

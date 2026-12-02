@@ -24,9 +24,11 @@ export function makeHelpers(api, K) {
       await K.walkTo(s0[0], s0[1], { tol: 0.5 });
       await push(s0[0], s0[1] - 3, toMap);
     } else if (from === 'clinic' && toMap === 'yard') {
+      // MAP-3：后门在走廊西头（出口在门外往西）
       const d = await C((c) => c.at('clinic:door-back'));
-      await K.walkTo(d[0] - 0.6, d[1], { tol: 0.5 });
-      await push(d[0] + 4, d[1], toMap);
+      await K.walkTo(d[0] + 0.6, d[1], { tol: 0.5 });
+      await K.shutStray();
+      await push(d[0] - 4, d[1], toMap);
     } else if (from === 'yard' && toMap === 'clinic') {
       const d = await C((c) => c.at('yard:door-back'));
       await K.walkTo(d[0], d[1] + 0.6, { tol: 0.5 });
@@ -206,9 +208,11 @@ export function makeHelpers(api, K) {
 
 export async function days23(api, K, X) {
   const { page, shot, game, log, sleep } = api;
-  const { C, check, until, tapName, ring, task, drag } = K;
+  const { C, check, until, tapName, ring, task, drag, zone, tap } = K;
   const { STOP, pB, pC, pD, calm, visitWho, waitVisitAt, say, arrive, look, tablet, giveHeld, cheerAfter, bank, goHome } = X;
-  const { closeupX, goMap, shelf, surgery, build, giveRing, xrayTrip } = makeHelpers(api, K);
+  // 第 3 天收盘不走正门：22:00 还没走 = 自己收盘睡觉（第 2 轮）
+  const lateHome = X.lateHome ?? goHome;
+  const { goMap, shelf, surgery, build, giveRing, xrayTrip } = makeHelpers(api, K);
 
   /** 约好的那位今天几点进门（今天的安排）：跳到那一刻（调试：跳时刻） */
   const jumpTo = async (who) => {
@@ -230,10 +234,21 @@ export async function days23(api, K, X) {
   task.begin('复诊纸');
   await tapName('visit', '点他');
   await ring('talk', '对话');
-  await until(async () => !!(await K.rect('.k2c-shade')), 6000);
-  await sleep(500);
-  await shot('d2-b-paper');
-  await closeupX();
+  // STAGES-2 的复诊纸那一幕：点封皮 → 红笔划掉上回的、撕支票 → 夹板拖开
+  await page.waitForFunction(() => window.__game?.stage?.().open && window.__paper, null, { timeout: 15000 });
+  await sleep(1000);
+  {
+    const c = await zone('cover');
+    if (c) await tap(c.x, c.y, '封皮');
+    await page.waitForFunction(() => window.__paper.phase() === 'read', null, { timeout: 8000 }).catch(() => {});
+    await sleep(400);
+    await shot('d2-b-paper');
+    log('复诊纸', await page.evaluate(() => ({ struck: window.__paper.struck(), torn: window.__paper.torn() })));
+    const p = await zone('paper');
+    if (p) await drag(p, { x: p.x + 20, y: p.y + 180 }, '拖开', null, 12);
+    await until(async () => !(await K.stageOpen()), 4000);
+    if (await K.stageOpen()) await K.closeStage();
+  }
   task.end();
   await sleep(800);
   await shot('d2-b-worse-say');
@@ -244,7 +259,7 @@ export async function days23(api, K, X) {
   task.end();
   check((await C((c) => c.held()))?.item === 'top', '手里拿着陀螺', await C((c) => c.held()));
   task.begin('递陀螺');
-  await giveHeld('d2-b');
+  await giveHeld('d2-b', 'ease', 'ease');
   task.end();
 
   // ── 复杂的一位：肘里卡了颗球 → 推近手肘、X 光、保守治（理疗床拍背）──
@@ -264,7 +279,17 @@ export async function days23(api, K, X) {
   task.begin('理疗床（拍背，保守）');
   await giveRing('clinic:g-bed', 'clinic:b-pat');
   task.end();
-  await cheerAfter('d2-c');
+  await cheerAfter('d2-c', null, 'ease');
+  // 缺房间（SIM-2）：肘里的球要开刀，手术室还没有 → 他留一句"等你们能开刀了我再来"走掉
+  {
+    const ok = await until(
+      () => page.evaluate(() => window.__game.host.kit2.talkLog().some((l) => l.text.includes('开刀'))),
+      6000,
+      200,
+    );
+    check(ok, '缺房间：他留一句"等你们能开刀了"再走', await say());
+    await shot('d2-c-wait-room');
+  }
 
   // ── 楼梯口的牌子：加盖二楼（调试：给钱，三天里攒不够 5500）──
   await C((c) => c.cash(1600));
@@ -300,9 +325,11 @@ export async function days23(api, K, X) {
   check((await C((c) => c.room('surgery'))) === 'c', '手术室开张（调试：马上）');
   await goMap('clinic');
 
-  // ── 保守治的那位又来了 → 手术（先"片子呢？"）──
-  await jumpTo(pC);
-  check((await visitWho()) === pC, `${pC} 又来了（又犯了）`, await C((c) => c.s().visit?.why));
+  // ── 等手术室的那位来了 → 手术（先"片子呢？"）。纯层是手术室开张的早上约他 1–2 天后回来（why 'room'）；
+  //    三天的 demo 里手术室是调试马上开的，他今天就来（调试：直接进门）──
+  await C((c, w) => c.spawn(w, 'elbowball'), pC);
+  await sleep(400);
+  check((await visitWho()) === pC, `${pC} 来开刀`, await C((c) => c.s().visit?.why));
   await waitVisitAt();
   await tapName('visit', '点他');
   await ring('talk', '对话');
@@ -379,7 +406,7 @@ export async function days23(api, K, X) {
     await K.stageBtn('ok', '✓');
   }
   task.end();
-  await cheerAfter('d3-d');
+  await cheerAfter('d3-d', null, 'ease');
   log('疗程', await C((c) => c.s().courses));
   await sleep(1500);
   await shot('d3-yard-after');
@@ -388,7 +415,7 @@ export async function days23(api, K, X) {
   await K.hour(17.5);
   await sleep(1000);
   await bank('d3');
-  await goHome('d3');
+  await lateHome('d3');
   const c4 = await K.clock();
   check(c4.day === 4, '第 4 天早上醒来', c4);
   check(!(await C((c) => c.s().recovering)), '恢复床上的那位出院了', await C((c) => c.s().recovering));

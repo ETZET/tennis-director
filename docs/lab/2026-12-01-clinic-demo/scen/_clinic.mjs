@@ -68,8 +68,9 @@ export function clinicKit(api) {
       return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
     }, sel);
   // 屏上点得到：避开左上的日钟、右下的三键
+  // （左右边上 20 px 不点：屏幕边上有指向屏外的人的 "!" 箭头，点上去是它）
   const onScreen = (p) =>
-    p && p.x > 10 && p.x < W - 10 && p.y > 60 && p.y < H - 70 && !(p.x > W - 190 && p.y > H - 140) && !(p.x < 95 && p.y < 130);
+    p && p.x > 20 && p.x < W - 20 && p.y > 60 && p.y < H - 70 && !(p.x > W - 190 && p.y > H - 140) && !(p.x < 95 && p.y < 130);
   /** 总监在屏幕上哪 */
   const me = () => game((G) => G.host.play.project(G.host.director.position, innerWidth, innerHeight));
   /**
@@ -132,7 +133,7 @@ export function clinicKit(api) {
         const last = i === path.length - 1;
         const left = maxMs - (Date.now() - t0);
         if (left <= 0) return false;
-        const ok = await holdToward(path[i][0], path[i][1], { tol: last ? tol : 0.7, maxMs: Math.min(left, 6000), until: stop });
+        const ok = await holdToward(path[i][0], path[i][1], { tol: last ? tol : 0.35, maxMs: Math.min(left, 6000), until: stop });
         if (stop && (await stop())) return true;
         if (!ok) {
           stuck = true;
@@ -144,12 +145,66 @@ export function clinicKit(api) {
     return false;
   };
   /** 按住地面走到某个人 / 东西附近（只在同一张图上） */
+  /** 走路时误开的一幕 / 特写：收掉（按 ✕） */
+  const shutStray = async () => {
+    for (let i = 0; i < 3 && (await game((G) => G.stage().open)); i++) {
+      log('走路时误开了一幕，收掉', await game((G) => G.stage().title));
+      const b = await rect('.stg-btns .k2c-x');
+      if (b) await page.touchscreen.tap(b.x, b.y);
+      await sleep(700);
+    }
+    const x = await rect('.k2c-shade .k2c-x');
+    if (x) {
+      await page.touchscreen.tap(x.x, x.y);
+      await sleep(500);
+    }
+  };
+  /**
+   * 点地走（按住走卡在门框上时的后手）：沿导航的路挑屏幕上点得到的最远那一点点一下（点地 = 沿寻路网格走过去），
+   * 走停了再点下一段，最多 6 段
+   */
+  const tapWalk = async (x, z, tol) => {
+    for (let k = 0; k < 6; k++) {
+      const p = await T.pos();
+      if (Math.hypot(p[0] - x, p[1] - z) < tol) return true;
+      const path =
+        (await game(
+          (G, [ax, az, bx, bz]) => {
+            const N = G.host.play.nav;
+            const f = N.nearestFree(bx, bz, 2.5) ?? [bx, bz];
+            const q = N.findPath(ax, az, f[0], f[1]);
+            return q ? q.map((v) => [v[0], v[1]]) : null;
+          },
+          [p[0], p[1], x, z],
+        )) ?? [];
+      const hot = (await C((c) => c.hot?.() ?? [])) ?? [];
+      let pick = null;
+      for (let i = path.length - 1; i >= 0; i--) {
+        const s = await T.scr(path[i][0], path[i][1]);
+        if (onScreen(s) && !hot.some((h) => Math.hypot(h.x - s.x, h.y - s.y) < 50)) {
+          pick = s;
+          break;
+        }
+      }
+      if (!pick) return false;
+      await page.touchscreen.tap(pick.x, pick.y);
+      await sleep(400);
+      await until(async () => (await game((G) => G.host.play.state().speed)) < 0.05, 12000, 200);
+    }
+    return false;
+  };
   const walkNear = async (name, tol = 2.4) => {
     const t = await C((c, n) => c.target(n), name);
     if (!t) return;
     // 两种按住走：按目标的投影走（_touch.mjs 的 holdPath）、按总监身边往目标那边（walkTo：让开三键、点得到的东西）
     const ok = await T.holdPath(t[0], t[1], { tol, maxMs: 20000 });
+    // 按住走的手指短短按在了路上点得到的东西上（平板、货架……）= 点了它、开了一幕：收掉接着走
+    await shutStray();
     if (!ok) await walkTo(t[0], t[1], { tol: tol + 0.3, maxMs: 20000 });
+    await shutStray();
+    // 没走到（按住走卡在门框上）：点地走
+    const p1 = await T.pos();
+    if (Math.hypot(p1[0] - t[0], p1[1] - t[1]) > tol + 0.5) await tapWalk(t[0], t[1], tol + 0.3);
   };
   /** 点一个人 / 东西（在屏幕外就先走近；点了够不着的，总监自己走过去） */
   const tapName = async (name, what = name) => {
@@ -157,6 +212,16 @@ export function clinicKit(api) {
     for (let i = 0; i < 40 && walks < 4; i++) {
       const w = await C((c, n) => c.where(n), name);
       if (onScreen(w) && !w.walking) {
+        // 贴着屏幕左右边的东西（室内镜头夹着，器材库东墙那几样常在边上）：站到跟前了、动作键给的正是它 = 按动作键
+        if (name.startsWith('clinic:') && (w.x < 60 || w.x > W - 60)) {
+          const label = await page.evaluate((n) => window.__clinic.label?.(n) ?? null, name);
+          const useLabel = await game((G) => G.host.play.ui().use ?? null);
+          const use = label && JSON.stringify(useLabel ?? '').includes(label) ? await rect('.pxh-use:not(.empty)') : null;
+          if (use) {
+            await tap(use.x, use.y, `${what}（动作键）`);
+            return true;
+          }
+        }
         await tap(w.x, w.y, what);
         return true;
       }
@@ -187,7 +252,15 @@ export function clinicKit(api) {
   };
   /** 圆环里点某一格（data-id） */
   const ring = async (id, what = id) => {
-    const ok = await until(async () => !!(await rect(`.k2-ring .opt[data-id="${id}"]`)), 8000, 150);
+    // 点了远处的人：总监先走过去才出圆环（器材库 → 诊室要绕走廊、楼梯厅、大堂，走 20 多秒）——总监还在走就接着等
+    const t0 = Date.now();
+    let ok = false;
+    while (Date.now() - t0 < 45000) {
+      ok = await until(async () => !!(await rect(`.k2-ring .opt[data-id="${id}"]`)), 2000, 150);
+      if (ok) break;
+      const moving = await game((G) => G.host.play.state().speed > 0.05);
+      if (!moving && Date.now() - t0 > 8000) break;
+    }
     if (!check(ok, `圆环里有 ${id}`)) return false;
     await sleep(250);
     const r = await rect(`.k2-ring .opt[data-id="${id}"]`);
@@ -237,6 +310,8 @@ export function clinicKit(api) {
     rect,
     onScreen,
     walkNear,
+    tapWalk,
+    shutStray,
     walkTo,
     holdToward,
     me,

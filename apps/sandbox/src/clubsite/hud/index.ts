@@ -703,8 +703,13 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     // 几点：整 1 分钟走一格
     const nowMin = Math.floor((((day.total % 24) + 24) % 24) * 60);
     const tnow = performance.now();
-    if (shownMin < 0 || nowMin < shownMin - 60) shownMin = nowMin;
-    else if (nowMin - shownMin > 3 && tnow - jumpT0 > 650) {
+    if (shownMin < 0 || nowMin < shownMin - 60) {
+      // 往回跳（睡了一觉：17:36 → 第二天 8:00）：马上换字。以前只改了 shownMin、字没重写，醒来还显示前一天收盘的时刻（门诊第 2 轮）
+      shownMin = nowMin;
+      jumpT0 = 0;
+      timeTx.textContent = '';
+      timeTx.classList.remove('jump');
+    } else if (nowMin - shownMin > 3 && tnow - jumpT0 > 650) {
       jumpFrom = shownMin;
       jumpTo = nowMin;
       jumpT0 = tnow;

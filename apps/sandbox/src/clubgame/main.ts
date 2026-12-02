@@ -30,7 +30,7 @@ import { MAPS } from '../clubvista/maps';
 import { mapName } from '../clubvista/text';
 import { mountVista } from '../clubvista/world';
 import type { ValleyApi } from '../valley/town';
-import { createVistaGame } from './host-vista';
+import { CLINIC_MAPS, createVistaGame } from './host-vista';
 import { createTownMap } from './townmap';
 import { createTravel } from './travel';
 import { createWorldMap } from './worldmap';
@@ -145,6 +145,8 @@ function mountGame() {
   /** 右下的地图键：在哪个世界就开哪张 */
   const mapOf = () => (active === 'town' ? townMap : clubMap);
   const mapButton = { onTap: () => mapOf().toggle(), pressed: () => mapOf().isOpen() };
+  // 门诊的 demo 先不出地图键（门诊第 2 轮：俱乐部那张还是旧的 12 格分图，和门诊楼对不上；?map= 别的图照旧有）
+  const clinicDemo = CLINIC_MAPS.includes(params.get('map') ?? '');
 
   // ── 游戏层（大脚怪 S 档）：挂在分图上，小镇借它的钟、账、存档 ──
   let townMod: typeof import('../valley/town') | null = null;
@@ -161,7 +163,7 @@ function mountGame() {
       params,
       active: () => active === 'vista',
       castStore: store,
-      mapButton,
+      ...(clinicDemo ? {} : { mapButton }),
       outer: (to, entry) => {
         if (to === 'town') void toTown(entry === 'car' ? 'car' : 'bus');
         // 门诊正门出去 = 回家睡觉（clinic/index.ts 接）

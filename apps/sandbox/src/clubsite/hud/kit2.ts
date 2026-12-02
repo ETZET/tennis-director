@@ -92,6 +92,15 @@ export interface Kit2 {
   sayBox(at: Anchor): { x: number; y: number; w: number; h: number } | null;
   /** 调试 / 脚本：说话框里现在是谁的哪一句、排着几句 */
   talking(): { who: string | null; text: string; queued: number } | null;
+  /**
+   * 说话框的门（玩法定，门诊第 2 轮）：每一句先问它——返回 null = 不进框（路人、系统提示），数 = 优先级。
+   * 优先级高的马上顶掉框里低的那句；排着的按优先级先后。不给门 = 都进框、优先级 0
+   */
+  setTalkGate(fn: ((at: Anchor, text: string) => number | null) | null): void;
+  /** 马上清掉框里的那句和排着的（弹"看完了"时，旧话别挂着） */
+  talkClear(): void;
+  /** 调试 / 脚本：最近进过说话框的句子（谁、哪句，最多 80 句） */
+  talkLog(): { who: string | null; text: string }[];
   /** title：圆环上面那块名字牌（这个人的名字）；不给 = 没有 */
   ring(at: Anchor, items: RingMenuItem[], o?: { onClose?(): void; dy?: number; title?: string }): void;
   /** 完成时画面中间弹一下（clinic.md 第 8 节第 6 条） */
@@ -146,7 +155,7 @@ body.pxh-placing .k2-strip{opacity:0}
 /* 说话框（clinic.md 第 8 节第 7 条）：底部一个深色框，左上一块奶油名字牌写谁说的，一次一句；和一幕里的对话框（.stg-line）一个样子。
    不接点按；一幕开着时藏（那一幕有自己的框） */
 .k2-talk{position:absolute;left:50%;bottom:max(92px,calc(env(safe-area-inset-bottom) + 84px));transform:translateX(-50%);width:min(360px,calc(100vw - 28px));box-sizing:border-box;
-  background:rgba(23,18,48,.86);color:${cream};padding:22px 16px 12px;font:400 20px/28px ${PX_FAMILY};box-shadow:0 4px 0 rgba(23,18,48,.5);pointer-events:none;letter-spacing:0}
+  background:${ink};color:${cream};padding:22px 16px 12px;font:400 20px/28px ${PX_FAMILY};box-shadow:0 4px 0 rgba(23,18,48,.5);pointer-events:none;letter-spacing:0}
 .k2-talk.nowho{padding-top:12px}
 .k2-talk .who{position:absolute;left:12px;top:-14px;padding:0 8px;background:${cream};color:${ink};font-size:16px;line-height:24px}
 .k2-talk b{color:#ff8a6a;font-weight:400}
@@ -498,8 +507,10 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
 
   type Box = { x: number; y: number; w: number; h: number };
   // ── 当场的一句：字进底部的说话框（一次一句），他头上一个表情小泡（同时最多一个） ──
-  type Line = { at: Anchor; text: string; mood?: string; sec: number; dy: number; who: string | null };
+  type Line = { at: Anchor; text: string; mood?: string; sec: number; dy: number; who: string | null; pr: number };
   let namer: ((at: Anchor) => string | null) | null = null;
+  let talkGate: ((at: Anchor, text: string) => number | null) | null = null;
+  const talkHist: { who: string | null; text: string }[] = [];
   let talkNow: (Line & { t0: number; until: number; tag: HTMLElement; box: Box | null }) | null = null;
   const talkQ: Line[] = [];
   const talkEl = div('k2-talk');
@@ -515,6 +526,8 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
     tag.hidden = true;
     root.appendChild(tag);
     talkNow = { ...l, t0: now, until: now + l.sec * 1000, tag, box: null };
+    talkHist.push({ who: l.who, text: l.text });
+    if (talkHist.length > 80) talkHist.shift();
     fillTalk(talkEl, l.who, l.text);
     talkEl.hidden = false;
     talkEl.classList.remove('out', 'in');
@@ -613,8 +626,8 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
       s.b.style.top = `${Math.round(Math.sin(v.angs[i]) * R)}px`;
     });
     blit(v.line, circleLine(Math.round(R / S())), S());
-    // 名字牌（按住时的这一格名字也在这儿）：最上面那个盘的上面
-    const topY = Math.min(...v.angs.map((a) => Math.sin(a) * R)) - RING_R() - 4;
+    // 名字牌（按住时的这一格名字也在这儿）：最上面那个盘的上面，再空出 8 px（门诊第 2 轮：别被最上面那格的图标压着）
+    const topY = Math.min(...v.angs.map((a) => Math.sin(a) * R)) - RING_R() - 12;
     for (const e of [v.who, v.nm]) {
       if (!e) continue;
       e.style.left = '0px';
@@ -672,21 +685,41 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
       }, sec * 1000);
     },
     say(at, text, mood, so = {}) {
-      const l: Line = { at, text, mood, sec: talkSec(text, so.sec), dy: so.dy ?? 2.35, who: namer?.(at) ?? null };
+      // 门：路人、系统提示不进框（null）；别的带上优先级
+      const pr = talkGate ? talkGate(at, text) : 0;
+      if (pr === null) return;
+      const l: Line = { at, text, mood, sec: talkSec(text, so.sec), dy: so.dy ?? 2.35, who: namer?.(at) ?? null, pr };
       // 同一个人排着的旧话不要了
       for (let i = talkQ.length - 1; i >= 0; i--) if (talkQ[i].at === at) talkQ.splice(i, 1);
       const now = performance.now();
-      // 一次一句：上一句挂够了（或者就是他自己的上一句）= 马上换；不然排队
-      if (!talkNow || talkNow.at === at || now - talkNow.t0 >= TALK_MIN_SEC * 1000) showLine(l);
+      // 一次一句：上一句挂够了（或者就是他自己的上一句、或者这句更要紧）= 马上换；不然按优先级排队
+      if (
+        !talkNow ||
+        talkNow.at === at ||
+        pr > talkNow.pr ||
+        (now - talkNow.t0 >= TALK_MIN_SEC * 1000 && pr >= talkNow.pr)
+      )
+        showLine(l);
       else {
-        talkQ.push(l);
-        while (talkQ.length > TALK_QUEUE) talkQ.shift();
+        const i = talkQ.findIndex((q) => q.pr < pr);
+        if (i < 0) talkQ.push(l);
+        else talkQ.splice(i, 0, l);
+        // 排满了：丢最不要紧的（排在最后的）
+        while (talkQ.length > TALK_QUEUE) talkQ.pop();
       }
       kit2.frame();
     },
     setNamer(fn) {
       namer = fn;
     },
+    setTalkGate(fn) {
+      talkGate = fn;
+    },
+    talkClear() {
+      talkQ.length = 0;
+      endLine();
+    },
+    talkLog: () => talkHist.slice(),
     talking: () => (talkNow ? { who: talkNow.who, text: talkNow.text, queued: talkQ.length } : null),
     ring(at, items, ro = {}) {
       closeRing();
@@ -824,7 +857,14 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
       const W = canvas.clientWidth;
       const H = canvas.clientHeight;
       // 说话框：这一句到时候了 → 排着的下一句；排着的等上一句挂够 TALK_MIN_SEC 就顶上来
-      if (talkNow && talkQ.length && now - talkNow.t0 >= TALK_MIN_SEC * 1000) showLine(talkQ.shift() as Line);
+      // （排着的比框里那句不要紧：等那句说完）
+      if (
+        talkNow &&
+        talkQ.length &&
+        now - talkNow.t0 >= TALK_MIN_SEC * 1000 &&
+        (talkQ[0].pr >= talkNow.pr || now > talkNow.until)
+      )
+        showLine(talkQ.shift() as Line);
       else if (talkNow && now > talkNow.until) endLine();
       // 圆环：人在圆心，半径按人在屏幕上的框推开（整圈让开他本人），名字牌在上面
       let ringRect: Box | null = null;
@@ -840,14 +880,14 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
           const R0 = ringV.R;
           const plate = ringV.who || !ringV.nm.hidden ? 30 : 0;
           const side = R0 + r + 4;
-          const up = R0 + r + plate + 8;
+          const up = R0 + r + plate + 16;
           const down = R0 + r + 10;
           const x = W > side * 2 ? Math.max(side, Math.min(W - side, b.x)) : W / 2;
           const y = H > up + down ? Math.max(up, Math.min(H - down, b.y)) : H / 2;
           ringV.el.style.transform = `translate(${snap(x)}px, ${snap(y)}px)`;
           // 脚本读：人在屏幕上的框（x0,y0,w,h），验"整圈让开他本人"
           ringV.el.dataset.person = `${Math.round(b.x - b.w / 2)},${Math.round(b.y - b.h / 2)},${Math.round(b.w)},${Math.round(b.h)}`;
-          ringRect = { x: x - R0 - r, y: y - R0 - r - plate, w: (R0 + r) * 2, h: (R0 + r) * 2 + plate };
+          ringRect = { x: x - R0 - r, y: y - R0 - r - plate - 8, w: (R0 + r) * 2, h: (R0 + r) * 2 + plate + 8 };
         }
       }
       // 头上的表情小泡：只给正在说的那一个；圆环正开在他身上就不冒（名字牌、说话框已经说了是谁）
