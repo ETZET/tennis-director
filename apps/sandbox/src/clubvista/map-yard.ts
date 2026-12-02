@@ -161,7 +161,7 @@ export const yard: MapDef = {
   noWalk: [],
   // 后门本身就是门（墙上的拱门）：出来的地方就站在门口（入口离出口 < 0.5 米，exit-gates.ts 就不在门外再立一道出口门；
   // 刚到时站在出口圈里不会马上又转回去：world.ts 要先走出 r + 1.5 米再回来才算）
-  exits: [{ to: 'clinic', entry: 'fromYard', at: [DOOR_X, HOUSE_Z + 0.7], r: 0.9 }],
+  exits: [{ to: 'clinic', entry: 'fromYard', at: [DOOR_X, HOUSE_Z + 0.7], r: 0.9, icon: 'clinic', way: 'up' }],
   entries: {
     fromClinic: { at: [DOOR_X, HOUSE_Z + 0.75], yaw: 0 },
   },

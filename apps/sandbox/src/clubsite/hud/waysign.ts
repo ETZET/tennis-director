@@ -3,6 +3,7 @@
 // 拱门，远处露出下一张图的一角），这里只补一个"往这边走"；去哪看右下的小地图。
 // 第 3 轮：箭头旁边配目的地的剪影小图（places.ts，小地图上同一套：看台、喷泉、果岭小旗、候车亭……）—— 东西向出口门外的预告物件
 // 竖屏里常落在画面外，剪影兜底；还是不写字。
+// 第 4 轮（门诊楼 MAP-3）：出口可以自己给剪影（上楼 / 下楼的台阶）和画面里的箭头方向（WaySign.dir = 走进去的方向）。
 // 箭头在出口在屏幕上的位置（在屏幕外就贴着那一边，让开四个角的界面），朝出口相对屏幕中心（总监差不多在那儿）的方向。只是提示，点不了。
 // 用法：const signs = createWaySigns(); 每帧 signs.set([{ x, y, text }, …])（x, y = 出口在屏幕上的位置，CSS 像素，可以在屏幕外；
 // text = 目的地名，只给读屏用）。
@@ -18,6 +19,8 @@ export interface WaySign {
   text: string;
   /** 目的地的地点 id（places.ts 的剪影，同小地图）；不给 = 只有箭头 */
   place?: string;
+  /** 箭头朝哪（出口在画面里时用：走进去的方向）；不给 = 按出口相对屏幕中心算 */
+  dir?: Dir;
 }
 export interface WaySigns {
   set(list: readonly WaySign[]): void;
@@ -144,7 +147,8 @@ export function createWaySigns(): WaySigns {
         const dx = s.x - W / 2;
         const dy = s.y - H / 2;
         // 方向：出口相对屏幕中心（总监差不多在那儿）
-        const dir: Dir = Math.abs(dx) * (H / W) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+        const dir: Dir =
+          s.dir ?? (Math.abs(dx) * (H / W) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
         const key = `${dir}|${S}|${s.place ?? ''}`;
         if (key !== e.key) {
           e.key = key;

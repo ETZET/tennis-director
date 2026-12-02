@@ -31,6 +31,7 @@ const ANCHORS: Record<string, string[]> = {
     'store-shelf-b',
     'store-shelf-c',
     'store-fridge',
+    'store-pump',
     'slot-a',
     'slot-b',
     'slot-a-sign',
@@ -121,5 +122,41 @@ describe('门诊楼的图（MAP）', () => {
       }
     }
     expect(interiorView(yard)).toBeNull();
+  });
+  it('MAP-3：出口各有自己的剪影和方向（正门 = 回家、后门 = 球拍、上楼 / 下楼 = 台阶）', () => {
+    const by = (def: typeof clinic, to: string) => def.exits.find((e) => e.to === to);
+    expect(by(clinic, 'home')?.icon).toBe('home');
+    expect(by(clinic, 'yard')?.icon).toBe('yard');
+    expect(STAIRS_EXIT.icon).toBe('stairs-up');
+    expect(by(clinic2f, 'clinic')?.icon).toBe('stairs-down');
+    expect(by(yard, 'clinic')?.icon).toBe('clinic');
+    for (const e of [...clinic.exits, STAIRS_EXIT, ...clinic2f.exits, ...yard.exits]) expect(e.way, e.to).toBeTruthy();
+  });
+  it('MAP-3：镜头范围四边放出去（viewPad），正门出口不贴画面下沿', () => {
+    for (const def of [clinic, clinic2f]) {
+      const v = interiorView(def);
+      const bare = interiorView({ ...def, viewPad: 0 });
+      expect(v && bare, def.id).toBeTruthy();
+      if (!v || !bare) continue;
+      expect(v.x0).toBeLessThan(bare.x0 - 1);
+      expect(v.x1).toBeGreaterThan(bare.x1 + 1);
+    }
+    const v = interiorView(clinic);
+    const home = clinic.exits.find((e) => e.to === 'home');
+    expect(v && home).toBeTruthy();
+    if (v && home) expect(v.z1 - home.at[1]).toBeGreaterThanOrEqual(2);
+  });
+  it('MAP-3：诊室的隔壁就是器材库、体能室（打气筒、冰柜、货架离诊室平板 ≤ 9 米直线）', () => {
+    const at = (id: string) => clinic.spots?.find((s) => s.id === id)?.at ?? [0, 0];
+    const t = at('exam-tablet');
+    for (const id of [
+      'store-shelf-a',
+      'store-shelf-b',
+      'store-shelf-c',
+      'store-fridge',
+      'store-pump',
+      'treadmill-stand',
+    ])
+      expect(Math.hypot(at(id)[0] - t[0], at(id)[1] - t[1]), id).toBeLessThan(9);
   });
 });

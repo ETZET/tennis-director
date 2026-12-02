@@ -378,7 +378,19 @@ export function mountVista(hooks: VistaHooks = {}) {
         const h = cur.groundAt(at[0], at[1]);
         wayAt.set(wx, Number.isFinite(h) ? h : s.y, at[1]);
         const p = screenOf(wayAt);
-        cands.push({ x: p.x, y: p.y, d, near: d <= ex.r + WAY_R, text: mapName(ex.to), place: ex.to });
+        // 剪影：出口自己给的（门诊楼的上楼 / 下楼台阶）优先；箭头方向：出口在画面里、给了 way 就用它（走进去的方向）
+        const W0 = canvas.clientWidth || innerWidth;
+        const H0 = canvas.clientHeight || innerHeight;
+        const inView = p.x >= 0 && p.x <= W0 && p.y >= 0 && p.y <= H0;
+        cands.push({
+          x: p.x,
+          y: p.y,
+          d,
+          near: d <= ex.r + WAY_R,
+          text: mapName(ex.to),
+          place: ex.icon ?? ex.to,
+          dir: inView ? ex.way : undefined,
+        });
       }
     }
     ways.set(pickWays(cands, canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight, camM >= 12));

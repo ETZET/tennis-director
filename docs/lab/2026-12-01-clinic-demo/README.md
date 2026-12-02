@@ -30,7 +30,7 @@
 
 `clinic`（1F）：`door-front`（正门，出 = 回家）· `start`（开局总监站的地方）· `desk`（前台，存支票）· `call-board`（叫号牌）· `wait-1`…`wait-6`（候诊椅）·
 `exam-stand`（诊室里病人站的地方）· `exam-tablet`（平板）· `exam-bed` · `treadmill` · `treadmill-stand` · `physio-bed-1` · `physio-bed-2` · `blackboard` · `physio-cart` ·
-`stringer` · `stringer-stand` · `store-window` · `store-manual` · `store-shelf-a` / `-b` / `-c` · `store-fridge` ·
+`stringer` · `stringer-stand` · `store-window` · `store-manual` · `store-shelf-a` / `-b` / `-c` · `store-fridge` · `store-pump`（器材库东墙的打气筒前，MAP-3 加；摆件 `clinic2-pump` 在锚点东边 0.9 米）·
 `slot-a` / `slot-b`（两间空房间的中心）· `slot-a-sign` / `slot-b-sign`（"待建"牌）· `xray-machine` · `xray-bed` · `xray-panel`（建了影像室以后才有东西）·
 `stairs`（楼梯口）· `door-back`（后门 → 后院）。
 `clinic2f`：`stairs-top` · `surgery-table` · `surgery-surgeon` · `surgery-lamp` · `recover-bed` · `slot-c` / `slot-c-sign`（二楼的空房间）。
@@ -97,3 +97,13 @@ lead 美术意见：隔墙 1.3 米在 7 米镜头下是一条条很重的灰紫�
 
 ### INTEG（已合，19cec50；说明 [integ.md](integ.md)，脚本 `scen/demo-3days.mjs`）
 lead 复验（端口 5420，截图 `~/workspace/tennis-director-refs/clinic-demo/lead-verify/`）：71 ok、**3 FAIL**、0 报错。失败都在第 1 天的急的：纸片人坐在理疗床上头顶 "!"，但**世界里画的是普通人，不扁**；拿了打气筒以后点他**圆环不出来**（总监停在理疗室南墙外的走廊上），完成那一下没出。INTEG 两遍全过，说明跟时机 / 站位有关，要修成稳的。
+
+### MAP 第 3 轮（MAP-3，2026-12-01，合在 52bfd99 上：美术评审的棋盘地砖 / 室内光 / 干净影子为底）
+布局：诊室挪到中排正中，四道门——西 = 体能室、东 = 器材库（货架、冰柜、打气筒）、北 = 走廊（对门穿线间）、南 = 大堂；`start` 在诊室南门口（叫号牌在左手边）。
+北排从西到东：空 a · 穿线间 · 理疗室 · 空 b；后门挪到走廊西头；器材库发东西的窗口朝大堂；前台在正门东边。锚点名字一个没改，位置都挪了。
+步行（`tools/walktime.mjs`，模拟秒）：诊室 → 器材库 → 诊室 31.1 → 3.7；诊室 → 体能室 5.3 → 2.3；诊室 → 后门 9.7 → 5.0；十段合计 102 → 30。
+画面：隔墙 0.9 → 0.6 米、墙面浅冷蓝灰（`clinicWall`）；壁灯 `clinic2-sconce` 挂外墙、没高墙的屋子用只有光的 `clinic2-glow`（替掉墙头的小台灯）；每屋沿墙补成簇的东西（`clinic2-cabinet`、`clinic2-poster`、垃圾桶、绿植……）；
+门垫 `clinic2-doormat`；手术室一个穿手术服的护士 `clinic2-scrubs`（演出摆件，晚上下班）；楼外一圈室外的地 / 2F 外面一楼的平屋顶（空调外机、天窗），`MapDef.viewPad = 1.5`（镜头四边放 1.5 米，不露黑，正门出口离画面下沿 ≥ 2 米）；
+器材库货架 `clinic-shelf` 换成新十样（同 `stage-shelf` 的摆法：两头封箱 + 中间白台）。出口小箭头：`Exit.icon` / `Exit.way`（剪影：上楼 / 下楼台阶、后院 = 球拍、正门 = 房子、后院回来 = 门诊楼），同屏 ≤ 2（`tools/wayshot.mjs`）。
+INTEG / PLAY 要跟着改的：`index.ts` 的 `C.pump` 改读锚点 `store-pump`（演出层自己挂的那只打气筒可以去掉，或挂到锚点东边 0.9 米的摆件上）；`PLAN_CLINIC`（扩建图纸的平面）照新布局重排；外科医生的手术服在演员表 / 穿衣那边（见 MAP-3 的报告）。
+

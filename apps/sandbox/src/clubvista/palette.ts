@@ -280,6 +280,11 @@ const VISTA = {
   lobbyLime: s([0xf0d6a8, 0xd0b08e, 0x7a6e96], 0.05, 0),
   /** 大堂的地线 / B1 分区的地线（浅色细条） */
   floorLine: s([0xf4ead8, 0xd8ccc4, 0x8a86a6], 0.05, 0),
+  /**
+   * 门诊楼的隔墙面（MAP-3，评判 B："墙厚、墙重"）：朝镜头的墙面背光、几乎全在暗档 —— 暗档提到 L ≈ 172 的浅冷蓝灰（stucco 是 L 124 的灰紫；彩度 ≈ 0.25：算进"冷"，不算灰），
+   * 墙比地（L ≈ 225）暗一档、比家具亮：四层明暗"地 → 墙 → 家具 → 人"。冷灰（受光暖、背光冷）。
+   */
+  clinicWall: s([0xf0f2f8, 0xd0d8ee, 0xa0aedb], 0.35, 0.2),
   /** 壁炉前地上的一块火光 */
   fireGlow: s([0xffc070, 0xf0a060, 0xa86a6a], 0.05, 0),
   /**
@@ -339,6 +344,7 @@ export const GRADE_AS: Partial<Record<keyof Pal, keyof Pal>> = {
   ...(COURTS_AS as Partial<Record<keyof Pal, keyof Pal>>),
   // 匹克球场（第三轮，球场街）：场面、厨房借球场的组（不然过配色方案以后厨房发灰）
   kitchen: 'court',
+  clinicWall: 'stucco',
   floor: 'sand',
   mesa: 'sandHigh',
   washBed: 'water',

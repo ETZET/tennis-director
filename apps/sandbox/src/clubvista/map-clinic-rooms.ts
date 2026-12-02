@@ -3,10 +3,10 @@
 // rooms.ts 运行时拿它换摆件。房间里属于槽的摆件都登记在 ROOM_OF 里（摆件对象 → 槽的 key），换的时候按这个找、按房间的矩形清挡路。
 //
 // 一间槽 = 一块矩形（墙里面，本图坐标）+ 门在南墙上的哪儿；所有摆法都按矩形算（北墙根、正中、门边），三间槽一个摆法。
-// 45° 俯角：南墙（隔墙，门诊楼里切到 0.9 米，见 CLINIC_CUT）挡住它北边 0.9 米宽的一条地，东西都摆在北边。
+// 45° 俯角：南墙（隔墙，门诊楼里切到 0.6 米，见 CLINIC_CUT）挡住它北边 0.6 米宽的一条地，东西都摆在北边。
 //
 // 第 2 轮（lead 美术意见）：门诊楼三张图共用的"墙轻一点、地静一点"也放这里（只是 Plate / Strip 数据的改写，不碰 house-kit，别的图不受影响）：
-//   clinicWalls：house-kit 的隔墙 1.3 米 → 0.9 米（7 米镜头下一屏三条灰紫带子太抢眼），墙头的梅紫切口换浅一档的暖灰；
+//   clinicWalls：house-kit 的隔墙 1.3 米 → 0.6 米（7 米镜头下一屏三条灰紫带子太抢眼），墙头的梅紫切口换浅一档的暖灰；
 //   tileSeams：大块地砖的缝（1.8 米一格的细线），地面本身换成几乎没有纹理的浅色（碎石纹太碎）。
 import type { Plate, Prop, Spot, Strip, V2 } from './mapdef';
 import type { Pal } from './palette';
@@ -31,17 +31,24 @@ export interface RoomSlot {
 
 /** house-kit 的隔墙高度（CUT_H；这里不 import，免得 rooms.ts → house-kit 绕一圈） */
 const HOUSE_CUT = 1.3;
-/** 门诊楼的隔墙高度：0.9 米（house-kit 的 1.3 米在 7 米镜头下是一条条很重的带子） */
-export const CLINIC_CUT = 0.9;
+/**
+ * 门诊楼的隔墙高度：0.6 米（house-kit 的 1.3 米在 7 米镜头下是一条条很重的带子；第 2 轮 0.9 米评判还嫌重 ——
+ * MAP-3 压到 0.6：一道细墙头框住屋子，看得见隔壁）
+ */
+export const CLINIC_CUT = 0.6;
 const CUT = CLINIC_CUT;
 /** 墙头（切口）的颜色：浅一档的暖灰（原来的 wallCut 是梅紫，一屏三条太抢） */
 const WALL_TOP: keyof Pal = 'kerb';
+/** 矮墙的面：浅冷灰（palette.ts 的 clinicWall），比地暗一档、比家具亮 */
+const WALL_FACE: keyof Pal = 'clinicWall';
 
 /** 门诊楼的墙：隔墙（1.3 米的）降到 0.9 米，所有墙头换浅色。别的图不经过这里 */
 export function clinicWalls(plates: Plate[]): Plate[] {
   return plates.map((p) => {
     if (p.top !== 'wallCut') return p;
-    return { ...p, top: WALL_TOP, h: Math.abs(p.h - HOUSE_CUT) < 1e-6 ? CLINIC_CUT : p.h };
+    const h = Math.abs(p.h - HOUSE_CUT) < 1e-6 ? CLINIC_CUT : p.h;
+    // 矮墙（隔墙、南墙脚、楼梯栏墙）的面换浅冷灰（MAP-3）；2.6 米的外墙照旧白灰泥
+    return { ...p, top: WALL_TOP, h, wall: h <= HOUSE_CUT ? WALL_FACE : p.wall };
   });
 }
 

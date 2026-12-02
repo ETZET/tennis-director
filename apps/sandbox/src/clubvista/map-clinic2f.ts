@@ -11,7 +11,11 @@
 //   17   └───────────────────────────────────────────────────┘
 //
 // 楼梯井往北下到 1F（同会所 2F 的做法：井口就是出口，导航格子走不进井底）。
-// 层：楼板 0 / 各屋的地 0.01 / 隔墙 1.3 / 外墙 2.6 / 南墙脚 0.45 / 楼梯井 −1.8。
+// 层：楼板 0 / 各屋的地 0.01 / 隔墙 0.6（CLINIC_CUT）/ 外墙 2.6 / 南墙脚 0.45 / 楼梯井 −1.8。
+//
+// MAP-3（评判 B：2F 上下露黑、大树挡总监）：楼外一圈是一楼的屋顶（碎石屋面，走不上去）—— 北边一条、南边一大片
+// （1F 比 2F 深 9 米：家属厅南墙外就是一楼的平屋顶，摆空调外机、天窗、几盆花）；镜头范围四边放 1.5 米（viewPad），上下不再露黑。
+// 家属厅两角的大树（棕榈树池）换成矮陶罐；手术室里多一个穿手术服的护士（clinic2-scrubs，演出摆件）。
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX } from './house-kit';
 import {
@@ -27,7 +31,7 @@ import {
   surgeryLayout,
   tileSeams,
 } from './map-clinic-rooms';
-import { type MapDef, type Prop, rect, type Spot, type V2 } from './mapdef';
+import { type Exit, type MapDef, type Prop, rect, type Spot, type V2 } from './mapdef';
 
 const PI = Math.PI;
 const X0 = 2;
@@ -50,6 +54,11 @@ const DOWN = {
   stair: { ...DOWN0.stair, tread: CLINIC_CHECK },
 };
 const MOUTH: V2 = [25.1, 10.15];
+/** 楼外一圈一楼的屋顶：北边、东西各多宽，南边到哪（一楼的南墙在 2F 坐标 z ≈ 26，这里画到 22 就够一屏） */
+const ROOF = 3.4;
+const ROOF_S = 22.4;
+/** 下楼的出口：剪影 = 往下的台阶，箭头朝井里走（往北 = 画面上） */
+const DOWN_EXIT: Exit = { to: 'clinic', entry: 'fromUp', at: MOUTH, r: 0.6, icon: 'stairs-down', way: 'up' };
 
 /** 二楼的空房间（槽 c） */
 export const CLINIC2F_SLOT: RoomSlot = {
@@ -72,12 +81,18 @@ const surgery: Prop[] = [
   { a: 'clinic2-instrument-tray', x: SG.tray[0], z: SG.tray[1] },
   { a: 'clinic-hr-monitor', x: SG.table[0] + 1.6, z: Z0 + 0.5 },
   { a: 'house:up-basin', x: X0 + 0.9, z: Z0 + 0.3 },
+  { a: 'clinic2-poster', x: X0 + 0.9, z: Z0, y: 1.2, v: 3, block: false },
   { a: 'clinic-supply-cart', x: XS[1] - 0.8, z: Z0 + 1.2, r: -PI / 2 },
+  // 西南一只放钢托盘和手术巾的矮柜（朝镜头）；台子西边站一个穿手术服的护士（脸朝台子；外科医生站东边，锚点 surgery-surgeon）
+  { a: 'clinic2-cabinet', x: 3.0, z: 8.45, v: 2 },
+  { a: 'clinic2-scrubs', x: SG.table[0] - 0.95, z: SG.table[1] + 0.35, r: PI / 2, pose: 'idle', v: 0 },
   plaque(SURG_DOOR - 1.25, ZR, PLAQUE.surgery),
 ];
 const recover: Prop[] = [
   // 恢复室：一张病床（床头靠北墙）+ 输液架，北墙一扇拱窗，床边一把椅子（陪的人坐），东南一盆树
   { a: 'arch-window', x: 13.0, z: Z0 + 0.16, y: 0.4, block: false },
+  { a: 'clinic2-poster', x: 10.9, z: Z0, y: 0.8, v: 4, block: false },
+  { a: 'clinic2-cabinet', x: 14.9, z: 8.45, v: 1 },
   { a: 'clinic2-hospital-bed', x: 12.6, z: Z0 + 1.6, r: PI / 2 },
   { a: 'clinic-wait-chairs', x: 12.6, z: Z0 + 3.4, s: 0.7 },
   { a: 'clinic-hr-monitor', x: 14.8, z: Z0 + 0.6, s: 0.85 },
@@ -98,20 +113,53 @@ const hall: Prop[] = [
   { a: 'lobby:sofa', x: 10.8, z: 14.3, r: PI / 2 },
   { a: 'lobby:sofa', x: 14.8, z: 14.3, r: -PI / 2 },
   { a: 'house:shop-drinks-fridge', x: 21.6, z: ZC0 + 0.4, s: 0.85 },
-  { a: 'tree-planter', x: X0 + 0.8, z: ZS - 0.8, s: 0.65 },
-  { a: 'fan-palm', x: X0 + 0.8, z: ZS - 0.8, y: 0.39, s: 0.5, block: false },
-  { a: 'tree-planter', x: XE - 0.8, z: ZS - 0.8, s: 0.65 },
-  { a: 'fan-palm', x: XE - 0.8, z: ZS - 0.8, y: 0.39, s: 0.5, v: 1, block: false },
+  { a: 'house:gym-water', x: 20.5, z: ZC0 + 0.4, s: 0.85 },
+  // 两角原来是棕榈树池（评判 B：大树挡总监）→ 矮陶罐 + 龙舌兰，贴着南墙脚
+  { a: 'pot', x: X0 + 0.6, z: ZS - 0.55, s: 0.8 },
+  { a: 'agave', x: X0 + 0.6, z: ZS - 0.55, y: 0.7, s: 0.45, block: false },
+  { a: 'pot', x: XE - 0.6, z: ZS - 0.55, s: 0.8 },
+  { a: 'agave', x: XE - 0.6, z: ZS - 0.55, y: 0.7, s: 0.45, v: 1, block: false },
   { a: 'pot', x: 18.0, z: ZS - 0.6 },
   { a: 'agave', x: 18.0, z: ZS - 0.6, y: 0.85, s: 0.55, v: 2, block: false },
+  // 东边一条长椅（等的家属）+ 一只球包
+  { a: 'bench', x: 21.0, z: ZS - 0.9 },
+  { a: 'kit-bag', x: 22.4, z: ZS - 0.7, r: 0.3, v: 1 },
   { a: 'clinic2-plaque', x: DOWN.stair.x0 - 0.5, z: DOWN.stair.z1 + 0.1, y: 1.0, v: PLAQUE.stairs, block: false },
 ];
 
-/** 夜里的灯（clinic2-wall-lamp）：三间屋各一盏立在北墙墙头，家属厅两盏立在隔墙墙头 */
-const LAMP = (x: number, z: number, y: number): Prop => ({ a: 'clinic2-wall-lamp', x, z, y, block: false });
+/** 一楼的屋顶（走不上去）：空调外机、天窗、几盆花；北边一条只露个边 */
+const roof: Prop[] = [
+  { a: 'house:gym-ac', x: 5.0, z: ZS + T + 1.2, s: 0.9, block: false },
+  { a: 'house:gym-ac', x: 6.8, z: ZS + T + 1.2, s: 0.9, block: false },
+  { a: 'house:skylight', x: 13.5, z: ZS + T + 2.4, block: false },
+  { a: 'house:skylight', x: 19.5, z: ZS + T + 2.4, block: false },
+  ...(
+    [
+      [X0 - T - 1.4, 6.0, 0],
+      [XE + T + 1.4, 13.5, 1],
+      [10.0, ROOF_S - 1.0, 2],
+      [24.5, ROOF_S - 1.2, 0],
+    ] as const
+  ).flatMap(([x, z, v]): Prop[] => [
+    { a: 'pot', x, z, s: 0.8, block: false },
+    { a: 'agave', x, z, y: 0.7, s: 0.5, v, block: false },
+  ]),
+];
+
+/**
+ * 夜里的灯：三间屋各一盏壁灯挂在北墙上，家属厅东西外墙各一盏；没有高墙可挂的地方（家属厅中段、手术台上）一圈只有光的夜灯
+ */
+const SCONCE = (x: number, z: number, r = 0): Prop => ({ a: 'clinic2-sconce', x, z, y: 1.7, r, s: 1.25, block: false });
+const GLOW = (x: number, z: number, v = 0): Prop => ({ a: 'clinic2-glow', x, z, v, block: false });
 const lamps: Prop[] = [
-  ...[6, 13, 19.5].map((x) => LAMP(x, Z0 - 0.3, WALL_H)),
-  ...[4.5, 12].map((x) => LAMP(x, ZR + TI / 2, CLINIC_CUT)),
+  SCONCE(8.4, Z0),
+  SCONCE(15.3, Z0),
+  SCONCE(21.6, Z0),
+  SCONCE(X0, 13.4, PI / 2),
+  SCONCE(XE, 14.6, -PI / 2),
+  GLOW(SG.table[0], SG.table[1] + 0.6),
+  GLOW(8.0, 13.6, 1),
+  GLOW(17.0, 13.6, 1),
 ];
 
 export const clinic2f: MapDef = {
@@ -120,7 +168,22 @@ export const clinic2f: MapDef = {
   W: 29,
   D: 20,
   interior: true,
+  viewPad: 1.5,
   plates: clinicWalls([
+    // 楼外一楼的平屋顶（碎石屋面，走不上去）；比楼板低 2 厘米（同高会打架）
+    {
+      id: 'roof',
+      pts: rect(X0 - T - ROOF, Z0 - T - ROOF, XE + T + ROOF, ROOF_S),
+      h: -0.02,
+      base: -0.02,
+      top: 'stepStone',
+      el: 'none',
+      wall: 'none',
+      smooth: 0,
+      walk: false,
+    },
+    // 屋顶南沿一道矮女儿墙（画面最下一条：屋顶到这儿为止）
+    wall('parapet', X0 - T - ROOF, ROOF_S - 0.4, XE + T + ROOF, ROOF_S, FOOT_H),
     {
       id: 'floor',
       pts: rect(X0 - T, Z0 - T, XE + T, ZS + T),
@@ -154,9 +217,9 @@ export const clinic2f: MapDef = {
   strips: [...tileSeams('seam-rec', XS[1] + TI / 2, Z0, XS[2] - TI / 2, ZR, 1.2, 'steel')],
   stairs: [DOWN.stair],
   courts: [],
-  props: [...surgery, ...recover, ...roomProps('c', CLINIC2F_SLOT, 'empty'), ...hall, ...lamps],
+  props: [...surgery, ...recover, ...roomProps('c', CLINIC2F_SLOT, 'empty'), ...hall, ...roof, ...lamps],
   noWalk: [],
-  exits: [{ to: 'clinic', entry: 'fromUp', at: MOUTH, r: 0.6 }],
+  exits: [DOWN_EXIT],
   entries: {
     fromStairs: { at: [MOUTH[0], MOUTH[1] + 1.6], yaw: 0 },
   },
