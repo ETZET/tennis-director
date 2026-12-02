@@ -57,21 +57,22 @@ export const VIDEO_FACT: Readonly<Record<string, string>> = {
   freeze: '每一球都站着*想半天*，球从身边过去',
   ears: '每次击球，他都*捂耳朵*',
   replay: '每一球打完，他在空中比划*回放*',
-  shakeoff: '打得正常，就是拍子*甩不掉*',
+  // 第 3 轮（SIM-3 第 4 节）：只写看到的，不说"正常"
+  shakeoff: '每一拍都打过了网，手一甩，拍子还*挂*在手上',
   dragged: '拍子自己挥，*拉着他*满场跑',
   orbit: '每个球都绕着他*飞一圈*才过网',
   droop: '打了两局，人*蔫*下去了',
 };
 /** 跑步机（体能室的屏上） */
 export const FIT_FACT: Readonly<Record<string, string>> = {
-  ok: '跑得好好的',
+  ok: '跑了二十分钟，屏上的线一直是*平*的',
   spinrun: '在跑步机上*转着圈*跑',
   sneeze: '旁边开了一罐新球，他立刻趴下*打喷嚏*',
   lowbatt: '屏上的电量一路掉到 *3%*',
 };
 /** X 光片上看见的（机器上的事实：多出来的东西；别的都是空片子） */
 export const XRAY_FACT: Readonly<Record<string, string>> = {
-  clear: '片子上*没东西*',
+  clear: '片子上只有*骨头*',
   meeting: '脑袋里*三个小人*围着一张小桌子',
   referee: '耳道里一把迷你*裁判高椅*，上面坐着人',
   ball: '肘里一颗*网球*',
@@ -94,10 +95,13 @@ export function factLine(c: CaseCore, p: ProbeId): string {
   if (p === 'fit') return FIT_FACT[k] ?? k;
   if (p === 'xray') return XRAY_FACT[k] ?? k;
   const r = CASE_BY_ID[c.id]?.racket.odd;
-  return r ? ODD_FACT[r] : '拍子正常';
+  return r ? ODD_FACT[r] : '线穿得上，拍框上*没东西*';
 }
 
-/** 查拍子：一行一个事实（不写"偏紧 / 偏松"）；拍子怪的，怪在哪一处就写在那一行（线、握把、拍框） */
+/**
+ * 查拍子：一行一个事实（不写"偏紧 / 偏松"）；拍子怪的，怪在哪一处就写在那一行（线、握把、拍框）。
+ * 第 3 轮（SIM-3 第 4 节）：哪一行都不标红（标红就等于说"这儿不对"），字本身是现象
+ */
 export function racketFacts(f: RacketFacts): { id: string; text: string; bad?: boolean }[] {
   const wear: Record<RacketFacts['wear'], string> = {
     new: '新的',
@@ -112,18 +116,15 @@ export function racketFacts(f: RacketFacts): { id: string; text: string; bad?: b
     {
       id: 'strings',
       text: `${f.lbs} 磅 · ${f.str === 'poly' ? '硬线' : '软线'} · ${str}`,
-      bad: f.wear === 'snapMid' || f.wear === 'snapEdge' || odd === 'burnt' || odd === 'fluff',
     },
     { id: 'damp', text: f.damp ? '有避震器' : '没有避震器' },
     {
       id: 'handle',
       text: `${f.grip === 'small' ? '2 号把' : '3 号把'}${odd === 'honey' ? ' · 手胶在滴蜂蜜' : ''}`,
-      bad: odd === 'honey',
     },
     {
       id: 'frame',
       text: odd === 'cry' ? '拍框上有张小脸在哭' : f.frame === 'scuffed' ? '拍框顶上磨花了' : '拍框干净',
-      bad: odd === 'cry',
     },
   ];
 }
@@ -169,8 +170,17 @@ export const WORSE_LINE: Readonly<Record<string, string>> = {
   puddle: '戴着口罩没电了，蔫成一*摊*',
 };
 
+const TXT_WAIT = {
+  room: '等你们有*机器*了我再来',
+  surgery: '等你们能*开刀*了我再来',
+  kitchen: '要是有个能*现做吃的*地方就好了',
+  quiet: '要是有个能*安静待会儿*的地方就好了',
+};
+
 export const TXT = {
   repeat: '还是不行……更怪了',
+  /** 让他走（没给东西）：他当面一句 */
+  goHome: '……那我走了',
   /** 第一次进门诊，老教练当面一句（规则只说一次） */
   rule: '拿不准就问*平板*',
   keeper: '去拿你要的',
@@ -198,11 +208,27 @@ export const TXT = {
           : back
             ? '又是我，这回是*别的*毛病'
             : '我又来了',
-  /** 又犯了：上回那样管了几天 */
-  lasted: (give: string, days: number) => (give ? `上回的*${give}*撑了 ${days} 天` : `撑了 ${days} 天`),
-  /** 缺房间（SIM-2 的 wait-room）：他留一句走掉 */
-  waitRoom: '等你们有*机器*了我再来',
-  waitSurgery: '等你们能*开刀*了我再来',
+  /**
+   * 又犯了（第 3 轮）：一句不带信息的话（不说天数、不说上回给的东西叫什么：身上带着用坏的那样东西让你自己看）；
+   * 第二次又犯（SIM-3 的 fed 2）：不耐烦
+   */
+  relapse: '又来了……',
+  relapseFed: '老这样也不是*办法*',
+  /** 朋友介绍来的（SIM-3 的口碑，arrive 的 via） */
+  via: (name: string) => `*${name}*让我来的`,
+  /** 去别家了（SIM-3 的 gone）：老教练下回见到总监时一句传闻 */
+  goneRumor: (name: string) => `听说*${name}*去别家看了`,
+  /** 缺房间（SIM-2 的 wait-room）：他留一句走掉；小厨房 / 安静室是 SIM-3 的留话病人 */
+  waitRoom: TXT_WAIT.room,
+  waitSurgery: TXT_WAIT.surgery,
+  waitFor: (room: string) =>
+    room === 'surgery'
+      ? TXT_WAIT.surgery
+      : room === 'kitchen'
+        ? TXT_WAIT.kitchen
+        : room === 'quiet'
+          ? TXT_WAIT.quiet
+          : TXT_WAIT.room,
   /** 治不了（纯层的 need）：外科医生、老教练当面一句 */
   need: { film: '*片子*呢？', bed: '今天开过一台了，*恢复床*有人', yard: '后院有人在*上课*' },
   /** 手术做完：上二楼恢复床躺一晚；第二天出院 */
@@ -277,6 +303,8 @@ export function tabletNext(p: ProbeId): string {
 
 /** 查够了：平板只说这一句，不说是什么、给什么（用户 2026-11-29 定） */
 export const TABLET_SETTLED = '查得差不多了，该你拿主意了';
+/** 同一对陷阱第二回（SIM-3 的 vague）：平板不指路 */
+export const TABLET_VAGUE = '这种的你见过，想想上回';
 
 // ── 给完以后他当面那一句（门诊第 2 轮：按对错分两池，不说对错、不说反话；第 0 条）──
 /** 给对了（线索当场消退一点）：安心 */
@@ -318,6 +346,17 @@ export const RING = {
 
 /** 完成那一下的标题（lead 定：一律"看完了"，给对给错都一样——第 0 条） */
 export const CHEER_TITLE = '看完了';
+
+/**
+ * 小黑板上老教练早就写好的几条（第 3 轮 judge-r2：第一次去不再是空的）的字。画是 stage-board.ts 的 COACH_START（ART-3 的粉笔小画）：
+ * coach-yard 后院有人在练（"根"的线索）· coach-racket 拍子像主人 · coach-loop 管一阵又回来。只说怎么看，不说哪个病给什么（第 0 条）
+ */
+export const COACH_TEXT: Readonly<Record<string, string>> = {
+  // 画占了一行的大半，字只放得下三四个（粉笔字不认 *关键词* 标记）
+  'coach-yard': '找根',
+  'coach-racket': '拍如人',
+  'coach-loop': '会回来',
+};
 
 /** 房间的名字（扩建图纸上的卡；不写治什么） */
 export const ROOM_NAME: Record<RoomKind | 'floor2', string> = {

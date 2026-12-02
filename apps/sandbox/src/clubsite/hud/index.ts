@@ -1055,9 +1055,16 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
     const ar = document.createElement('canvas');
     ar.className = 'pxh-px pxh-earrow';
     ar.dataset.k = '1';
-    el.append(view(plateCanvas(18), 1, 'pxh-plate'), ic, ar);
+    // 同一边合起来的几个（门诊第 3 轮 judge-r2：屏边的 "!" 叠在一起）：右上角一个小数字（几个，不写 ± 数）
+    const cnt = document.createElement('canvas');
+    cnt.className = 'pxh-px pxh-key pxh-ecount';
+    cnt.dataset.k = '1';
+    cnt.width = 1;
+    cnt.height = 1;
+    cnt.hidden = true;
+    el.append(view(plateCanvas(18), 1, 'pxh-plate'), ic, ar, cnt);
     root.appendChild(el);
-    const st = { id: '', key: '', dir: '' };
+    const st = { id: '', key: '', dir: '', n: 1 };
     if (tap)
       el.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
@@ -1069,6 +1076,14 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         el.hidden = true;
         st.id = '';
         st.dir = '';
+      },
+      /** 这一块代表同一边的几个（1 = 不写数） */
+      count(n: number) {
+        if (n === st.n) return;
+        st.n = n;
+        cnt.hidden = n <= 1;
+        el.dataset.n = String(n);
+        if (n > 1) put(cnt, keyCanvas(String(n)));
       },
       /** 放到屏幕点 (x, y)（在屏幕外）那一边；avoid = 另一个指示已经占了的那一边（同一边就往里挪开 60 px） */
       show(
@@ -1085,13 +1100,11 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         const cy = h / 2;
         const dx = x - cx;
         const dy = y - cy;
-        const m = 30;
-        const top = 130;
-        const bottom = h - 150;
+        const { m, top, bottom } = edgeBand(w, h);
         const kx = Math.abs(dx) > 0.01 ? (cx - m) / Math.abs(dx) : 1e9;
         const ky = Math.abs(dy) > 0.01 ? (dy < 0 ? cy - top : bottom - cy) / Math.abs(dy) : 1e9;
         const k = Math.min(kx, ky);
-        const dir = kx <= ky ? (dx > 0 ? 'r' : 'l') : dy > 0 ? 'd' : 'u';
+        const dir = edgeDir(x, y, w, h);
         st.id = id;
         el.hidden = false;
         const key = `${label}|${dir}`;
@@ -1108,6 +1121,14 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
           if (dir === 'l' || dir === 'r') ey += ey > cy ? -60 : 60;
           else ex += ex > cx ? -60 : 60;
         }
+        // 别压在总监头上（横屏一屏矮，上沿那一块常常就在他草帽上）：沿着这一边挪开
+        play.director.getWorldPosition(edgeV);
+        edgeV.y += 1.7;
+        const hd = play.project(edgeV, w, h);
+        if (Math.abs(hd.x - ex) < 44 && Math.abs(hd.y - ey) < 44) {
+          if (dir === 'l' || dir === 'r') ey = hd.y + (ey >= hd.y ? 48 : -48);
+          else ex = hd.x + (ex >= hd.x ? 48 : -48);
+        }
         st.dir = dir;
         el.style.transform = `translate(${Math.round(ex - el.offsetWidth / 2)}px, ${Math.round(ey - el.offsetHeight / 2)}px)`;
       },
@@ -1115,6 +1136,21 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         return st.dir;
       },
     };
+  }
+  /** 屏幕边的指示能放在哪一条带里：左右离边 m，上下在 top…bottom 之间（横屏一屏矮：按屏高的比例收，不挤到中间去） */
+  function edgeBand(_w: number, h: number) {
+    return { m: 30, top: Math.min(130, h * 0.2), bottom: h - Math.min(150, h * 0.24) };
+  }
+  /** 屏幕点 (x, y)（在屏幕外）的指示贴哪一边 */
+  function edgeDir(x: number, y: number, w: number, h: number): string {
+    const cx = w / 2;
+    const cy = h / 2;
+    const dx = x - cx;
+    const dy = y - cy;
+    const { m, top, bottom } = edgeBand(w, h);
+    const kx = Math.abs(dx) > 0.01 ? (cx - m) / Math.abs(dx) : 1e9;
+    const ky = Math.abs(dy) > 0.01 ? (dy < 0 ? cy - top : bottom - cy) / Math.abs(dy) : 1e9;
+    return kx <= ky ? (dx > 0 ? 'r' : 'l') : dy > 0 ? 'd' : 'u';
   }
   const seekEdge = makeEdge((id) => seekersOf(play)?.go(id));
   const jobEdge = makeEdge();
@@ -1515,6 +1551,8 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
         const ext = signsFn?.() ?? [];
         signObjs.clear();
         let ei = 0;
+        // 屏幕边的：同一边的合成一块（右上角写几个），不叠（门诊第 3 轮 judge-r2）
+        const edges: { sg: HudSign; p: { x: number; y: number }; dir: string; n: number }[] = [];
         for (const sg of ext) {
           if (sg.obj) signObjs.add(sg.obj);
           const wp = sg.at();
@@ -1522,11 +1560,19 @@ export function mountPixelHud(o: PixelHudOpts): PixelHud {
           const p = play.project(wp, w, h);
           if (sg.where === 'head') {
             if (inV.length < JOB_MAX) inV.push({ p, d: -1, id: `s:${sg.icon}`, avoid: sg.avoid });
-          } else if (ei < signEdges.length) {
-            const ic = sg.icon;
-            signEdges[ei].show(sg.key, p.x, p.y, w, h, () => signArt(ic), ic, ei ? signEdges[0].dir : '');
-            ei++;
+          } else {
+            const dir = edgeDir(p.x, p.y, w, h);
+            const same = edges.find((e) => e.dir === dir);
+            if (same) same.n++;
+            else edges.push({ sg, p: { x: p.x, y: p.y }, dir, n: 1 });
           }
+        }
+        for (const e of edges) {
+          if (ei >= signEdges.length) break;
+          const ic = e.sg.icon;
+          signEdges[ei].show(e.sg.key, e.p.x, e.p.y, w, h, () => signArt(ic), ic, ei ? signEdges[0].dir : '');
+          signEdges[ei].count(e.n);
+          ei++;
         }
         for (let k = ei; k < signEdges.length; k++) signEdges[k].hide();
         signEdgeN = ei;

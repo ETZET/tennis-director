@@ -74,13 +74,16 @@ export function clinicKit(api) {
   /** 总监在屏幕上哪 */
   const me = () => game((G) => G.host.play.project(G.host.director.position, innerWidth, innerHeight));
   /**
-   * 按住走：手指按在总监身边、往目标那边偏 90 px（屏上），每 0.3 秒重新看一次（镜头跟着人走，总监常在屏幕下半截，
-   * 按目标的投影会被夹在屏边上走反）。until() 为真就停
+   * 按住走（第 3 轮：真按住，不再让开点得到的东西）：手指按在总监往目标那边、离他 90 px（目标更近就按在目标上，
+   * 总监走到手指下面就停，不冲过头），每一下按 300–420 ms（> 250 ms = 是在走路，松手不算点）。
+   * 手指照样会停在路上的平板、待建牌、人身上——松手不该开任何东西（noStray 查）。until() 为真就停
    */
   const holdToward = async (x, z, { tol = 0.6, maxMs = 30000, until: stop } = {}) => {
     const t0 = Date.now();
     while (Date.now() - t0 < maxMs) {
       if (stop && (await stop())) return true;
+      // 走着走着开了一幕（按住被当成了点）：停下，交给 shutStray 记 FAIL
+      if (await game((G) => G.stage().open)) return false;
       const p = await T.pos();
       if (Math.hypot(p[0] - x, p[1] - z) < tol) return true;
       const a = await me();
@@ -88,21 +91,26 @@ export function clinicKit(api) {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const L = Math.hypot(dx, dy) || 1;
-      // 手指别按在点得到的东西 / 人上（按住在它上面松手 = 点了它，比如货架就开了）：方向不变，远近挑一个让得开的
-      const hot = (await C((c) => c.hot?.() ?? [])) ?? [];
+      // 圆环的盘（按在盘上 = 选那一格，不是走路）、右下三键、屏边的指示按不得：方向不变，远近挑一个让得开的
+      const discs = await page.evaluate(() =>
+        [...document.querySelectorAll('.k2-ring .opt, .pxh-edge:not([hidden])')].map((e) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        }),
+      );
       let fx = 0;
       let fy = 0;
-      for (const r of [90, 130, 60, 160, 45]) {
-        fx = Math.max(12, Math.min(W - 12, a.x + (dx / L) * r));
+      for (const r0 of [90, 130, 60, 160, 45]) {
+        const r = Math.min(r0, L);
+        fx = Math.max(40, Math.min(W - 40, a.x + (dx / L) * r));
         fy = Math.max(60, Math.min(H - 12, a.y + (dy / L) * r));
-        // 右下三键那一块按不得（按了是按钮）：横着走就抬到键上面，竖着走就挪到键左边
         if (fx > W - 190 && fy > H - 140) {
           if (Math.abs(dx) > Math.abs(dy)) fy = H - 145;
           else fx = W - 200;
         }
-        if (!hot.some((h) => Math.hypot(h.x - fx, h.y - fy) < 50)) break;
+        if (!discs.some((h) => Math.hypot(h.x - fx, h.y - fy) < 40)) break;
       }
-      await T.hold(fx, fy, Math.max(80, Math.min(300, Math.hypot(p[0] - x, p[1] - z) * 120)));
+      await T.hold(fx, fy, Math.max(300, Math.min(420, Math.hypot(p[0] - x, p[1] - z) * 120)));
     }
     return false;
   };
@@ -144,17 +152,19 @@ export function clinicKit(api) {
     }
     return false;
   };
-  /** 按住地面走到某个人 / 东西附近（只在同一张图上） */
-  /** 走路时误开的一幕 / 特写：收掉（按 ✕） */
-  const shutStray = async () => {
+  /**
+   * 走路时开了一幕 / 特写 = 按住走路被当成了点（第 3 轮：不再悄悄收掉，记 FAIL），收掉接着走
+   */
+  const shutStray = async (what = '走路') => {
     for (let i = 0; i < 3 && (await game((G) => G.stage().open)); i++) {
-      log('走路时误开了一幕，收掉', await game((G) => G.stage().title));
+      check(false, `${what}时误开了一幕`, await game((G) => G.stage().title));
       const b = await rect('.stg-btns .k2c-x');
       if (b) await page.touchscreen.tap(b.x, b.y);
       await sleep(700);
     }
     const x = await rect('.k2c-shade .k2c-x');
     if (x) {
+      check(false, `${what}时误开了一张特写`);
       await page.touchscreen.tap(x.x, x.y);
       await sleep(500);
     }
@@ -196,11 +206,8 @@ export function clinicKit(api) {
   const walkNear = async (name, tol = 2.4) => {
     const t = await C((c, n) => c.target(n), name);
     if (!t) return;
-    // 两种按住走：按目标的投影走（_touch.mjs 的 holdPath）、按总监身边往目标那边（walkTo：让开三键、点得到的东西）
-    const ok = await T.holdPath(t[0], t[1], { tol, maxMs: 20000 });
-    // 按住走的手指短短按在了路上点得到的东西上（平板、货架……）= 点了它、开了一幕：收掉接着走
-    await shutStray();
-    if (!ok) await walkTo(t[0], t[1], { tol: tol + 0.3, maxMs: 20000 });
+    // 按住走（真按住：每一下 > 250 ms，手指不让开路上的东西）；走路时开了一幕 = FAIL（shutStray 记下来）
+    await walkTo(t[0], t[1], { tol, maxMs: 25000 });
     await shutStray();
     // 没走到（按住走卡在门框上）：点地走
     const p1 = await T.pos();

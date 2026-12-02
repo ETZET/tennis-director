@@ -6,6 +6,10 @@
 //   第 3 天：二楼开放，上楼建手术室（调试：马上开张）；保守治的那位又来了 → 手术（先"片子呢？"→ 去拍片 → 再上楼开刀）→ 恢复床；
 //            一位上课的：后院（镜头拉远）改动作 → 存支票 → 22:00 还没走 = 自己收盘睡觉 → 第 4 天早上出院
 //   一路：说话框里每句都有说话的人、没有前台那个玩法的台词；开着一幕钟停走；递东西那一幕递出去一定收场。
+//   第 3 轮（PLAY-3）：走路一律真按住（每一下 > 250 ms、手指不让开路上的东西），走路时开了一幕 = FAIL（不再悄悄收掉）；
+//     按住走过平板 / 待建牌松手不开（700 ms、220 ms 两种）；全身像点空白也推近；没收钱的"看完了"放他转身走的小图、不写"0"；
+//     屏上不飘好感数（__gainLog 里没有心、没有 ±0.x）；第一位（冰镇拍套，保守）第 2 天又犯：不说天数、不说东西名、付一半，
+//     第 3 天再犯：不耐烦，第 4 天去别家（门口摆摆手）。
 // 点按 / 拖都是手指；走路按住地面走；跳时刻、挑病例、"约好的人提前到明天"、"手术室马上开张"、给钱用调试钩子（window.__clinic，integ.md 写了）。
 // 跑：PORT=5407 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-12-01-clinic-demo/scen/demo-3days.mjs \
 //       ~/workspace/tennis-director-refs/clinic-demo/play2/run1 "http://localhost:5407/clubvista.html?gamereset=1"
@@ -34,8 +38,17 @@ export default async (api) => {
       for (const r of recs)
         for (const n of r.addedNodes)
           if (n instanceof HTMLElement && n.classList.contains('k2-cheer'))
-            setTimeout(() => window.__cheers.push(n.innerText), 60);
+            setTimeout(() => window.__cheers.push(n.innerText + (n.querySelector('.amt.art') ? ' [away]' : '')), 60);
     }).observe(document.body, { childList: true });
+    // 给了的那一下（纯层的 give 事件：谁、给什么、支票多少、fed）
+    window.__gives = [];
+    window.__clinicEv = [];
+    window.__game.host.game.on('*', (e) => {
+      if (e.f !== 'clinic') return;
+      if (e.type === 'give') window.__gives.push({ ...e.data });
+      if (['return', 'arrive', 'gone', 'wait-room', 'comeback'].includes(e.type))
+        window.__clinicEv.push({ type: e.type, ...e.data, back: undefined });
+    });
   });
   // 场景脚本：只来挑好的病人（新人不自己来、急的不自己来；约好回来的照来）
   const calm = () => C((c) => c.calm());
@@ -86,6 +99,57 @@ export default async (api) => {
     const want = pool === 'ease' ? EASE : UNSURE;
     check(!!q && want.includes(q), `${what}：他那句在"${pool === 'ease' ? '安心' : '犹豫'}"那一池`, q);
   };
+  /**
+   * 第 3 轮：按住走过一样点得到的东西（平板、待建牌）——手指按在它上面 700 ms（总监往那儿走），松手不开那一幕；
+   * 再按 ~220 ms（比轻点长、比走路短）也不开（只认短按）
+   */
+  const holdOver = async (name, what, shotName) => {
+    let w = await C((c, n) => c.where(n), name);
+    if (!K.onScreen(w)) await K.walkNear(name, 2.6);
+    w = await C((c, n) => c.where(n), name);
+    if (!check(K.onScreen(w), `${what}在屏幕上（按住走过它）`, w)) return;
+    const p0 = await T.pos();
+    await T.hold(w.x, w.y, 700);
+    await sleep(700);
+    const p1 = await T.pos();
+    check(!(await K.stageOpen()), `按住走过${what}（700 ms）松手不开`, await game((G) => G.stage().title));
+    check(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 0.2, `按住${what}那一下总监在走`, [p0, p1]);
+    if (shotName) await shot(shotName);
+    await K.shutStray(`按住${what}`);
+    w = await C((c, n) => c.where(n), name);
+    if (!K.onScreen(w)) {
+      // 总监走到它跟前了（镜头跟过去，它可能贴在屏幕边上）：再往回站一点
+      await K.walkNear(name, 2.6);
+      w = await C((c, n) => c.where(n), name);
+    }
+    if (check(!!w && w.x > 30 && w.x < api.W - 30 && w.y > 60 && w.y < api.H - 60, `${what}还在屏幕上（再按 220 ms）`, w)) {
+      await T.hold(w.x, w.y, 220);
+      await sleep(700);
+      check(!(await K.stageOpen()), `${what}：按了 ~220 ms 松手也不开（只认短按）`, await game((G) => G.stage().title));
+      await K.shutStray(`按住${what}`);
+    }
+  };
+  /** 他这一回给了以后支票多少（纯层 give 事件） */
+  const lastGive = (who) => page.evaluate((w) => window.__gives.filter((g) => g.who === w).at(-1) ?? null, who);
+  /** 小黑板那一幕：老教练那三条钉在最上面（学到的接在后面） */
+  const openBoard = async (name) => {
+    task.begin('看小黑板');
+    await tapName('clinic:board', '小黑板');
+    await page.waitForFunction(() => window.__game?.stage?.().open && window.__board, null, { timeout: 20000 });
+    task.end();
+    await sleep(1500);
+    const rows = await page.evaluate(() => window.__board.rows());
+    log('小黑板', rows);
+    check(
+      rows.slice(0, 3).join() === 'coach-yard,coach-racket,coach-loop',
+      '小黑板最上面是老教练写好的三条（含"根"：后院）',
+      rows,
+    );
+    await shot(`${name}-board`);
+    await K.closeStage();
+    await sleep(500);
+    return rows;
+  };
   /** 一位进门、走进诊室；进门那一下：叫号（铃 + 诊室门口亮一下） */
   const arrive = async (who, cs, callShot = null) => {
     const n0 = (await C((c) => c.call())).n;
@@ -108,6 +172,23 @@ export default async (api) => {
     const m1 = (await K.clock()).minute;
     check(m1 === m0 && (await C((c) => c.frozen())), '开着一幕钟停走', [m0, m1]);
     await shot(`${name}-look`);
+    // 第 3 轮：点空白（离他远远的左边）也推到最近那一处
+    {
+      const z0 = await page.evaluate(() => window.__portrait.zoomed());
+      await tap(Math.round(api.W * 0.1), Math.round(api.H * 0.3), '点空白');
+      const z = await until(() => page.evaluate(() => !!window.__portrait.zoomed()), 2000, 100);
+      check(!z0 && z, '全身像点空白也推近了（最近那一处）', await page.evaluate(() => window.__portrait.zoomed()));
+      await sleep(500);
+      await shot(`${name}-zoom-blank`);
+      await tap(Math.round(api.W * 0.1), Math.round(api.H * 0.3), '拉回');
+      await until(() => page.evaluate(() => !window.__portrait.zoomed()), 2000, 100);
+      check(
+        (await C((c) => c.s().visit?.seen ?? [])).includes('zoom'),
+        '推近记了一样查法（平板不再说"凑近点"）',
+        await C((c) => c.s().visit?.seen),
+      );
+      await sleep(500);
+    }
     if (spotId) {
       const sp = await page.evaluate(() => window.__portrait.spots());
       const s = sp.find((q) => q.id === spotId);
@@ -203,6 +284,8 @@ export default async (api) => {
   };
 
   // ════════ 第 1 天 ════════
+  // ── 第 3 轮：小黑板开局就有老教练写好的三条（ART-3 的粉笔小画：后院有人在练 = "根"、拍子像主人、管一阵又回来） ──
+  await openBoard('d1');
   await K.hour(9.0);
   await sleep(800);
   // ── 第一位（简单）：发球过热 → 冰柜的冰镇拍套（对的保守）──
@@ -222,6 +305,7 @@ export default async (api) => {
   task.begin('看 + 推近一处');
   await look('hand', 'd1-a');
   task.end();
+  await holdOver('clinic:tablet', '平板', 'd1-hold-tablet');
   task.begin('平板');
   await tablet('d1-a');
   task.end();
@@ -234,6 +318,8 @@ export default async (api) => {
   await giveHeld('d1-a', 'ease', 'ease');
   task.end();
   log('支票', await C((c) => c.s().cheques));
+  const A1 = (await lastGive(pA))?.cheque ?? 0;
+  log('第一位第一次的支票', A1);
 
   // ── 第二位（简单）：上旋过量 → 给错："说一句"（先切到当面听，✓ 才算说了）──
   await sleep(1500);
@@ -282,13 +368,13 @@ export default async (api) => {
   task.end();
   check((await C((c) => c.held()))?.item === 'banana', '手里拿着闪电香蕉', await C((c) => c.held()));
   await giveHeld('d1-e', 'odd', 'unsure');
-  // 三天的 demo 里他、还有第一位（冰镇拍套管 2 天，第 3 天又犯）都不回来（第 2、3 天只排挑好的人，免得和第 3 天的手术撞上）
+  // 三天的 demo 里他不回来（第 2、3 天只排挑好的人，免得和第 3 天的手术撞上）；第一位（冰镇拍套，保守）照回来：第 2、3 天又犯
   await C(
     (c, ws) => {
       const s = c.s();
       s.returns = s.returns.filter((r) => !ws.includes(r.who));
     },
-    [pE, pA],
+    [pE],
   );
   await talkAudit('第 1 天上午');
 
@@ -341,6 +427,7 @@ export default async (api) => {
 
   // ── 扩建：空房间 a 的待建牌 → 图纸 → 影像室（调试：给钱——SIM-2 开局 300，第 1 天自然建不起影像室）──
   await C((c) => c.cash(1200));
+  await holdOver('clinic:sign-a', '待建牌', 'd1-hold-sign');
   task.begin('建影像室');
   await tapName('clinic:sign-a', '待建牌');
   await K.waitStage();
@@ -403,6 +490,7 @@ export default async (api) => {
   await bank('d1');
   // 约好回来的人提前到明天（调试：纯层排的是 2–6 天以后；三天的 demo 里演完复诊）
   log('回来的人', await C((c, w) => c.soon(w), pB));
+  log('回来的人', await C((c, w) => c.soon(w), pA));
 
   /** 醒来以后：不弹发票、日钟马上是早上的时刻、站在诊室门口 */
   const afterWake = async (name) => {
@@ -467,6 +555,9 @@ export default async (api) => {
   }
   const X = {
     STOP,
+    pA,
+    A1,
+    lastGive,
     pB,
     pC,
     pD,
@@ -485,9 +576,21 @@ export default async (api) => {
     goHome,
     lateHome,
     talkAudit,
+    openBoard,
   };
   await days23(api, K, X);
   await talkAudit('三天');
+  // 第 3 轮：没收钱的"看完了"不写"0"；屏上不飘好感数
+  {
+    const cheers = await page.evaluate(() => window.__cheers);
+    const zero = cheers.filter((t) => t.split('\n').some((l) => l.trim() === '0'));
+    check(!zero.length, '完成卡上没有"支票 0"', zero);
+    log('完成卡', cheers);
+    const gl = (await page.evaluate(() => window.__gainLog ?? [])).flat();
+    const fav = gl.filter((g) => /heart/.test(g.icon) || /^[+−-]?\d+\.\d$/.test(g.text));
+    check(!fav.length, '屏上没有飘的好感数（心、±0.x）', fav.slice(0, 4));
+    log('钱下面那几行', gl.slice(-12));
+  }
   log('点了几下（汇总）', task.rows);
   log('FAIL', K.fails);
 };

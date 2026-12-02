@@ -93,6 +93,9 @@ const LINE_OF: Record<string, string> = {
 type V2 = [number, number];
 type World = 'vista' | 'town';
 
+/** 好感的图标（门诊楼里不飘） */
+const FAVOR_ICONS: ReadonlySet<string> = new Set(['heart', 'heartOff', 'heartHalf']);
+
 /** 门诊楼的三张图（游戏流程 demo 只在这三张里玩） */
 export const CLINIC_MAPS: readonly string[] = ['clinic', 'clinic2f', 'yard'];
 
@@ -250,6 +253,24 @@ export function createVistaGame(o: {
       const hud = v.hud;
       if (!v.play || !hud || params.get('game') === '0') return null;
       const canvas = document.getElementById('c') as HTMLCanvasElement;
+      // 门诊楼里不飘好感数（第 0 条 / 门诊第 3 轮 judge-r2："♥ −0.3"、钱下面"小人头 + 心 + −0.3"那一串）：好感照旧在演员表里记，
+      // 靠脸和话演。别的数（金币、小钟）照旧；一行里只剩没有数的图标 = 整行不出
+      const rawGain = hud.gain.bind(hud);
+      // 调试（场景脚本）：真画出来的那几行（图标 + 字），最近 200 行
+      const gainLog: { icon: string; text: string }[][] = [];
+      (window as unknown as Record<string, unknown>).__gainLog = gainLog;
+      const show: typeof rawGain = (items, who, at) => {
+        gainLog.push(items.map((it) => ({ icon: String(it.icon), text: it.text })));
+        if (gainLog.length > 200) gainLog.shift();
+        rawGain(items, who, at);
+      };
+      hud.gain = (items, who, at) => {
+        if (!clinicDemo && !CLINIC_MAPS.includes(here())) return show(items, who, at);
+        const keep = items.filter((it) => !FAVOR_ICONS.has(String(it.icon)));
+        if (keep.length === items.length) return show(items, who, at);
+        if (!keep.some((it) => it.text)) return;
+        show(keep, who, at);
+      };
       rawOpen = v.cast ? v.cast.open.bind(v.cast) : null;
       const dresser = (() => {
         try {

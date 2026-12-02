@@ -202,13 +202,20 @@ export function mountVista(hooks: VistaHooks = {}) {
   };
   /** 出口的触发点（本图坐标）：室内图墙外的出口挪到镜头范围边上（门洞里），见 cover.ts 的 exitIn */
   const exitAt = (m: BuiltMap, ex: Exit) => exitIn(ex, innerOf(m));
+  /** 横屏时室内图镜头上沿往外放多少米、镜头往北偏多少米 */
+  const LAND_TOP_PAD = 2;
+  const LAND_LEAN = 1.4;
   const viewOf = (m: BuiltMap) => {
     // 室内图（CAMFIX 2026-11-29）：镜头不出图边 —— 夹在画得到东西的矩形里，不往外放（外面是黑的）；比一屏还窄的方向 clampCam 自己居中。
     // 镜头跟着总监抬高（楼梯平台）时画面往北挪同样多：范围也跟着挪
     const iv = innerOf(m);
     if (iv) {
       const ty = pipe.rig.target.y;
-      return { x0: iv.x0 + m.ox, x1: iv.x1 + m.ox, z0: iv.z0 + ty, z1: iv.z1 + ty };
+      // 横屏（门诊第 3 轮 judge-r2）：一屏纵向只有 7 米，北墙边站着的人（诊室体重秤上的病人）头和他头上的 "!" 被夹在屏幕顶、
+      // 压在日钟和钱底下点不着 —— 上沿往外放 2 米（露出一点墙外，换来顶上那一排点得着）
+      const land = (canvas.clientWidth || 390) > (canvas.clientHeight || 844);
+      const up = land ? LAND_TOP_PAD : 0;
+      return { x0: iv.x0 + m.ox, x1: iv.x1 + m.ox, z0: iv.z0 + ty - up, z1: iv.z1 + ty };
     }
     const v = m.def.view ?? { x0: 0, x1: m.def.W, z0: 0, z1: m.def.D };
     // 室外图，近镜头（一屏 7 米）：镜头范围往外放一点，总监走到图边（出口、门口）时离画面边至少 1.6 米（横）/ 2.5 米（纵），
@@ -277,7 +284,9 @@ export function mountVista(hooks: VistaHooks = {}) {
         // 一点（离焦点的 40%，最多 4.5 米），进图第一眼就看得到这里是什么地方，不靠地名
         // （第 3 轮：离焦点 50%、最多 6 米。试过"离东西出口 7 米以内改往出口偏"：评判说出口帧把焦点整个推出画面、三张图又像同一处，撤了）
         lean: (x) => {
-          if (innerWidth >= innerHeight) return [0, 0];
+          // 横屏的室内图（门诊第 3 轮 judge-r2）：一屏纵向只有约 7 米，人多半站在北墙边的东西前（体重秤、货架）、总监从南边走过去，
+          // 镜头再往南领 0.6 米，北边那个人的头和 "!" 就顶到屏幕上沿外 —— 室内图横屏时镜头反过来往北偏 1.4 米（总监在画面中间偏下）
+          if (innerWidth >= innerHeight) return innerOf(cur) ? [0, -LAND_LEAN] : [0, 0];
           // 近镜头（平时 7 米）跟着总监，不往焦点偏（偏了总监就出画面）；拉远到 ≥ 12 米才偏，越远偏得越多
           const far = Math.max(0, Math.min(1, (camM - 12) / 5.5));
           if (far <= 0) return [0, 0];

@@ -205,3 +205,58 @@ PORT=5407 node docs/lab/2026-11-26-stier/tools/stplay.mjs docs/lab/2026-12-01-cl
 - `pnpm typecheck`、`pnpm lint`（只剩 valley / desert3d / s1 原有的 6 条警告）、`pnpm check:deps`、`pnpm test`（738 个）全过。
 - `scen/demo-3days.mjs` 连跑 2 遍（端口 5431）：**每遍 156 项 ok、0 FAIL、控制台 0 报错**；急的纸片人每遍连来 3 位，6 位全走通（扁的 → 圆环 → 打气 → 当场鼓回来 → 世界里鼓回来 → 拍平 → 看完了）。
   截图 `~/workspace/tennis-director-refs/clinic-demo/play2/run1/`、`run2/`（各 77 张，不进仓库）；MAP-3 合进来之前那一遍（同样 156 ok）在 `play2/pre-map3-run/`。
+
+---
+
+## 第 3 轮（PLAY-3：演出层 / 输入 / 界面，2026-12-01）
+
+照 [judge-r2.md](judge-r2.md) 最后的修改单 PLAY-3 那一路。已合 SIM-3（5ce7022，接口见 [sim.md](sim.md)"第 4 轮"）、ART-3（3be23d4：用坏的东西、小黑板粉笔小画、复诊纸自己翻开）。
+
+### 改了什么
+
+| 条 | 怎么做的 | 在哪 |
+| --- | --- | --- |
+| 1 按住走路不误开 | 点击路由只有一个入口（`clubsite/play/hud.ts` 抬手 → `play.tapScreen`，integ-tap / 演员表都包在它外面），在这儿统一改：**按下到抬起 > 250 ms，或手指走过的最远处 > 10 px = 是在走路，松手不算点**（原来 300 ms / 12 px，按住走 150–300 ms 松手 = 又走又点）。抬手时把按了多久交给 play（`play.setTapPress({ ms })`，调完清掉）；互动点加 `shortTap`：**平板、待建牌、楼梯口的"加盖二楼"牌只认 ≤ 190 ms 的点**（`SHORT_TAP_MS`），按得久一点落到地面 = 走过去 | play/hud.ts、play/control.ts、clinic/index.ts |
+| 2 推近 | `portraitZoom`：全身像上**点任何地方**（他身上、身边、空白、底下那句话、名字牌上——按钮和箭头除外）都推到离手指最近的那一处（原来只认身上和身边 56 px）；推近以后点哪儿都拉回。连着两下没推到（那一刻没有能推的一处）= 最近那一处闪一圈（`.stg-flash`，不带字）。推近一处照旧 `CL.probe('zoom')`，平板不再卡在"凑近点" | clubgame/portrait.ts |
+| 3 横屏 | 室内图横屏时：镜头往北偏 1.4 米（`lean`，原来横屏还往南领 0.6 米，北墙边的人头和 "!" 顶到屏幕上沿外），镜头范围上沿往外放 2 米（`LAND_TOP_PAD`）；屏边指示的上下带按屏高收（`edgeBand`：横屏不挤到中间），落在总监头上就沿这一边挪开 | clubvista/world.ts、hud/index.ts |
+| 4 完成卡 | `kit2.cheer` 加 `art`：没收钱（复诊 / 回头客的 0 元、让他走）放他转身走的背影（`cl-away`，2 倍），不画"支票 0"；收了钱照旧，数从第一步起数（不从 0 起：第一帧就是"0"）。"让他走"也弹同一张"看完了"（背影 + "……那我走了"） | hud/kit2.ts、clinic/icons.ts、index.ts |
+| 5 好感数 | 门诊三张图上 `hud.gain` 过一道：去掉心（`heart` / `heartOff`）那几格，剩下的没有数就整行不出（"小人头 + 心 + −0.3"是分图 life 的"找你的人"过点没接上，"♥ −0.3"同一处）；好感照旧记在演员表 | host-vista.ts |
+| 6 空动作键 | `body.pxh-act-hide`（门诊三张图上开）：没活时动作键的框和图标都不画、不吞点；刚空出来那 0.7 秒照旧吞（看不见）。别的玩法照旧"槽永远在" | hud/style.ts、index.ts `onMap` |
+| 7 圆环别压总监 | 站侧边 1.6 米（原 1.2）；`kit2.ring` 开圈时看总监草帽在屏幕上哪（离圆心 ≤ 190 px）：总监那一侧空出 100° 的弧，3 颗以上的盘排在其余的弧上（还是从最上面那颗起顺时针） | index.ts `goBeside`、hud/kit2.ts |
+| 8 屏边 "!" | 世界符号的屏边指示按"贴哪一边"分组：同一边的合成一块，右上角写个数（`pxh-ecount`，只写几个，不写 ± 数）；两块在不同边照旧 | hud/index.ts |
+| 9 又犯的人 | 进门那句只说"又来了……"（不说天数、不说上回给的东西；`TXT.lasted` 删了）；`fed === 2` 说"老这样也不是*办法*"（脚尖点地 `tap`）；全身像带上 `v.worn`（`portraitFor(id, { worse, worn, racket })`：化成一滩水的冰镇拍套……；给了以后反应那一身也带着）；朋友介绍来的（`v.via`）先说"*X*让我来的" | index.ts `talk / lookOf`、text.ts |
+| 9b 去别家（`gone`） | 天亮排人时发：醒来以后他从正门走进大堂四米（正门在屏幕最下沿、压在键底下）、朝总监举手摆三下、走掉（不说话、不弹卡）；老教练下回离总监 6 米内时说一句"听说*X*去别家看了"（一次一位） | index.ts `goneWave / flushGone` |
+| 10 小黑板 | 开局就有老教练写好的三条：ART-3 的 `COACH_START`（粉笔小画：后院有人在练 = "根"、拍子像主人、管一阵又回来），字是 `COACH_TEXT`（"找根"、"拍如人"、"会回来"：画占了一行的大半，字只放得下三四个，只说怎么看）。**钉在最上面不滚走**：学到的接在后面，板上放不下时只留最近学的几条（按 stage-board 的行高在调用方算），新学的那条黄图钉 | text.ts、index.ts `openBoard` |
+| 12 hidden 的画布 | ART-3 发现 clubvista.html 的 `canvas { display:block }` 盖过 `hidden`（路牌 `.pxh-ways` 挂在界面根外面）。查了一圈：`.pxh-root` / `.k2-root` / `.play-root` 里面都有 `[hidden] { display:none !important }`，右下空动作键框、屏边 "!" 不是这个原因（空框是"槽永远在"画出来的，见第 6 条）。统一补一条 `canvas[hidden], .pxh-ways [hidden] { display:none !important }`（HUD_CSS，所有用像素界面的页面都有）；`play3-edges.mjs` 末尾审一遍页面上所有带 `hidden` 的元素都是 `display:none` | hud/style.ts |
+| 11 SIM-3 事件 | `wait-room` 的 room 是 kitchen / quiet：说"要是有个能*现做吃的*地方就好了" / "要是有个能*安静待会儿*的地方就好了"（`TXT.waitFor`）；`enter` 的 `vague`：平板说"这种的你见过，想想上回"（`TABLET_VAGUE`）；事实字照 sim.md 第 4 节换了四处（后院蜂蜜手胶、跑步机 `ok`、查拍子兜底、X 光 `clear`），查拍子的行一律不标红 | text.ts、index.ts |
+
+### 调试钩子（新加）
+
+`__clinic.gone()` 去别家的人在门口摆过几次手 · `__clinic.rumors()` 老教练还没说的传闻 · `__portrait.zoomed()` 现在推在哪一处 · `__portrait.flashes()` 闪过几次 ·
+`window.__gainLog` 钱下面真画出来的那几行（图标 + 字，最近 200 行）。
+
+### 场景脚本
+
+- `_clinic.mjs`：**走路一律真按住**——每一下 300–420 ms、手指按在总监往目标那边 90 px（目标更近就按在目标上，走到手指下面停），**不再让开路上点得到的东西**（只让开圆环的盘、屏边指示、右下三键）；
+  走着走着开了一幕 = 停下、记 **FAIL "走路时误开了一幕"**（`shutStray` 不再悄悄收掉）；`walkNear` 不再用 `_touch.mjs` 的 60 ms 短按（那就是点）。
+- `demo-3days.mjs` 新加：按住走过平板（700 ms，总监在走）/ 再按 ~220 ms 都不开；待建牌一样；全身像点空白也推近、记了"推近"；
+  第一位（冰镇拍套 = 保守）第 2 天又犯：不说天数 / 东西名、身上 `worn`、`fed 1` 照常付；第 3 天第二次又犯：不耐烦、付一半；第 4 天天亮 `gone`：门口摆手、不弹卡、老教练说传闻；
+  复诊（0 元）的完成卡是背影；三天里完成卡没有"0"；`__gainLog` 里没有心、没有 ±0.x；开局和第 4 天点小黑板：最上面是老教练那三条、第 4 天学到的接在后面。
+- `play3-edges.mjs`（新）：竖屏 / 横屏（`W=844 H=390`）各跑：空动作键藏掉、点他时他头上的 "!" 在屏幕里、圆环的盘离总监草帽 ≥ 52 px、屏边指示同一边只有一块、不叠；
+  最后调试传送到一处（竖屏楼的西头、横屏正门里面），在看的那位和急的那位都在屏幕外同一边：合成一块写"2"（这一段只看画法，所以用了传送）。
+
+### 没做的 / 等别人合进来再接
+
+- `give` 的 `half`（付一半）只在完成卡的数上看得出（55），没让他"掏钱掏得不情愿"。
+- `gone why 'wait'`（一连两天约不上）和 `why 'fed'` 演法一样（门口摆手 + 老教练的传闻），没分开。
+- 横屏室内镜头往北偏 1.4 米是所有室内图都偏（clubvista/world.ts 的 `lean`；现在室内图只有门诊三张）；竖屏没动。
+- 老教练那三条钉在最上面是调用方按 stage-board 的行高算的（`BOARD_ROOM`、`SK_OUT.h + 3`、17）：stage-board 的行高改了要跟着改（ART-3 要是在 stage-board 里自己钉住，这几行可以删）。
+
+### 验收（第 3 轮，合了 SIM-3 5ce7022 / ART-3 3be23d4 以后）
+
+- `pnpm typecheck`、`pnpm lint`（只剩原有的 6 条警告）、`pnpm check:deps`、`pnpm test`（756 个）全过。
+- `scen/demo-3days.mjs` 连跑 2 遍（端口 5437）：**每遍 214 项 ok、0 FAIL、控制台 0 报错**，各 100 张截图在 `~/workspace/tennis-director-refs/clinic-demo/play3/run1/`、`run2/`（不进仓库）。
+  走路全程真按住，三天里**没有一次走路时误开一幕**；按住走过平板 / 待建牌（700 ms、~220 ms）都没开；点空白推到 `ear`；hector（冰镇拍套）第 2 天 `fed 1` 付 110、第 3 天 `fed 2` 不耐烦付 55（`half`）、
+  第 4 天天亮 `gone why fed`、他在门口摆手走开、老教练说"听说*X*去别家看了"；june 复诊（0 元）的完成卡是背影；`__gainLog` 里没有心。
+- `scen/play3-edges.mjs` 竖屏 / 横屏各一遍全过（`play3/edges-port/`、`edges-land/`）：横屏点病人时他头上的 "!" 在 y ≈ 110（原来在屏幕上沿外）、圆环的盘离总监草帽 ≥ 49 px、同一边两个 "!" 合成一块写"2"、带 `hidden` 的都藏掉了。
+- 跑完两遍以后改了一处：去别家的人从正门往总监那边走、停在离他 2.5 米（原来只进门 4 米，开局站在诊室门口时他在屏幕右边外）；用 `__clinic.wave(who)` 单测了一遍（`play3/wave/`：走到屏幕里 x 318 / y 495、摆完走掉），没再整跑三天。

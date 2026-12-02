@@ -67,6 +67,11 @@ export interface CheerSpec {
   unit?: string;
   /** 他当面说的一句（*词* 标红一个关键词） */
   line?: string;
+  /**
+   * 没收钱时代替"图标 + 数"的一张小图（界面图标 id，画 2 倍：门诊第 3 轮 judge-r2，给错 / 让他走时不放"支票 0"，
+   * 放他转身走的背影 'cl-away'）。给了 amount 就不画它
+   */
+  art?: string;
   /** 挂多久（秒，默认 1.9） */
   sec?: number;
 }
@@ -368,10 +373,14 @@ export function buildCheer(c: CheerSpec): { el: HTMLElement; setAmount(n: number
   el.appendChild(ttl);
   let amt: HTMLElement | null = null;
   if (c.amount) {
-    // 支票（或金币）图标 2 倍
+    // 支票（或金币）图标 2 倍；数从第一步起数（不从 0 起：第一帧截到的"支票 0"像是没收钱）
     const unit = c.unit ?? 'coin';
-    amt = div('amt', big(unit, 2), cheerNum(0));
+    amt = div('amt', big(unit, 2), cheerNum(Math.max(1, Math.round(c.amount / 10))));
     el.appendChild(amt);
+  } else if (c.art) {
+    const a = div('amt art', big(c.art, 2));
+    a.dataset.art = c.art;
+    el.appendChild(a);
   }
   if (c.line) {
     const q = div('q');
@@ -618,6 +627,33 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
     }
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
   };
+  /**
+   * 圆环别压总监（门诊第 3 轮 judge-r2："让他走"那颗压在总监草帽上）：总监就站在他身边（屏幕上离圆心 ≤ 190 px）时，
+   * 总监那一侧空出一段弧，盘排在其余的弧上；还是从最上面那颗起顺时针排（第一格照旧在上头）。1–2 颗不动
+   */
+  const dirV = new THREE.Vector3();
+  const awayFromDirector = (angs: number[], at: Anchor, dy: number): number[] => {
+    const n = angs.length;
+    if (n < 3) return angs;
+    const c = screenOf(at, dy);
+    const d = play.director;
+    if (!c || !d?.parent) return angs;
+    d.getWorldPosition(dirV);
+    dirV.y += 1.6;
+    const h = play.project(dirV, canvas.clientWidth, canvas.clientHeight);
+    const dx = h.x - c.x;
+    const dy2 = h.y - c.y;
+    if (Math.hypot(dx, dy2) > 190) return angs;
+    const ad = Math.atan2(dy2, dx);
+    // 总监那一侧空出 100°（离他最近的两颗各在 50° 外），别的盘在剩下的弧上排开
+    const gap = (100 * Math.PI) / 180;
+    const step = (Math.PI * 2 - gap) / (n - 1);
+    const out = Array.from({ length: n }, (_, i) => ad + gap / 2 + i * step);
+    // 从最上面那颗起（sin 最小），顺时针
+    let top = 0;
+    for (let i = 1; i < n; i++) if (Math.sin(out[i]) < Math.sin(out[top])) top = i;
+    return out.slice(top).concat(out.slice(0, top));
+  };
   /** 按半径摆盘、细线、名字牌 */
   const layRing = (v: NonNullable<typeof ringV>, R: number) => {
     v.R = R;
@@ -724,7 +760,7 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
     ring(at, items, ro = {}) {
       closeRing();
       const el = div('k2-ring');
-      const angs = ringAngles(items.length);
+      const angs = awayFromDirector(ringAngles(items.length), at, ro.dy ?? 1.05);
       const line = k2view(circleLine(Math.round(ringRadius(items.length) / S())), 1, 'line');
       el.appendChild(line);
       const slots = items.map((it, i) => {

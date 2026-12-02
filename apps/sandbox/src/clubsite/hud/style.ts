@@ -14,6 +14,9 @@ const SIGN = `background: ${cream}; box-shadow: 2px 0 0 0 ${ink}, -2px 0 0 0 ${i
 export const HUD_CSS = `
 .pxh-root { --s: 2; position: fixed; inset: 0; z-index: 7; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pxh-root [hidden] { display: none !important; }
+/* 页面自己的 canvas { display: block }（clubvista.html 等）会盖过 hidden 属性：界面外面挂的画布（路牌 .pxh-ways、几幕里的小画布）
+   带 hidden 也一律藏掉（门诊第 3 轮：ART-3 修路牌时发现；.pxh-root / .k2-root / .play-root 里面本来就有 [hidden] 的规矩） */
+canvas[hidden], .pxh-ways [hidden] { display: none !important; }
 .pxh-px { display: block; image-rendering: pixelated; image-rendering: crisp-edges; flex: none; }
 /* 浮动的话：12 px 点阵中文（pxfont.ts，按纹素放大，和图标同一个网格）+ 一纹素墨描边 + 一纹素深影 */
 .pxh-txt { font: ${pxFont()}; white-space: nowrap; -webkit-font-smoothing: none; font-smooth: never; ${pxOutline(ink, shadow)} }
@@ -53,6 +56,10 @@ export const HUD_CSS = `
    总监走到按钮底下（.dim）时照旧放过去，让他走得到那块地 */
 body.game-on .pxh-dock:not(.dim) .pxh-act.empty { pointer-events: auto; }
 .pxh-pick.empty.ghost { display: grid; opacity: 0; }
+/* 玩法要"没活就整个藏掉"（body.pxh-act-hide，门诊第 3 轮 judge-r2：右下那个空的细框一直在，像坏了的按钮）：
+   槽位还占着（名册不跳），框和图标都不画、也不吞点按；刚空出来的那 0.7 秒照旧吞（看不见） */
+body.pxh-act-hide .pxh-dock .pxh-act.empty > * { visibility: hidden; }
+body.pxh-act-hide .pxh-dock .pxh-act.empty:not(.ghost) { pointer-events: none; }
 .pxh-mood.read { visibility: hidden; transition: visibility 0s 0.32s; }
 .pxh-use.on .pxh-icon { animation: pxh-bob 0.36s steps(2, end) infinite; }
 @keyframes pxh-bob { 50% { transform: translateY(calc(var(--s) * -1px)); } }

@@ -209,7 +209,8 @@ export function makeHelpers(api, K) {
 export async function days23(api, K, X) {
   const { page, shot, game, log, sleep } = api;
   const { C, check, until, tapName, ring, task, drag, zone, tap } = K;
-  const { STOP, pB, pC, pD, calm, visitWho, waitVisitAt, say, arrive, look, tablet, giveHeld, cheerAfter, bank, goHome } = X;
+  const { STOP, pA, A1, lastGive, pB, pC, pD, calm, visitWho, waitVisitAt, say, arrive, look, tablet, giveHeld } = X;
+  const { cheerAfter, bank, goHome } = X;
   // 第 3 天收盘不走正门：22:00 还没走 = 自己收盘睡觉（第 2 轮）
   const lateHome = X.lateHome ?? goHome;
   const { goMap, shelf, surgery, build, giveRing, xrayTrip } = makeHelpers(api, K);
@@ -219,48 +220,107 @@ export async function days23(api, K, X) {
     const plan = await C((c) => c.plan());
     const a = plan.arrivals.find((x) => x.who === who);
     log('今天的安排', plan.arrivals.map((x) => `${x.who}:${x.why}@${Math.floor(x.minute / 60)}:${String(Math.round(x.minute % 60)).padStart(2, '0')}`));
-    await K.hour(a ? a.minute / 60 + 0.02 : 9.1);
-    await until(async () => (await visitWho()) === who, 40000);
+    // 只往后跳（往回拨日钟会被当成新的一天）
+    const h = a ? a.minute / 60 + 0.02 : 9.1;
+    if (h * 60 > (await K.clock()).minute) await K.hour(h);
+    return until(async () => (await visitWho()) === who, 40000);
+  };
+  /** 今天的安排里这几位谁先来 */
+  const order = async (...ws) => {
+    const plan = await C((c) => c.plan());
+    const at = (w) => plan.arrivals.find((x) => x.who === w)?.minute ?? 1e9;
+    return ws.slice().sort((a, b) => at(a) - at(b));
+  };
+  /**
+   * 第一位（发球过热，冰镇拍套 = 保守）又犯了（第 3 轮）：进门那句不说天数、不说上回给的东西叫什么，身上带着用坏的那样东西（Visit.worn）；
+   * round 1（第一次又犯，fed 1）：照常付；round 2（第二次又犯，fed 2）：说不耐烦的话、保守的付一半（SIM-3）
+   */
+  const relapseA = async (round) => {
+    const d = `d${round + 1}-a`;
+    const ok = await jumpTo(pA);
+    if (!check(ok, `${pA} 又犯了回来（第 ${round + 1} 天）`, await C((c) => c.s().visit))) return;
+    check((await C((c) => c.s().visit?.why)) === 'relapse', '他是又犯了回来的', await C((c) => c.s().visit?.why));
+    await waitVisitAt();
+    await shot(`${d}-relapse`);
+    await tapName('visit', '点他');
+    await ring('talk', '对话');
+    await sleep(800);
+    const line = (await say()) ?? '';
+    await shot(`${d}-relapse-say`);
+    log('又犯的人说', line, await page.evaluate(() => window.__clinicEv.slice(-3)));
+    check(!/\d/.test(line) && !/撑了|上回的/.test(line), '又犯的人不说天数、不说上回给的东西', line);
+    if (round === 1) check(line.includes('又来了'), '又犯了：一句不带信息的"又来了……"', line);
+    else check(/办法|不耐烦|又是/.test(line) && !line.startsWith('又来了'), '第二次又犯：说不耐烦的话', line);
+    const vv = await C((c) => c.s().visit);
+    check(!!vv?.worn, '又犯的人身上带着用坏的东西（worn）', vv?.worn);
+    check((vv?.fed ?? 0) === round, `又犯第 ${round} 次（fed ${round}）`, vv?.fed);
+    await look(null, d);
+    log('身上', await page.evaluate(() => window.__clinic.back?.()));
+    task.begin('冰柜拿冰镇拍套（又犯）');
+    await tapName('clinic:fridge', '冰柜');
+    await until(async () => !!(await C((c) => c.held())), 15000);
+    task.end();
+    await giveHeld(d);
+    const gv = await lastGive(pA);
+    log('又犯这一回的支票', A1, '→', gv);
+    log('fed / worn', gv?.fed, gv?.half);
+    if (round === 1) check(!!gv && gv.cheque === A1 && !gv.half, '第一次又犯：照常付', [A1, gv?.cheque]);
+    else
+      check(!!gv && gv.half && Math.abs(gv.cheque - A1 / 2) <= 1, '第二次又犯（不耐烦）：保守的只付一半', [A1, gv?.cheque, gv?.half]);
+  };
+  /** 给错的那位（上旋过量）拿复诊纸回来 → A 架的陀螺 */
+  const backB = async () => {
+    await jumpTo(pB);
+    check((await visitWho()) === pB, `${pB} 回来复诊`, await C((c) => c.s().visit?.why));
+    await waitVisitAt();
+    await shot('d2-b-back');
+    task.begin('复诊纸');
+    await tapName('visit', '点他');
+    await ring('talk', '对话');
+    // STAGES-2 的复诊纸那一幕：点封皮 → 红笔划掉上回的、撕支票 → 夹板拖开
+    await page.waitForFunction(() => window.__game?.stage?.().open && window.__paper, null, { timeout: 15000 });
+    await sleep(1000);
+    {
+      const c = await zone('cover');
+      if (c) await tap(c.x, c.y, '封皮');
+      await page.waitForFunction(() => window.__paper.phase() === 'read', null, { timeout: 8000 }).catch(() => {});
+      await sleep(400);
+      await shot('d2-b-paper');
+      log('复诊纸', await page.evaluate(() => ({ struck: window.__paper.struck(), torn: window.__paper.torn() })));
+      const p = await zone('paper');
+      if (p) await drag(p, { x: p.x + 20, y: p.y + 180 }, '拖开', null, 12);
+      await until(async () => !(await K.stageOpen()), 4000);
+      if (await K.stageOpen()) await K.closeStage();
+    }
+    task.end();
+    await sleep(800);
+    await shot('d2-b-worse-say');
+    log('他说', await say());
+    await look(null, 'd2-b');
+    task.begin('A 架拿陀螺');
+    await shelf('A', 3, 'd2-b');
+    task.end();
+    check((await C((c) => c.held()))?.item === 'top', '手里拿着陀螺', await C((c) => c.held()));
+    task.begin('递陀螺');
+    await giveHeld('d2-b', 'ease', 'ease');
+    task.end();
+    // 复诊（repeat）不收钱：完成卡放他转身走的小图，不写"0"
+    {
+      const t = await page.evaluate(() => window.__cheers.at(-1));
+      const gv = await lastGive(pB);
+      if (gv && !gv.cheque) check((t ?? '').includes('[away]'), '没收钱：完成卡放他转身走的小图', t);
+    }
   };
 
   // ════════ 第 2 天 ════════
   await calm();
   check((await C((c) => c.room('xray'))) === 'a', '影像室开张（槽 a）', await C((c) => c.s().build));
-  // ── 给错的那位拿复诊纸回来 ──
-  await jumpTo(pB);
-  check((await visitWho()) === pB, `${pB} 回来复诊`, await C((c) => c.s().visit?.why));
-  await waitVisitAt();
-  await shot('d2-b-back');
-  task.begin('复诊纸');
-  await tapName('visit', '点他');
-  await ring('talk', '对话');
-  // STAGES-2 的复诊纸那一幕：点封皮 → 红笔划掉上回的、撕支票 → 夹板拖开
-  await page.waitForFunction(() => window.__game?.stage?.().open && window.__paper, null, { timeout: 15000 });
-  await sleep(1000);
-  {
-    const c = await zone('cover');
-    if (c) await tap(c.x, c.y, '封皮');
-    await page.waitForFunction(() => window.__paper.phase() === 'read', null, { timeout: 8000 }).catch(() => {});
-    await sleep(400);
-    await shot('d2-b-paper');
-    log('复诊纸', await page.evaluate(() => ({ struck: window.__paper.struck(), torn: window.__paper.torn() })));
-    const p = await zone('paper');
-    if (p) await drag(p, { x: p.x + 20, y: p.y + 180 }, '拖开', null, 12);
-    await until(async () => !(await K.stageOpen()), 4000);
-    if (await K.stageOpen()) await K.closeStage();
+  // ── 两位回来的（给错的那位拿复诊纸；第一位又犯了）：按今天的安排谁先来 ──
+  for (const w of await order(pA, pB)) {
+    if (w === pB) await backB();
+    else await relapseA(1);
+    await sleep(1200);
   }
-  task.end();
-  await sleep(800);
-  await shot('d2-b-worse-say');
-  log('他说', await say());
-  await look(null, 'd2-b');
-  task.begin('A 架拿陀螺');
-  await shelf('A', 3, 'd2-b');
-  task.end();
-  check((await C((c) => c.held()))?.item === 'top', '手里拿着陀螺', await C((c) => c.held()));
-  task.begin('递陀螺');
-  await giveHeld('d2-b', 'ease', 'ease');
-  task.end();
 
   // ── 复杂的一位：肘里卡了颗球 → 推近手肘、X 光、保守治（理疗床拍背）──
   await sleep(1500);
@@ -303,6 +363,7 @@ export async function days23(api, K, X) {
   await sleep(1000);
   await bank('d2');
   log('回来的人', await C((c, w) => c.soon(w), pC));
+  log('回来的人', await C((c, w) => c.soon(w), pA));
   await goHome('d2');
   check((await K.clock()).day === 3, '第 3 天早上醒来', await K.clock());
   await shot('d3-wake');
@@ -311,6 +372,9 @@ export async function days23(api, K, X) {
   // ════════ 第 3 天 ════════
   await calm();
   check((await C((c) => c.s().build.floor2)) === 'open', '二楼开放');
+  // ── 第一位第三次来（第二次又犯）：不耐烦 ──
+  await relapseA(2);
+  await sleep(1200);
   // ── 上楼：二楼的空房间建手术室（调试：马上开张——纯层是第二天早上开张，三天的 demo 里要当天就开刀）──
   await goMap('clinic2f');
   await shot('d3-2f');
@@ -415,9 +479,35 @@ export async function days23(api, K, X) {
   await K.hour(17.5);
   await sleep(1000);
   await bank('d3');
+  log('回来的人', await C((c, w) => c.soon(w), pA));
   await lateHome('d3');
   const c4 = await K.clock();
   check(c4.day === 4, '第 4 天早上醒来', c4);
   check(!(await C((c) => c.s().recovering)), '恢复床上的那位出院了', await C((c) => c.s().recovering));
   await shot('d4-wake');
+  // ── 第一位第四次（第三次又犯）：去别家了（SIM-3 的 gone，天亮排人时发）——醒来后他在门口摆摆手走开，不弹字；
+  //    老教练下回见到总监说一句传闻 ──
+  {
+    await calm();
+    const ev = await page.evaluate(() => window.__clinicEv.filter((e) => e.type === 'gone'));
+    log('去别家', ev);
+    check(ev.some((e) => e.who === pA), `${pA} 第三次又犯：去别家了（gone）`, ev);
+    const ok = await until(async () => (await C((c) => c.gone?.() ?? 0)) > 0, 15000, 200);
+    await sleep(1500);
+    await shot('d4-a-gone');
+    check(ok, '去别家的人在门口摆摆手走开', await C((c) => c.pts()));
+    check(!(await K.rect('.k2c-shade, .pxs-sheet')), '去别家：不弹卡');
+    // 走到老教练跟前：他说一句传闻
+    await K.walkNear('dale', 3);
+    const said = await until(
+      () => page.evaluate(() => window.__game.host.kit2.talkLog().some((l) => l.text.includes('去别家'))),
+      6000,
+      200,
+    );
+    check(said, '老教练说一句"X 去别家看了"', await say());
+    await shot('d4-dale-rumor');
+    // 三天学了几条以后：老教练那三条照旧钉在最上面
+    const rows = await X.openBoard('d4');
+    check(rows.length > 3, '学到的接在老教练那三条后面', rows);
+  }
 }
