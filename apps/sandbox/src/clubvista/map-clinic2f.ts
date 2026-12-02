@@ -19,11 +19,11 @@
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX } from './house-kit';
 import {
-  CLINIC_CHECK,
   CLINIC_CUT,
   CLINIC_FLOOR,
-  checker,
+  CLINIC_TREAD,
   clinicWalls,
+  floorSeams,
   PLAQUE,
   plaque,
   type RoomSlot,
@@ -51,7 +51,7 @@ const DOWN0 = flight('stair-down', 24.2, 26.0, 6.2, 9.6, 'down');
 const DOWN = {
   ...DOWN0,
   plates: DOWN0.plates.map((p) => (p.top === 'floorTile' ? { ...p, top: CLINIC_FLOOR, el: 'none' as const } : p)),
-  stair: { ...DOWN0.stair, tread: CLINIC_CHECK },
+  stair: { ...DOWN0.stair, tread: CLINIC_TREAD },
 };
 const MOUTH: V2 = [25.1, 10.15];
 /** 楼外一圈一楼的屋顶：北边、东西各多宽，南边到哪（一楼的南墙在 2F 坐标 z ≈ 26，这里画到 22 就够一屏） */
@@ -188,7 +188,7 @@ export const clinic2f: MapDef = {
       id: 'floor',
       pts: rect(X0 - T, Z0 - T, XE + T, ZS + T),
       h: 0,
-      // 同 1F 的走廊、大堂：奶油 + 薄荷的棋盘格塑胶地砖（格子在下面的 checker）
+      // 同 1F 的走廊、大堂：单色奶油 + 很淡的缝（ART-3；缝在 strips 的 floorSeams）
       top: CLINIC_FLOOR,
       el: 'none',
       wall: 'none',
@@ -198,7 +198,6 @@ export const clinic2f: MapDef = {
     floor('f-surg', rect(X0, Z0, XS[1], ZR), 'steel'),
     floor('f-rec', rect(XS[1], Z0, XS[2], ZR), 'silverBlue'),
     floor('f-slot-c', rect(XS[2], Z0, XS[3], ZR), 'lotPaint'),
-    ...checker('chk-lounge', X0, ZC0, XE, ZS),
     ...DOWN.plates,
     wall('wall-n', X0 - T, Z0 - T, XE + T, Z0, WALL_H),
     wall('wall-w', X0 - T, Z0, X0, ZS + T, WALL_H),
@@ -214,7 +213,10 @@ export const clinic2f: MapDef = {
     wall('r3', XS[3] - TI / 2, Z0, XS[3] + TI / 2, ZR + TI),
   ]),
   // 地砖的缝：恢复室浅蓝砖 1.2 米（手术室一整片钢灰，不画缝；家属厅是棋盘格，在 plates 里）
-  strips: [...tileSeams('seam-rec', XS[1] + TI / 2, Z0, XS[2] - TI / 2, ZR, 1.2, 'steel')],
+  strips: [
+    ...tileSeams('seam-rec', XS[1] + TI / 2, Z0, XS[2] - TI / 2, ZR, 1.2, 'steel'),
+    ...floorSeams('seam-lounge', X0, ZC0, XE, ZS),
+  ],
   stairs: [DOWN.stair],
   courts: [],
   props: [...surgery, ...recover, ...roomProps('c', CLINIC2F_SLOT, 'empty'), ...hall, ...roof, ...lamps],

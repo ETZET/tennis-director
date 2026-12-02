@@ -729,22 +729,41 @@ export function mountTray(s: StageScene, rig: HandRig, ctx: AssetCtx, o: TrayOpt
     trayFor = n;
     trayG.clear();
     const k = sk(ctx);
-    const w = Math.max(1, n) * SLOT + 18;
+    const cells = Math.max(1, n);
+    const w = cells * SLOT + 18;
     const d = SLOT * 0.95;
-    // 托盘在格子坐标里按"米"建（sk 的单位换算只是比例，这里 1 = 1 px）：青色塑料托盘 + 白衬垫 + 两头的把手
+    // 托盘在格子坐标里按"米"建（sk 的单位换算只是比例，这里 1 = 1 px）：青色塑料托盘（底 + 一圈高边 + 两头的把手），
+    // 里面一格一格凹下去的白衬垫，格子之间一道青色的隔条（ART-3：东西都拿走了，空托盘也看得出是一只分了格的托盘，不是一块白方块）
     const rim = k.m('clothTeal', [0x6ad4c4, 0x34a0a4, 0x245a72], { ...FACE, edge: 0.5 });
+    const rimTop = k.m('clothTeal', [0x9ae8d8, 0x5cc0bc, 0x2e6a80], { ...TOP, edge: 0.4 });
     const liner = k.m('clothWhite', [0xfff8ea, 0xe8e0d8, 0x9a96b4], { ...TOP, edge: 0.2 });
+    // 格子里远的那道内壁（斜着看进去看得见的一条阴影）
+    const well = k.m('clothWhite', [0xd8d0dc, 0xb8b0c8, 0x7a76a0], { ...FACE, edge: 0.2 });
     k.box(rim, w, 8, d, 0, -8, 0);
-    k.box(liner, w - 12, 2, d - 12, 0, 0, 0);
-    k.box(rim, w, 10, 6, 0, -2, d / 2 - 3);
-    k.box(rim, w, 10, 6, 0, -2, -d / 2 + 3);
-    k.box(rim, 6, 10, d, -w / 2 + 3, -2, 0);
-    k.box(rim, 6, 10, d, w / 2 - 3, -2, 0);
-    k.box(rim, 10, 6, d * 0.4, -w / 2 - 4, -2, 0);
-    k.box(rim, 10, 6, d * 0.4, w / 2 + 4, -2, 0);
-    // 格子之间一道浅凹
-    const groove = k.m('clothWhite', [0xe8e0d8, 0xd0c8cc, 0x8a86a4], TOP);
-    for (let i = 1; i < n; i++) k.box(groove, 2, 2.4, d - 16, -w / 2 + 9 + i * SLOT, 0, 0);
+    // 一圈高边（顶面浅一档：边沿读得出）
+    k.box(rim, w, 10, 7, 0, -2, d / 2 - 3.5);
+    k.box(rim, w, 10, 7, 0, -2, -d / 2 + 3.5);
+    k.box(rim, 7, 10, d, -w / 2 + 3.5, -2, 0);
+    k.box(rim, 7, 10, d, w / 2 - 3.5, -2, 0);
+    k.box(rimTop, w, 1.5, 7, 0, 8, d / 2 - 3.5);
+    k.box(rimTop, w, 1.5, 7, 0, 8, -d / 2 + 3.5);
+    k.box(rimTop, 7, 1.5, d, -w / 2 + 3.5, 8, 0);
+    k.box(rimTop, 7, 1.5, d, w / 2 - 3.5, 8, 0);
+    // 两头的把手（带一道手指抠的槽）
+    for (const sd of [-1, 1]) {
+      k.box(rim, 12, 7, d * 0.45, sd * (w / 2 + 5), -1, 0);
+      k.box(well, 5, 1.5, d * 0.3, sd * (w / 2 + 6), 6, 0);
+    }
+    // 一格一格：衬垫凹在边下面，远的那道内壁一条灰；格子之间的隔条和边一样高
+    for (let i = 0; i < cells; i++) {
+      const cx = -w / 2 + 9 + (i + 0.5) * SLOT;
+      k.box(liner, SLOT - 8, 2, d - 18, cx, 0, 0);
+      k.box(well, SLOT - 8, 6, 2, cx, 0, -d / 2 + 9);
+      if (i > 0) {
+        k.box(rim, 5, 9, d - 10, cx - SLOT / 2, -1, 0);
+        k.box(rimTop, 5, 1.5, d - 10, cx - SLOT / 2, 8, 0);
+      }
+    }
     const g = k.done('tray-body');
     noShadow(g);
     // 托盘斜着朝镜头（从上往下看进去）
@@ -760,13 +779,21 @@ export function mountTray(s: StageScene, rig: HandRig, ctx: AssetCtx, o: TrayOpt
     home: THREE.Vector2;
     drag: { x: number; y: number } | null;
     zone: Zone | null;
+    /** 放在第几格（格子不跟着拿走的东西收拢：拿走了那一格空着） */
+    cell: number;
   }
   const recs: Rec[] = [];
+  /** 托盘有几格：只增不减（东西给出去了，托盘不缩成一块白方块） */
+  let cells = 0;
+  const freeCell = () => {
+    for (let i = 0; i < cells; i++) if (!recs.some((r) => r.cell === i)) return i;
+    return cells;
+  };
   const layout = () => {
-    buildTray(recs.length);
-    recs.forEach((r, i) => {
-      r.home.set((i - (recs.length - 1) / 2) * SLOT, 0);
-    });
+    // 至少两格：一样东西也放在一只分了格的托盘里（只有一格就是一块白方块）
+    cells = Math.max(cells, 2, recs.length, ...recs.map((r) => r.cell + 1));
+    buildTray(cells);
+    for (const r of recs) r.home.set((r.cell - (cells - 1) / 2) * SLOT, 0);
   };
   const anchor = () => {
     const [fx, fy] = at();
@@ -832,7 +859,7 @@ export function mountTray(s: StageScene, rig: HandRig, ctx: AssetCtx, o: TrayOpt
     });
     holder.add(it.obj);
     group.add(holder);
-    const r: Rec = { it, holder, fit, center, home: new THREE.Vector2(), drag: null, zone: null };
+    const r: Rec = { it, holder, fit, center, home: new THREE.Vector2(), drag: null, zone: null, cell: freeCell() };
     recs.push(r);
     layout();
     r.zone = rig.zone({

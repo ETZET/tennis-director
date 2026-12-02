@@ -294,6 +294,24 @@ const VISTA = {
    */
   clinicCream: { ...s([0xf2e0c0, 0xcab8b2, 0x7a78a0], 0.05, 0), opts: { elem: VINYL } },
   clinicMint: { ...s([0x98d8b6, 0x7cb0b2, 0x5a6698], 0.05, 0), opts: { elem: { ...VINYL, seed: 11 } } },
+  /**
+   * ART-3（用户 2026-12-01 定：走廊、大堂回单色奶油 + 很淡的缝）：奶油地砖的缝，三档各比 clinicCream 暗 2 个亮度（≤ 3：
+   * 一屏里读成"一整片地"，凑近才看得出是一块块砖）。平涂，不带色斑
+   */
+  clinicSeam: s([0xefdebe, 0xc8b6b0, 0x78769e], 0.05, 0),
+  /**
+   * 候诊区的薄荷地毯（只这一块是薄荷：地毯 = 候诊区这件东西）：里面同 clinicMint 的薄荷，一圈深边是深一档的青绿（亮度 −40，
+   * 暗档同一家冷灰紫）。不重复，不算大花纹
+   */
+  clinicRug: { ...s([0x9cdab8, 0x7eb2b2, 0x5a6698], 0.05, 0), opts: { elem: { ...VINYL, seed: 23 } } },
+  clinicRugEdge: s([0x4ea08e, 0x3e8088, 0x34477a], 0.05, 0),
+  /**
+   * 诊室的地（ART-3：和走廊的奶油、体能室的浅灰分开）：暗一档（L ≈ 198，奶油 226）、偏蓝的医院砖，暗档冷灰紫。
+   * 原来的 silverBlue 过配色方案时归"植物"组，量出来是灰薄荷，和棋盘的薄荷格、体能室连成一片
+   */
+  clinicExam: s([0xa4bcf0, 0x8aa0dc, 0x5662a0], 0.05, 0),
+  /** 诊室地砖的缝（比 clinicExam 暗 ≈ 10：诊室是一间屋，不是大片公共地，缝可以看得见一点） */
+  clinicExamSeam: s([0x96aee4, 0x7e94d0, 0x4e5a96], 0.05, 0),
 } as const satisfies Record<string, Swatch>;
 
 // 第三轮：内场剩下的地方也改成分图 —— 红土、匹克球、广场、停车场、高尔夫的表也并进来（它们的资产只读复用时颜色一个不差）。
@@ -384,6 +402,11 @@ export const GRADE_AS: Partial<Record<keyof Pal, keyof Pal>> = {
   fireGlow: 'sand',
   clinicCream: 'sand',
   clinicMint: 'court',
+  clinicSeam: 'sand',
+  clinicRug: 'court',
+  clinicRugEdge: 'court',
+  clinicExam: 'water',
+  clinicExamSeam: 'water',
   yardIn: 'court',
   yardOut: 'court',
 };
@@ -403,6 +426,9 @@ export const SUN_SKIP: Partial<Record<keyof Pal, number>> = {
   stepStone: 0.6,
   yardIn: 0.6,
   yardOut: 0.6,
+  // 诊室的蓝砖：太阳的金色一染就成了灰紫（量出来 #bdbdc5），留一半天光的蓝
+  clinicExam: 0.5,
+  clinicExamSeam: 0.5,
 };
 
 /** 大面的元素预设（材质规范 v2）：一开始就照"大块安静"画——块大、缝浅、撒的细节少 */

@@ -23,15 +23,16 @@
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX, wallZ } from './house-kit';
 import {
-  CLINIC_CHECK,
   CLINIC_CUT,
   CLINIC_FLOOR,
-  checker,
+  CLINIC_TREAD,
   clinicWalls,
+  floorSeams,
   PLAQUE,
   plaque,
   type RoomSlot,
   roomProps,
+  rug,
   stairBarrier,
   tileSeams,
   xraySpots,
@@ -76,7 +77,7 @@ const UP0 = flight('stair-up', 27.9, 29.7, 14.6, 17.9, 'up');
 const UP = {
   ...UP0,
   plates: UP0.plates.map((p) => (p.top === 'floorTile' ? { ...p, top: CLINIC_FLOOR, el: 'none' as const } : p)),
-  stair: { ...UP0.stair, tread: CLINIC_CHECK },
+  stair: { ...UP0.stair, tread: CLINIC_TREAD },
 };
 /** 楼梯口（脚下）、封着时的路障 */
 const STAIR_FOOT: [number, number] = [28.8, 18.7];
@@ -283,8 +284,10 @@ const lamps: Prop[] = [
   GLOW(25.8, 16.4),
 ];
 
-/** 走廊 + 大堂 + 楼梯厅：奶油底 + 薄荷 1.8 米棋盘塑胶地砖（美术评审 2026-12-01，格子在 plates 的 checker） */
+/** 走廊 + 大堂 + 楼梯厅：单色奶油 + 很淡的缝（ART-3，用户定；缝在 strips 的 floorSeams） */
 const FLOOR_MAIN = CLINIC_FLOOR;
+/** 候诊区的薄荷地毯（两排候诊椅 + 矮桌压在上面；ART-3：薄荷只在这一块） */
+const RUG = [2.45, ZL0 + 0.15, 6.85, 24.05] as const;
 
 export const clinic: MapDef = {
   id: 'clinic',
@@ -319,19 +322,17 @@ export const clinic: MapDef = {
       wall: 'none',
       smooth: 0,
     },
-    // 每间屋一种地（浅、平静，靠色相分开）：器材库灰沙水泥板、穿线间深色木地板、空房间毛坯水泥、诊室浅蓝砖、体能浅灰石 + 跑步机下一块蓝胶垫、理疗木地板
+    // 每间屋一种地（浅、平静，靠色相分开）：器材库灰沙水泥板、穿线间深色木地板、空房间毛坯水泥、诊室暗一档的蓝砖（ART-3）、体能浅灰石 + 跑步机下一块蓝胶垫、理疗木地板
     floor('f-slot-a', rect(X0, Z0, XS[1], ZN), 'lotPaint'),
     floor('f-string', rect(XS[1], Z0, XS[2], ZN), 'floorWood'),
     floor('f-physio', rect(XS[2], Z0, XS[3], ZN), 'floorOak'),
     floor('f-slot-b', rect(XS[3], Z0, XE, ZN), 'lotPaint'),
     floor('f-fit', rect(X0, ZM, XS[1], ZL), 'steel'),
     floor('f-fit-mat', rect(3.6, 13.6, 7.4, 16.4), 'gymMat', 0.02),
-    floor('f-exam', rect(XS[1], ZM, XS[2], ZL), 'silverBlue'),
+    floor('f-exam', rect(XS[1], ZM, XS[2], ZL), 'clinicExam'),
     floor('f-store', rect(XS[2], ZM, XS[3], ZL), 'kerb'),
-    // 公共区的棋盘格（走廊、大堂、楼梯厅；格子按世界坐标对齐，三块拼起来是连着的）
-    ...checker('chk-hall', X0, ZC0, XE, ZM),
-    ...checker('chk-lobby', X0, ZL0, XE, ZS),
-    ...checker('chk-stair', XS[3] + TI / 2, ZM0, UP.stair.x0 - 0.3, ZL0),
+    // 候诊区的地毯（ART-3：薄荷只在这一块，一圈深边）
+    ...rug('rug-wait', RUG[0], RUG[1], RUG[2], RUG[3]),
     // 门外：正门外、后门外各一截灰石板路（能走：出口在上面；冷灰 = 室外，不和草帽抢暖色）
     floor('out-front', rect(FRONT_X - 2.6, ZS + T, FRONT_X + 2.6, ZS + 2.8), 'stepStone', 0),
     floor('out-back', rect(X0 - T - 2.6, BACK_Z - 1.4, X0 - T, BACK_Z + 1.4), 'stepStone', 0),
@@ -364,10 +365,14 @@ export const clinic: MapDef = {
     ...wallZ('m2', ZM, ZL, XS[2] - TI / 2, TI, CLINIC_CUT, [[SIDE_Z, 1.4]]),
     wall('m3', XS[3] - TI / 2, ZM, XS[3] + TI / 2, ZL + TI),
   ]),
-  // 地砖的缝：器材库水泥板 1.5 米；诊室浅蓝砖 1.2 米（每间地各一种，一眼分开）；走廊 + 大堂 + 楼梯厅是棋盘格（plates 里），不再画缝
+  // 地砖的缝：器材库水泥板 1.5 米；诊室蓝砖 1.2 米（每间地各一种，一眼分开）；
+  // 走廊 + 大堂 + 楼梯厅：1.8 米一块的奶油砖，缝只比砖暗 2 个亮度（ART-3；按世界坐标对齐，三块拼起来连着）
   strips: [
     ...tileSeams('seam-store', XS[2] + TI / 2, ZM0, XS[3] - TI / 2, ZL, 1.5, 'lotPaint'),
-    ...tileSeams('seam-exam', XS[1] + TI / 2, ZM0, XS[2] - TI / 2, ZL, 1.2, 'steel'),
+    ...tileSeams('seam-exam', XS[1] + TI / 2, ZM0, XS[2] - TI / 2, ZL, 1.2, 'clinicExamSeam'),
+    ...floorSeams('seam-hall', X0, ZC0, XE, ZM),
+    ...floorSeams('seam-lobby', X0, ZL0, XE, ZS),
+    ...floorSeams('seam-stair', XS[3] + TI / 2, ZM0, UP.stair.x0 - 0.3, ZL0),
   ],
   stairs: [UP.stair],
   courts: [],

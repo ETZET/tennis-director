@@ -97,51 +97,100 @@ export function tileSeams(
   return out;
 }
 
-/** 门诊楼公共区（走廊、大堂、楼梯厅）的地：奶油底 + 薄荷格（美术评审 2026-12-01，见 palette.ts 的 clinicCream / clinicMint） */
+/**
+ * 门诊楼公共区（走廊、大堂、楼梯厅、2F 家属厅）的地（ART-3，用户 2026-12-01 定）：单色奶油 + 很淡的缝（clinicSeam，三档各暗 2 个亮度）。
+ * 第 2 轮的 1.8 米奶油 + 薄荷棋盘在大堂一屏占 45–60%，比人、叫号牌、机器都抢眼（judge-r2 评判 B 第 1 条）；薄荷只留在候诊区的地毯上（rug）。
+ */
 export const CLINIC_FLOOR: keyof Pal = 'clinicCream';
-export const CLINIC_CHECK: keyof Pal = 'clinicMint';
-/** 棋盘格的边长（米）：7 米镜头下一格 ≈ 100 屏幕像素，一屏横着 4 格 —— 大块，安静 */
-export const CHECK_STEP = 1.8;
+/** 奶油地砖的缝 */
+export const CLINIC_SEAM: keyof Pal = 'clinicSeam';
+/** 地砖的边长（米）：7 米镜头下一块 ≈ 100 屏幕像素 */
+export const TILE_STEP = 1.8;
+/** 楼梯踏步：同公共区的奶油（第 2 轮是薄荷格的颜色） */
+export const CLINIC_TREAD: keyof Pal = 'clinicCream';
 
 /**
- * 棋盘格：矩形里按世界坐标对齐的 step 米方格，(i + j) 为奇数的格子铺 mat（另一半露出底下的 CLINIC_FLOOR）。
- * 格子按 0 点对齐，几块相邻的矩形（走廊、大堂、楼梯厅）拼起来格子是连着的；矩形边上的半格照切。
- * 高 0.012（盖在整层的地 0 上、各屋的地 0.01 上面一点点；只铺在公共区的矩形里，不进屋）。
+ * 公共区的缝：矩形里按世界坐标对齐的 step 米一道（几块相邻的矩形 —— 走廊、大堂、楼梯厅 —— 拼起来缝是连着的）。
+ * 同 tileSeams 的线宽、抬高；矩形边上 0.3 米以内不画（贴着墙的一道看起来像墙脚线）
  */
-export function checker(
+export function floorSeams(
   id: string,
   x0: number,
   z0: number,
   x1: number,
   z1: number,
-  mat: keyof Pal = CLINIC_CHECK,
-  step = CHECK_STEP,
-): Plate[] {
-  const out: Plate[] = [];
-  for (let i = Math.floor(x0 / step); i * step < x1; i++)
-    for (let j = Math.floor(z0 / step); j * step < z1; j++) {
-      if ((((i + j) % 2) + 2) % 2 === 0) continue;
-      const a = Math.max(x0, i * step);
-      const b = Math.min(x1, (i + 1) * step);
-      const c = Math.max(z0, j * step);
-      const d = Math.min(z1, (j + 1) * step);
-      if (b - a < 0.05 || d - c < 0.05) continue;
-      out.push({
-        id: `${id}-${i}-${j}`,
-        pts: [
-          [a, c],
-          [b, c],
-          [b, d],
-          [a, d],
-        ],
-        h: 0.012,
-        top: mat,
-        el: 'none',
-        wall: 'none',
-        smooth: 0,
-      });
-    }
+  mat: keyof Pal = CLINIC_SEAM,
+  step = TILE_STEP,
+): Strip[] {
+  const out: Strip[] = [];
+  const w = 0.045;
+  const lift = 0.016;
+  const e = 0.05;
+  for (let i = Math.ceil(x0 / step); i * step < x1; i++) {
+    const x = i * step;
+    if (x - x0 < 0.3 || x1 - x < 0.3) continue;
+    out.push({
+      id: `${id}-x${i}`,
+      pts: [
+        [x, z0 + e],
+        [x, z1 - e],
+      ],
+      w,
+      mat,
+      el: 'none',
+      lift,
+    });
+  }
+  for (let j = Math.ceil(z0 / step); j * step < z1; j++) {
+    const z = j * step;
+    if (z - z0 < 0.3 || z1 - z < 0.3) continue;
+    out.push({
+      id: `${id}-z${j}`,
+      pts: [
+        [x0 + e, z],
+        [x1 - e, z],
+      ],
+      w,
+      mat,
+      el: 'none',
+      lift,
+    });
+  }
   return out;
+}
+
+/**
+ * 候诊区的地毯（ART-3）：薄荷一块 + 一圈深边（edge 米宽），铺在候诊椅下面 —— 一件东西（"这里是等的地方"），不是地面的花纹。
+ * 两层薄板：深边整块 0.014、里面薄荷 0.018（盖在公共区的地 0 上，椅子腿照样站在 0 上，看起来是压在地毯上）
+ */
+export function rug(id: string, x0: number, z0: number, x1: number, z1: number, edge = 0.22): Plate[] {
+  const base = { el: 'none' as const, wall: 'none' as const, smooth: 0 };
+  return [
+    {
+      ...base,
+      id: `${id}-edge`,
+      pts: [
+        [x0, z0],
+        [x1, z0],
+        [x1, z1],
+        [x0, z1],
+      ],
+      h: 0.014,
+      top: 'clinicRugEdge',
+    },
+    {
+      ...base,
+      id: `${id}-in`,
+      pts: [
+        [x0 + edge, z0 + edge],
+        [x1 - edge, z0 + edge],
+        [x1 - edge, z1 - edge],
+        [x0 + edge, z1 - edge],
+      ],
+      h: 0.018,
+      top: 'clinicRug',
+    },
+  ];
 }
 const PI = Math.PI;
 

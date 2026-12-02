@@ -79,17 +79,45 @@ export const racketLookOf = (f: RacketFacts): RacketLook => ({ ...f });
 const LOOK_ODD: readonly string[] = [];
 
 /**
- * 全身像的参数（portraitOf(ctx, who, …)）：线索、拍子、表情。worse = 复诊时上回给错了的那样（纯层 comeback 事件的 data.worse）。
- * 不认得的病例 = 空线索（普通的人）
+ * 又犯了回来的人身上"用坏了的东西"（ART-3）：键 = 纯层 CureDef.worn（wornOf(cure)；事件 return / arrive / queue 和 Visit 的 worn），
+ * 值 = 全身像上的线索（clubsite/portrait/odd.ts 的 WORN_CLUES，怎么画见那里）。保守治法各一样，根治没做成回来的也有。
+ * 给对了的反应不缩它（病消下去，用坏的东西还在身上）。
+ */
+export const worn: Readonly<Record<string, Clue>> = {
+  'icecover-puddle': 'worn-icecover-puddle',
+  'icepack-soft': 'worn-icepack-soft',
+  'lemon-cup': 'worn-lemon-cup',
+  'plugs-wet': 'worn-plugs-wet',
+  'quiet-tag': 'worn-quiet-tag',
+  'cookie-crumbs': 'worn-cookie-crumbs',
+  'cookie-bag': 'worn-cookie-bag',
+  'shades-cracked': 'worn-shades-cracked',
+  'cover-flat': 'worn-cover-flat',
+  'top-stuck': 'worn-top-stuck',
+  'pat-handprint': 'worn-pat-handprint',
+  'mask-fuzzed': 'worn-mask-fuzzed',
+  'banana-peel': 'worn-banana-peel',
+  'foil-peel': 'worn-foil-peel',
+  'grip-peel': 'worn-grip-peel',
+  'lesson-note': 'worn-lesson-note',
+  'phone-cheek': 'worn-phone-cheek',
+  'bandage-loose': 'worn-bandage-loose',
+};
+
+/**
+ * 全身像的参数（portraitOf(ctx, who, …)）：线索、拍子、表情。worse = 复诊时上回给错了的那样（纯层 comeback 事件的 data.worse）；
+ * worn = 又犯了回来时上回那一样用坏了的样子（纯层 return / arrive 事件、Visit 的 worn 键，见上面的 worn 表）。
+ * 不认得的病例 = 空线索（普通的人）；不认得的 worn 键 = 不画
  */
 export function portraitFor(
   caseId: string,
-  o: { worse?: string | null; racket?: RacketFacts } = {},
+  o: { worse?: string | null; worn?: string | null; racket?: RacketFacts } = {},
 ): { clues: Clue[]; racket: RacketLook | null; expr?: Expr } {
   const c = CASE_BY_ID[caseId];
   const look = LOOKS[caseId];
   const w = o.worse ? WORSE_LOOK[o.worse] : undefined;
-  const clues = [...new Set([...(w?.clues ?? look?.clues ?? [])])];
+  const wc = o.worn ? worn[o.worn] : undefined;
+  const clues = [...new Set([...(w?.clues ?? look?.clues ?? []), ...(wc ? [wc] : [])])];
   const f = o.racket ?? c?.racket;
   const r = f ? racketLookOf(f) : null;
   if (r?.odd && !LOOK_ODD.includes(r.odd)) r.odd = undefined;

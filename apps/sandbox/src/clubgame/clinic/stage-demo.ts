@@ -13,7 +13,7 @@ import { clinicRoom } from '../sets';
 import { mountHand, mountTray } from './hands';
 import { itemMesh } from './props';
 import { bankStage } from './stage-bank';
-import { boardStage } from './stage-board';
+import { boardStage, COACH_START } from './stage-board';
 import { buildStage } from './stage-build';
 import { lessonStage } from './stage-lesson';
 import { paperStage } from './stage-paper';
@@ -105,6 +105,13 @@ function spec(kind: Kind, d: StageDeps, log: (r: unknown) => void): StageSpec {
       refund: 30,
       done: () => log({ paper: 'closed' }),
     });
+  // &board=coach：开局老教练写好的几条粉笔小画（ART-3）+ 一条新学到的（带字）
+  if (kind === 'board' && /[?&]board=coach/.test(location.search))
+    return boardStage(d, {
+      rows: [...COACH_START, { id: 'r4', text: '转得飘 → 别给陀螺', icon: 'cl-item-top' }],
+      fresh: /[?&]fresh=yard/.test(location.search) ? 'coach-yard' : 'r4',
+      done: () => log({ board: 'closed' }),
+    });
   if (kind === 'board')
     return boardStage(d, {
       rows: [
@@ -150,7 +157,11 @@ function trayDemo(d: StageDeps, log: (r: unknown) => void): StageSpec {
       s.spin.add(p.root);
       const rig = mountHand(s, d.ctx);
       const tray = mountTray(s, rig, d.ctx, {
-        items: ['grip', 'top', 'plugs'].map((id) => ({ id, obj: itemMesh(d.ctx, id) })),
+        // &tray=1：只有一样（拿走以后看空托盘，ART-3）
+        items: (/[?&]tray=1/.test(location.search) ? ['icecover'] : ['grip', 'top', 'plugs']).map((id) => ({
+          id,
+          obj: itemMesh(d.ctx, id),
+        })),
         onto: p.root,
         give(id, obj) {
           log({ give: id });

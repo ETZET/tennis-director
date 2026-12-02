@@ -3,10 +3,13 @@
 // 新加的那条由总监的手捏着粉笔当场写出来（一笔笔出现：先画图、再一个字一个字），写完一枚黄图钉按在那条旁边（标新的）。
 // 什么都不用按：看完点 ✕ 收（一下）。点黑板 = 那条再写一遍。
 // 写什么由调用方给（条目列表 + 哪条是新的）；这里不知道病例，只照着写。
+// ART-3（judge-r2：小黑板第一次去是空的）：每一行可以带一张粉笔小画（BoardRow.sketch = board-sketch.ts 的 SKETCHES 键，或者 draw 自己画），
+// 画在图标后面、字前面，这一行高一些；只有画、没有字的行也行。开局老教练写好的几条 = COACH_START（'coach-yard' 是"根"的线索）。
 import * as THREE from 'three';
 import { hasIcon, iconSpriteOf, spriteCanvas } from '../../clubsite/hud';
 import type { StageSpec } from '../../clubsite/stage/stage';
 import { COL, FACE, noCast, ROUND, sk, TOP, WALL } from '../../clubvista/assets/stage-kit';
+import { type Chalk, SK_OUT, SKETCHES, type SketchKey, sketch } from './board-sketch';
 import { canvasScreen, mountHand, pixFontReady } from './hands';
 import type { StageDeps } from './stages';
 
@@ -14,11 +17,25 @@ export const BOARD_TXT = { title: '小黑板' };
 
 export interface BoardRow {
   id: string;
-  /** 一句（粉笔写的） */
+  /** 一句（粉笔写的）；空 = 只有画 */
   text: string;
   /** 前面画一个小图：界面图标 id（画成粉笔的样子） */
   icon?: string;
+  /** 一张粉笔小画（board-sketch.ts 的 SKETCHES 键）：画在图标后面、字前面 */
+  sketch?: SketchKey;
+  /** 自己画（粉笔笔，格子 SK.w × SK.h）；给了就不看 sketch */
+  draw?(c: Chalk): void;
 }
+
+/**
+ * 开局老教练写好的几条（PLAY-3 接：小黑板第一次去就不空；id 前缀 coach- 不和病例的 lesson id 撞）。
+ * 只有画、不写字（要写一句由调用方往 text 里填）：后院有人在练（"根"的线索）· 拍子像主人 · 货架上的东西管一阵又回来
+ */
+export const COACH_START: readonly BoardRow[] = [
+  { id: 'coach-yard', text: '', sketch: 'yard' },
+  { id: 'coach-racket', text: '', sketch: 'racket' },
+  { id: 'coach-loop', text: '', sketch: 'loop' },
+];
 
 export interface BoardOpts {
   rows: BoardRow[];
@@ -29,11 +46,16 @@ export interface BoardOpts {
 }
 
 /** 黑板（米）：中心 y、宽、高；画布（2 CSS 像素一格） */
-const BD = { y: 1.45, w: 1.3, h: 0.94 };
-const CV = { w: 160, h: 114 };
+const BD = { y: 1.85, w: 1.3, h: 1.75 };
+const CV = { w: 160, h: 215 };
 const ROW_H = 17;
+/** 墙上的钟（黑板上方）：钟面中心高 */
+const CLOCK_Y = BD.y + BD.h / 2 + 0.38;
 const TOP_Y = 6;
 const MAX_ROWS = 6;
+/** 带小画的一行高多少（小画 SK.h 格 + 上下各一点空） */
+const ROW_SK = SK_OUT.h + 3;
+const rowH = (r: BoardRow) => (r.sketch || r.draw ? ROW_SK : ROW_H);
 
 /** 粉笔的颜色 */
 const CHALK = '#f2f0e4';
@@ -51,9 +73,10 @@ function chalkRow(
   row: BoardRow,
   seed: number,
 ): { cv: HTMLCanvasElement; px: { x: number; y: number; c: string; t: number }[] } {
+  const RH = rowH(row);
   const cv = document.createElement('canvas');
   cv.width = CV.w - 12;
-  cv.height = ROW_H;
+  cv.height = RH;
   const g = cv.getContext('2d') as CanvasRenderingContext2D;
   g.imageSmoothingEnabled = false;
   let x = 0;
@@ -63,7 +86,7 @@ function chalkRow(
     const ic = spriteCanvas(iconSpriteOf(row.icon), row.icon, false);
     const ig = ic.getContext('2d') as CanvasRenderingContext2D;
     const d = ig.getImageData(0, 0, ic.width, ic.height).data;
-    const oy = Math.max(0, Math.floor((ROW_H - ic.height) / 2));
+    const oy = Math.max(0, Math.floor((RH - ic.height) / 2));
     for (let j = 0; j < ic.height; j++)
       for (let i = 0; i < ic.width; i++) {
         const o = (j * ic.width + i) * 4;
@@ -80,14 +103,30 @@ function chalkRow(
     x = ic.width + 4;
     iconEnd.x = x;
   }
+  // 粉笔小画：画在图标后面；记下每格是第几笔（当场写的时候按笔画顺序出现）
+  const skT = new Map<number, number>();
+  const draw0 = row.draw ?? (row.sketch ? SKETCHES[row.sketch] : null);
+  if (draw0) {
+    const oy = Math.max(0, Math.floor((RH - SK_OUT.h) / 2));
+    for (const [k, v] of sketch(draw0)) {
+      const sx = k % SK_OUT.w;
+      const sy = (k - sx) / SK_OUT.w;
+      g.fillStyle = v.c;
+      g.fillRect(x + sx, oy + sy, 1, 1);
+      skT.set((oy + sy) * cv.width + x + sx, v.t);
+    }
+    x += SK_OUT.w + 4;
+  }
   g.font = '12px "TD Pixel 12", system-ui';
   g.textBaseline = 'top';
   g.fillStyle = CHALK;
+  // 字竖着放在这一行中间
+  const textY = Math.floor((RH - ROW_H) / 2) + 2;
   // 每个字从哪开始（写的时候一个字一个字）
   const starts: number[] = [];
   for (const ch of [...row.text]) {
     starts.push(x);
-    g.fillText(ch, x, 2);
+    g.fillText(ch, x, textY);
     x += g.measureText(ch).width;
   }
   starts.push(x);
@@ -101,19 +140,23 @@ function chalkRow(
         img.data[o + 3] = 0;
         continue;
       }
-      if (hash(i, j, seed) < 0.12) {
+      const st = skT.get(o / 4);
+      // 粉笔的颗粒：掉一些格子（小画的线只有 1 格宽，掉得少，不然断成点）
+      if (hash(i, j, seed) < (st === undefined ? 0.12 : 0.05)) {
         img.data[o + 3] = 0;
         continue;
       }
       img.data[o + 3] = 255;
-      // 写的顺序：图一整块先画（从上往下）；字一个一个（每个字里大致从上往下、从左往右）
+      // 写的顺序：图标一整块先画（从上往下）；小画按笔画（占 2 个字的时间）；字一个一个（每个字里大致从上往下、从左往右）
+      const skW = skT.size ? 2 : 0;
       let t: number;
-      if (i < iconEnd.x) t = (j + i * 0.3) / (ROW_H + iconEnd.x * 0.3);
+      if (i < iconEnd.x) t = (j + i * 0.3) / (RH + iconEnd.x * 0.3);
+      else if (st !== undefined) t = 1 + st * skW;
       else {
         let k = 0;
         while (k < starts.length - 2 && i >= starts[k + 1]) k++;
         const w = Math.max(1, starts[k + 1] - starts[k]);
-        t = 1 + k + (j / ROW_H) * 0.7 + ((i - starts[k]) / w) * 0.3;
+        t = 1 + skW + k + (j / RH) * 0.7 + ((i - starts[k]) / w) * 0.3;
       }
       px.push({ x: i, y: j, c: `rgb(${img.data[o]},${img.data[o + 1]},${img.data[o + 2]})`, t });
     }
@@ -122,14 +165,27 @@ function chalkRow(
   return { cv, px };
 }
 
+/** 板上放得下的最后几条（从新往旧数，按每行的高度；最多 MAX_ROWS 条） */
+function fit(all: readonly BoardRow[]): BoardRow[] {
+  const out: BoardRow[] = [];
+  let h = TOP_Y;
+  for (let i = all.length - 1; i >= 0 && out.length < MAX_ROWS; i--) {
+    h += rowH(all[i]);
+    if (h > CV.h - 2) break;
+    out.unshift(all[i]);
+  }
+  return out;
+}
+
 export function boardStage(d: StageDeps, o: BoardOpts): StageSpec {
-  const rows = o.rows.slice(-MAX_ROWS);
+  const rows = fit(o.rows);
   const freshIdx = o.fresh ? rows.findIndex((r) => r.id === o.fresh) : -1;
   return {
     f: 'clinic',
     title: BOARD_TXT.title,
     bg: 0x2c2848,
-    view: { target: [0, BD.y - 0.02, 0], meters: 1.5, pitch: 0.06 },
+    // 竖屏：一屏宽 1.5 米（黑板 1.3 宽、1.75 高，竖着放得下）；横屏一屏高要放得下整块黑板
+    view: { target: [0, BD.y - 0.02, 0], meters: innerWidth > innerHeight * 1.1 ? 2.1 : 1.5, pitch: 0.06 },
     build(s) {
       const ctx = d.ctx;
       s.light.position.set(-2, 5, 6);
@@ -143,17 +199,17 @@ export function boardStage(d: StageDeps, o: BoardOpts): StageSpec {
         k.box(k.m('wood', COL.teak, FACE), 6, 0.06, 0.13, 0, 0.9, -0.09);
         k.box(k.m('stucco', [0xb8b4d8, 0x9a96c0, 0x5a5888], TOP), 6, 0.02, 3, 0, -0.02, 1.4);
         // 墙上的钟（黑板上方）
-        k.cyl(k.m('clothWhite', COL.white, FACE), 0.15, 0.03, 0, 2.25, -0.05, 18);
-        const cvx = new THREE.CylinderGeometry(0.17, 0.17, 0.03, 18).rotateX(Math.PI / 2).translate(0, 2.4, -0.06);
+        k.cyl(k.m('clothWhite', COL.white, FACE), 0.15, 0.03, 0, CLOCK_Y - 0.15, -0.05, 18);
+        const cvx = new THREE.CylinderGeometry(0.17, 0.17, 0.03, 18).rotateX(Math.PI / 2).translate(0, CLOCK_Y, -0.06);
         k.geo(k.m('clothTeal', COL.teal, ROUND), cvx);
         k.geo(
           k.m('clothWhite', COL.white, FACE),
-          new THREE.CylinderGeometry(0.14, 0.14, 0.02, 18).rotateX(Math.PI / 2).translate(0, 2.4, -0.04),
+          new THREE.CylinderGeometry(0.14, 0.14, 0.02, 18).rotateX(Math.PI / 2).translate(0, CLOCK_Y, -0.04),
         );
-        k.box(k.m('ironwork', COL.ink, FACE), 0.012, 0.1, 0.01, 0, 2.4, -0.025);
+        k.box(k.m('ironwork', COL.ink, FACE), 0.012, 0.1, 0.01, 0, CLOCK_Y, -0.025);
         k.geo(
           k.m('ironwork', COL.ink, FACE),
-          new THREE.BoxGeometry(0.012, 0.07, 0.01).translate(0, 0.035, 0).rotateZ(-1.2).translate(0, 2.4, -0.022),
+          new THREE.BoxGeometry(0.012, 0.07, 0.01).translate(0, 0.035, 0).rotateZ(-1.2).translate(0, CLOCK_Y, -0.022),
         );
         // 左边：一张拉伸的挂图（小人摆着姿势，横屏时看得见）；右边：挂钩上一条毛巾
         const poster = k.m('clothWhite', COL.paper, { ...FACE, lightUp: 0.8 });
@@ -225,7 +281,7 @@ export function boardStage(d: StageDeps, o: BoardOpts): StageSpec {
       // ── 板上写什么 ──
       const made = rows.map((r, i) => chalkRow(r, i + 1));
       let freshK = freshIdx >= 0 ? 0 : 1;
-      const rowY = (i: number) => TOP_Y + i * ROW_H;
+      const rowY = (i: number) => TOP_Y + rows.slice(0, i).reduce((a, r) => a + rowH(r), 0);
       const draw = () => {
         const g = scr.g;
         g.fillStyle = BOARD;
@@ -287,7 +343,7 @@ export function boardStage(d: StageDeps, o: BoardOpts): StageSpec {
         const m = made[freshIdx];
         const right = m.px.reduce((a, p) => Math.max(a, p.x), 0);
         return scr
-          .toWorld(Math.min(CV.w - 6, 8 + right + 7), rowY(freshIdx) + ROW_H / 2)
+          .toWorld(Math.min(CV.w - 6, 8 + right + 7), rowY(freshIdx) + rowH(rows[freshIdx]) / 2)
           .add(new THREE.Vector3(0, 0, 0.01));
       };
 
@@ -307,7 +363,8 @@ export function boardStage(d: StageDeps, o: BoardOpts): StageSpec {
       let pinT = -1;
       const DUR = () => {
         const m = made[freshIdx];
-        return m ? 0.35 + [...(rows[freshIdx]?.text ?? '')].length * 0.2 : 0;
+        const r = rows[freshIdx];
+        return m ? 0.35 + [...(r?.text ?? '')].length * 0.2 + (r?.sketch || r?.draw ? 1.4 : 0) : 0;
       };
       const where = () => {
         const m = made[freshIdx];

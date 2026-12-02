@@ -2,6 +2,8 @@
 // 取代浮在地图上的橙色"复诊"卡片。整屏是诊室桌上的特写：一块夹板，夹子底下一张封皮（贴着他的名字）；
 // 总监的手把封皮翻上去 → 下面那张纸：上回给他的东西（图标）被红笔一道划掉、他现在的样子（一张小脸 + 一句）、
 // 夹在纸底下的那张支票被撕成两半（退钱）。读完点 ✕ 或者把夹板拖开 = 收。两下。
+// ART-3（judge-r2 评判 A 第 3 条："开局合着，点 ✕ 整张跳过"）：开幕 0.8 秒后手自己去捏封皮、翻开（不用点；点了就早一点翻）；
+// 读完之前没有 ✕，只能把夹板往下拖开（夹板下面一个一跳一跳的往下小箭头）；读完（划掉、撕完再停 READ_S 秒）✕ 才出来，两样都行。
 // 字只写事实（上回给了什么、他现在什么样、退多少）；不写"其实是什么病"、不写该怎么治（第 0 条）。内容全从参数来。
 import * as THREE from 'three';
 import { hasIcon } from '../../clubsite/hud';
@@ -46,6 +48,59 @@ const DESK_Y = 0.75;
 const BOARD = { z: -0.06, w: 0.7, d: 1.14 };
 const PAPER = { w: 0.6, d: 1.0, cw: 120, ch: 200 };
 const CHECK = { w: 0.4, d: 0.16, cw: 80, ch: 32 };
+/** 开幕多久手自己翻开封皮（秒）；手提前多久开始伸过去 */
+export const PAPER_AUTO_FLIP = 0.8;
+const REACH_S = 0.45;
+/** 演完（划掉、撕完）以后再停多久算"读完"：✕ 这才出来（秒） */
+export const PAPER_READ_S = 1.6;
+
+/** 往下拖的小箭头（像素：两层往下的尖角），放大 S 倍 */
+function dragHint(S: number): HTMLCanvasElement {
+  const rows = [
+    'XX.....XX',
+    '.XX...XX.',
+    '..XX.XX..',
+    '...XXX...',
+    'XX..X..XX',
+    '.XX...XX.',
+    '..XX.XX..',
+    '...XXX...',
+    '....X....',
+  ];
+  const c = document.createElement('canvas');
+  c.width = rows[0].length + 2;
+  c.height = rows.length + 2;
+  const g = c.getContext('2d') as CanvasRenderingContext2D;
+  // 先描一圈深边（浅桌面、深夹板上都看得见），再画奶白
+  for (const [col, off] of [
+    ['#30305a', 1],
+    ['#fff4d8', 0],
+  ] as const)
+    for (const [y, r] of rows.entries())
+      for (const [x, ch] of [...r].entries()) {
+        if (ch !== 'X') continue;
+        g.fillStyle = col;
+        if (off)
+          for (const [dx, dy] of [
+            [0, 1],
+            [2, 1],
+            [1, 0],
+            [1, 2],
+          ])
+            g.fillRect(x + dx, y + dy, 1, 1);
+        else g.fillRect(x + 1, y + 1, 1, 1);
+      }
+  Object.assign(c.style, {
+    position: 'absolute',
+    width: `${c.width * S}px`,
+    height: `${c.height * S}px`,
+    imageRendering: 'pixelated',
+    pointerEvents: 'none',
+    left: '0',
+    top: '0',
+  });
+  return c;
+}
 
 /** 小脸（16 × 16 点阵）：一个圆脸 + 不同的眼睛嘴 */
 function face(g: CanvasRenderingContext2D, kind: PaperFace, x: number, y: number) {
@@ -418,6 +473,9 @@ export function paperStage(d: StageDeps, o: PaperOpts): StageSpec {
       const toWorld = (x: number, y: number) => paper.toWorld(x, y);
       let phase: 'closed' | 'flip' | 'strike' | 'tear' | 'read' | 'away' = 'closed';
       let T = 0;
+      /** 演完以后过了多久（读完 = PAPER_READ_S） */
+      let readT = 0;
+      const readDone = () => phase === 'read' && readT >= PAPER_READ_S;
       let lockAt: { x: number; y: number; pose: 'pinch' | 'point' } | null = null;
       // 手不出画面（横屏时封皮翻上去那一下会翻到屏幕上沿外面）
       rig.lock(() =>
@@ -446,7 +504,7 @@ export function paperStage(d: StageDeps, o: PaperOpts): StageSpec {
           if (moved) flip();
         },
       });
-      // 读完：把夹板拖开 = 收
+      // 把夹板往下拖开 = 收（翻开以后就能拖：读完之前只认往下，读完以后往哪拖都行）
       let away: THREE.Vector3 | null = null;
       let dragFrom: { x: number; y: number } | null = null;
       rig.zone({
@@ -454,7 +512,7 @@ export function paperStage(d: StageDeps, o: PaperOpts): StageSpec {
         at: () => board.localToWorld(new THREE.Vector3(0, DESK_Y, BOARD.z)),
         size: [240, 320],
         pose: 'pinch',
-        enabled: () => phase === 'read',
+        enabled: () => phase === 'strike' || phase === 'tear' || phase === 'read',
         down(x, y) {
           dragFrom = { x, y };
         },
@@ -465,26 +523,52 @@ export function paperStage(d: StageDeps, o: PaperOpts): StageSpec {
         up(x, y, moved) {
           const from = dragFrom;
           dragFrom = null;
-          if (!moved || !from || Math.hypot(x - from.x, y - from.y) < 70) {
+          const dx = from ? x - from.x : 0;
+          const dy = from ? y - from.y : 0;
+          const far = Math.hypot(dx, dy) >= 70;
+          // 读完之前：只认往下（往下比往旁边多）
+          const ok = moved && !!from && far && (readDone() || (dy >= 60 && dy > Math.abs(dx)));
+          if (!ok) {
             board.position.set(0, 0, 0);
             return;
           }
           phase = 'away';
           away = board.position.clone().normalize().multiplyScalar(2.2);
+          if (away.lengthSq() < 1e-6) away.set(0, 0, 2.2);
+          rig.hand.hold(null);
+          pen.visible = false;
           setTimeout(() => {
             o.done?.();
             s.close(true);
           }, 350);
         },
       });
-      // ✕：读没读完都收
+      // ✕：读完以后才出来（读完之前藏着：只能往下拖开）；出来以后点了照样收
+      const xBtns = s.el.parentElement?.querySelector<HTMLElement>('.stg-btns') ?? null;
+      const showX = (on: boolean) => {
+        if (!xBtns) return;
+        xBtns.style.visibility = on ? '' : 'hidden';
+        xBtns.style.pointerEvents = on ? '' : 'none';
+      };
+      showX(false);
       s.onBack = () => {
+        // 藏着的时候（键盘 / 脚本点到）不收
+        if (!readDone() && phase !== 'away') return true;
         o.done?.();
         return false;
       };
+      // 夹板下面往下拖的小箭头（翻开以后才出，一跳一跳）
+      const hintS = Math.max(3, Math.round(Math.min(innerWidth, innerHeight) / 110));
+      const hint = dragHint(hintS);
+      hint.className = 'paper-drag-hint';
+      hint.style.visibility = 'hidden';
+      s.el.appendChild(hint);
 
       (window as unknown as Record<string, unknown>).__paper = {
         phase: () => phase,
+        /** 读完了没有（✕ 出来了没有） */
+        read: () => readDone(),
+        xShown: () => xBtns?.style.visibility !== 'hidden',
         cover: () => s.project(cover.localToWorld(new THREE.Vector3(0, 0, PAPER.d / 2))),
         board: () => s.project(board.localToWorld(new THREE.Vector3(0, DESK_Y, BOARD.z))),
         struck: () => strike.slice(),
@@ -496,7 +580,11 @@ export function paperStage(d: StageDeps, o: PaperOpts): StageSpec {
         // 第一帧的 dt 可能很大（开这一幕之前积下的）：一帧最多算 1/20 秒
         const dt = Math.min(dt0, 0.05);
         T += dt;
-        if (phase === 'flip') {
+        if (phase === 'closed') {
+          // 开幕 PAPER_AUTO_FLIP 秒后手自己翻开：先伸过去捏住封皮的下边
+          if (T >= PAPER_AUTO_FLIP - REACH_S) lockAt = { ...s.project(coverEdge()), pose: 'pinch' };
+          if (T >= PAPER_AUTO_FLIP) flip();
+        } else if (phase === 'flip') {
           // 手捏住封皮的下边，翻上去（绕夹子那条边转）
           const k = Math.min(1, T / 0.55);
           const e = k * k * (3 - 2 * k);
@@ -559,7 +647,22 @@ export function paperStage(d: StageDeps, o: PaperOpts): StageSpec {
           }
         } else if (phase === 'read' || phase === 'away') {
           lockAt = null;
+          if (phase === 'read') {
+            readT += dt;
+            if (readDone()) showX(true);
+          }
           if (away) board.position.lerp(away, 1 - Math.exp(-dt * 8));
+        }
+        // 往下拖的小箭头：翻开以后、收走以前；在夹板下沿下面一点，一跳一跳
+        const showHint = phase === 'strike' || phase === 'tear' || phase === 'read';
+        hint.style.visibility = showHint ? 'visible' : 'hidden';
+        if (showHint) {
+          const p = s.project(board.localToWorld(new THREE.Vector3(0, DESK_Y, BOARD.z + BOARD.d / 2)));
+          const bob = Math.floor(performance.now() / 450) % 2 ? hintS * 2 : 0;
+          const hw = hint.width * hintS;
+          const x = Math.max(8, Math.min(innerWidth - hw - 8, p.x - hw / 2));
+          const y = Math.min(innerHeight - hint.height * hintS - 70, p.y + 10 + bob);
+          hint.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
         }
       };
       return () => {
