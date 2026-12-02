@@ -1267,6 +1267,7 @@ export function clinicOdd(c: OddCtx): void {
 function clinicWorn(c: OddCtx, ink: Mat): void {
   const { k, rig, head, has } = c;
   const { arm, spine, root } = rig;
+  const white = k.flat(0xfffaf2, 'clothWhite');
   const W = (key: string) => has(`worn-${key}` as Clue);
   if (!WORN_CLUES.some((w) => has(w))) return;
   const zFront = 0.186 * c.zs;
@@ -1431,57 +1432,93 @@ function clinicWorn(c: OddCtx, ink: Mat): void {
     drips(() => rig.toFig(g, V(0, -0.17, 0.18)), 2, 0.013, 0.8, 0.5);
   }
 
-  // ── 喝空的柠檬水杯：左手捏着 ──
+  // ── 喝空的柠檬水杯：左手举在胸前（第 2 轮盲测：拿在腰边读成"手腕上缠着东西"）——高高的透明杯、杯沿卡一片柠檬轮、
+  //    一根折了的条纹吸管，杯底剩一点黄 ──
   if (W('lemon-cup')) {
-    const g = inLeft('worn-lemon-cup', 1.45);
-    const cup = k.m('clothWhite', [0xf4fbff, 0xc4d8ec, 0x6a7aa8], { ...SMALL_O, lightUp: 0.8, edge: 0.6 });
-    const lemon = k.m('clothWhite', [0xfff07a, 0xe8c030, 0x8a6a3a], { ...SMALL_O, convex: 0.3 });
+    const g = new THREE.Group();
+    g.name = 'worn-lemon-cup';
+    const glass = k.m('clothBlue', [0xb4e4ff, 0x78b4e4, 0x4a6aa8], {
+      ...SMALL_O,
+      lightUp: 0.8,
+      edge: 0.8,
+      convex: 0.3,
+    });
+    const rim = k.flat(0xffffff, 'clothWhite');
+    const juice = k.m('clothWhite', [0xfff07a, 0xe8c030, 0x8a6a3a], { ...SMALL_O, convex: 0.3 });
+    const lemon = k.m('clothWhite', [0xfff07a, 0xf0c838, 0x8a6a3a], { ...SMALL_O, edge: 0.6, convex: 0 });
     const pith = k.flat(0xfffbe0, 'clothWhite');
-    const straw = k.m('clothRed', [0xff6a6a, 0xd83a4c, 0x7a2a50], SMALL_O);
+    const red = k.m('clothRed', [0xff5a5a, 0xd83a4c, 0x7a2a50], SMALL_O);
     const b = k.bin();
-    // 杯子（往下收的塑料杯，空的：杯底一点点黄）
-    b.add(cup, frustum(V(0, -0.02, 0), V(0, -0.17, 0), 0.05, 0.036, 16));
-    b.add(lemon, frustum(V(0, -0.155, 0), V(0, -0.168, 0), 0.037, 0.035, 14));
-    // 杯口卡一片柠檬（半圆片，竖着卡在杯沿上）
-    b.add(
-      lemon,
-      slab(arcShape(0.025, 0.012, 0, Math.PI), 0.008)
-        .rotateZ(Math.PI)
-        .translate(0.045, -0.02, 0.0),
-    );
-    b.add(
-      pith,
-      slab(arcShape(0.016, 0.004, 0, Math.PI), 0.009)
-        .rotateZ(Math.PI)
-        .translate(0.045, -0.02, 0.0),
-    );
-    // 吸管：从杯里伸出来，咬扁、折了一下
-    b.add(straw, capsule(V(-0.015, -0.09, 0.0), V(-0.025, 0.03, 0.0), 0.007, 6));
-    b.add(straw, capsule(V(-0.025, 0.03, 0.0), V(0.02, 0.06, 0.0), 0.007, 6).scale(1, 1, 0.45));
+    // 杯：上宽下窄（杯口 y 0.2），透明的浅蓝；杯口一圈白；杯底一层黄
+    b.add(glass, frustum(V(0, 0.2, 0), V(0, 0, 0), 0.062, 0.046, 18));
+    b.add(rim, new THREE.TorusGeometry(0.062, 0.006, 5, 18).rotateX(Math.PI / 2).translate(0, 0.2, 0));
+    b.add(juice, frustum(V(0, 0.035, 0), V(0, 0.002, 0), 0.049, 0.046, 16));
+    // 两道竖的高光（看得出是玻璃杯）
+    b.add(rim, rbox(0.008, 0.13, 0.004, V(-0.03, 0.1, 0.052), 0.003));
+    // 柠檬轮：卡在杯沿右上，正对镜头（黄圈 + 白瓤 + 几道放射的分瓣）
+    const lx = 0.06;
+    const ly = 0.205;
+    b.add(lemon, slab(ovalShape(0.09, 0.09), 0.01).translate(lx, ly, 0.07));
+    b.add(pith, slab(arcShape(0.033, 0.007, 0, Math.PI * 2), 0.004).translate(lx, ly, 0.077));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      b.add(
+        pith,
+        slab(barShape(lx, ly, lx + Math.cos(a) * 0.033, ly + Math.sin(a) * 0.033, 0.005), 0.004).translate(0, 0, 0.078),
+      );
+    }
+    // 吸管：从杯里伸出来、往外折下去（红白相间：几截红）
+    const sp = [V(-0.02, 0.05, 0), V(-0.035, 0.29, 0.0), V(0.02, 0.33, 0.02)];
+    for (let i = 0; i < 2; i++) {
+      const [a0, a1] = [sp[i], sp[i + 1]];
+      const n = 4;
+      for (let j = 0; j < n; j++) {
+        const u0 = j / n;
+        const u1 = (j + 1) / n;
+        b.add(j % 2 ? rim : red, capsule(a0.clone().lerp(a1, u0), a0.clone().lerp(a1, u1), 0.009, 6));
+      }
+    }
     b.done(g, 'worn-lemon-cup');
-    // 拿在手里时杯口朝上（手组 −y = 指尖往下：转过来）
-    g.rotation.set(0, 0, Math.PI);
-    g.position.y -= 0.03;
+    root.add(g);
+    // 左手举到胸前、握着杯身
+    c.poseFns.push(() => {
+      rig.reach('L', c.sp(0.36, 0.14, 0.22), V(1, -0.6, -0.2));
+      c.orient('L', V(-0.3, -1, 0.1), V(0.2, 0, 1));
+      rig.hand('L', 'grip');
+    });
+    c.anims.push(() => {
+      const h = rig.toFig(arm.L.c, V(0, -0.05 * HAND, 0.02));
+      g.position.set(h.x + 0.03, h.y - 0.09, h.z + 0.05);
+    });
   }
 
-  // ── 湿了的耳塞：右耳下挂着一对（一根绳），一颗还在滴水 ──
+  // ── 湿了的耳塞：右耳下挂着一对（一根绳），湿得发暗、亮晶晶，一直往下滴；肩上湿了一块 ──
   if (W('plugs-wet')) {
     const g = new THREE.Group();
     g.name = 'worn-plugs-wet';
-    const foam = k.m('clothWhite', [0xffa04a, 0xe0663a, 0x7a3a4a], { ...SMALL_O, convex: 0.35, lightUp: 0.7 });
-    const wet = k.m('clothWhite', [0xe8885a, 0xb8504a, 0x5a2a4a], { ...SMALL_O, convex: 0.35 });
+    // 湿了：比干的暗一档、发蓝，表面一点白亮
+    const wet = k.m('clothWhite', [0xe8805a, 0xb04a4e, 0x5a2a5a], {
+      ...SMALL_O,
+      convex: 0.45,
+      lightUp: 0.6,
+      edge: 0.65,
+    });
     const cord = k.m('clothBlue', CLOTH.sky, SMALL_O);
     const shine = k.flat(0xffffff, 'clothWhite');
     const b = k.bin();
-    // 一颗还塞在耳口（半露）、绳子垂下来、另一颗吊在下巴边晃
-    b.add(foam, capsule(V(0, 0, 0), V(-0.035, -0.01, 0.01), 0.02, 8));
+    b.add(wet, capsule(V(0, 0, 0), V(-0.035, -0.01, 0.01), 0.02, 8));
+    b.add(shine, ellipsoid([0.006, 0.004, 0.003], V(-0.02, 0.012, 0.02), 4, 3));
     const pts = [V(-0.02, -0.015, 0.01), V(-0.03, -0.07, 0.03), V(-0.01, -0.13, 0.05), V(0.01, -0.16, 0.06)];
     b.add(cord, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.0045, 5, false));
+    // 绳上挂着的两颗水珠
+    b.add(water, ellipsoid([0.006, 0.008, 0.006], V(-0.03, -0.06, 0.03), 5, 4));
+    b.add(water, ellipsoid([0.005, 0.007, 0.005], V(-0.015, -0.11, 0.045), 5, 4));
     b.done(g, 'worn-plugs-wet');
     const hang = new THREE.Group();
     const hb = k.bin();
     hb.add(wet, capsule(V(0, 0, 0), V(0, -0.045, 0), 0.02, 8));
-    hb.add(shine, ellipsoid([0.006, 0.012, 0.004], V(-0.008, -0.015, 0.018), 4, 4));
+    hb.add(shine, ellipsoid([0.006, 0.014, 0.004], V(-0.008, -0.015, 0.019), 4, 4));
+    hb.add(water, ellipsoid([0.009, 0.012, 0.008], V(0, -0.066, 0.004), 6, 5));
     hb.done(hang, 'worn-plug-hang');
     hang.position.set(0.01, -0.16, 0.06);
     g.add(hang);
@@ -1491,67 +1528,72 @@ function clinicWorn(c: OddCtx, ink: Mat): void {
     c.anims.push((t) => {
       hang.rotation.z = Math.sin(t * 2.2) * 0.25;
     });
-    drips(() => rig.toFig(hang, V(0, -0.06, 0.01)), 1, 0.009, 0.7, 0.35);
+    drips(() => rig.toFig(hang, V(0, -0.07, 0.01)), 3, 0.013, 0.8, 0.45);
+    // 肩上被滴湿的一块（衬衫暗一档、发蓝的一摊）
+    const wb = k.bin();
+    wb.add(
+      k.m('clothBlue', [0xa8c8e8, 0x7c9cc8, 0x4a5a98], { ...FLAT_O, lightUp: 1 }),
+      slab(ovalShape(0.09, 0.06), 0.003),
+    );
+    const patch = onChest(-0.15, 0.31, 'worn-plugs-damp', 0.006);
+    wb.done(patch, 'worn-plugs-damp');
   }
 
-  // ── 安静室的"嘘"挂牌：脖子上挂着、歪了、一角折了 ──
+  // ── 安静室的"嘘"门挂牌：脖子上挂着、歪了（第 2 轮盲测：小牌子上的图读成 i / ?）——
+  //    门把手挂牌的样子（上头一个圆孔），一张大圆脸：闭着的两道眼、一根竖在嘴上的手指（"嘘"），旁边两个 z ──
   if (W('quiet-tag')) {
-    const g = onChest(-0.02, 0.24, 'worn-quiet-tag', 0.02);
+    const g = onChest(0.0, 0.2, 'worn-quiet-tag', 0.02, 1.35);
     const card = k.m('clothBlue', [0x5a6ab8, 0x3c4a8e, 0x22285a], { ...SMALL_O, convex: 0, edge: 0.6, lightUp: 0.8 });
-    const mark = k.flat(0xfff4dc, 'clothWhite');
+    const faceM = k.flat(0xfff0d0, 'clothWhite');
+    const skinM = k.m('skinLight', SKIN.light, { ...SKIN_O, convex: 0 });
+    const inkM = k.flat(0x22285a);
+    const zM = k.flat(0xfff4dc, 'clothWhite');
     const cord = k.m('clothWhite', CLOTH.cream, SMALL_O);
-    const b = k.bin();
     const tag = new THREE.Group();
     const tb = k.bin();
-    // 牌子（底边一角折上来）
-    tb.add(
-      card,
-      slab(
-        polyShape([
-          [-0.075, 0.09],
-          [0.075, 0.09],
-          [0.075, -0.055],
-          [0.045, -0.09],
-          [-0.075, -0.09],
-        ]),
-        0.008,
-      ),
-    );
-    tb.add(
-      mark,
-      slab(
-        polyShape([
-          [0.075, -0.055],
-          [0.045, -0.09],
-          [0.045, -0.055],
-        ]),
-        0.004,
-      ).translate(0, 0, 0.006),
-    );
-    // "嘘"：一张圆脸 + 竖在嘴上的手指（白）
-    tb.add(mark, slab(arcShape(0.04, 0.009, 0, Math.PI * 2), 0.004).translate(0, 0.01, 0.006));
-    tb.add(mark, slab(ovalShape(0.012, 0.012, -0.014, 0.024), 0.004).translate(0, 0, 0.006));
-    tb.add(mark, slab(ovalShape(0.012, 0.012, 0.014, 0.024), 0.004).translate(0, 0, 0.006));
-    tb.add(mark, slab(barShape(0.0, -0.045, 0.0, 0.005, 0.016), 0.004).translate(0, 0, 0.008));
-    // 两个"zz"小点（安静）
-    tb.add(mark, slab(barShape(0.05, 0.07, 0.065, 0.07, 0.006), 0.003).translate(0, 0, 0.006));
+    // 门挂牌：长条、上头圆、一个挂把手的圆孔（孔里露出衬衫：画成白圈）
+    const hw = 0.07;
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw, -0.11);
+    shape.lineTo(hw, -0.11);
+    shape.lineTo(hw, 0.06);
+    shape.absarc(0, 0.06, hw, 0, Math.PI, false);
+    shape.lineTo(-hw, -0.11);
+    const hole = new THREE.Path();
+    hole.absarc(0, 0.075, 0.025, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+    tb.add(card, slab(shape, 0.008));
+    // 大圆脸
+    tb.add(faceM, slab(ovalShape(0.105, 0.105, 0, -0.04), 0.004).translate(0, 0, 0.006));
+    // 闭着的眼（两道向下弯的弧）
+    for (const sx of [-0.022, 0.022])
+      tb.add(inkM, slab(arcShape(0.012, 0.005, Math.PI * 1.1, Math.PI * 1.9), 0.003).translate(sx, -0.02, 0.009));
+    // 嘴（一个小 o）+ 竖在嘴上的手指（皮肤色，指尖圆）
+    tb.add(inkM, slab(ovalShape(0.014, 0.01, 0, -0.07), 0.003).translate(0, 0, 0.009));
+    tb.add(skinM, slab(barShape(0.0, -0.1, 0.0, -0.055, 0.018), 0.005).translate(0, 0, 0.011));
+    tb.add(inkM, slab(arcShape(0.009, 0.003, 0, Math.PI), 0.003).translate(0, -0.06, 0.014));
     tb.done(tag, 'worn-quiet-card');
-    tag.position.set(0, -0.02, 0);
-    tag.rotation.z = -0.32;
-    g.add(tag);
-    // 绳子：从脖子两边下来，挂到牌子两个上角
-    const rz = tag.rotation.z;
-    for (const sd of [-1, 1]) {
-      const top = V(sd * 0.07, 0.16, -0.02);
-      const lx = sd * 0.065;
-      const ly = 0.085;
-      const end = V(
-        lx * Math.cos(rz) - ly * Math.sin(rz),
-        lx * Math.sin(rz) + ly * Math.cos(rz) + tag.position.y,
-        0.002,
-      );
-      b.add(cord, capsule(top, end, 0.004, 5));
+    // 牌子旁边飘着两个 z（安静 / 睡）
+    const zb = k.bin();
+    for (const [x, y, sc] of [
+      [0.1, 0.02, 1],
+      [0.13, 0.07, 0.7],
+    ] as const) {
+      const w = 0.02 * sc;
+      zb.add(zM, slab(barShape(x - w, y + w, x + w, y + w, 0.007 * sc), 0.003));
+      zb.add(zM, slab(barShape(x + w, y + w, x - w, y - w, 0.007 * sc), 0.003));
+      zb.add(zM, slab(barShape(x - w, y - w, x + w, y - w, 0.007 * sc), 0.003));
     }
+    zb.done(tag, 'worn-quiet-z');
+    tag.position.set(0, -0.02, 0);
+    tag.rotation.z = -0.22;
+    g.add(tag);
+    // 绳子：从脖子两边下来，挂到圆孔上
+    const b = k.bin();
+    const rz = tag.rotation.z;
+    const hx = -0.075 * Math.sin(rz);
+    const hy = 0.075 * Math.cos(rz) + tag.position.y;
+    for (const sd of [-1, 1]) b.add(cord, capsule(V(sd * 0.06, 0.13, -0.02), V(hx, hy + 0.02, 0.004), 0.004, 5));
     b.done(g, 'worn-quiet-cord');
   }
 
@@ -1617,54 +1659,50 @@ function clinicWorn(c: OddCtx, ink: Mat): void {
     fb.done(root, 'worn-crumbs-floor');
   }
 
-  // ── 空了的饼干纸袋：左手倒提着，往下掉渣 ──
+  // ── 空了的饼干纸袋（第 2 轮盲测：倒挂的袋子读成"一把稻草"）：立着从左裤兜里冒出来——牛皮纸袋、口卷了两道、
+  //    侧面一道折缝、皱着，袋口露出半块饼干，往外掉渣 ──
   if (W('cookie-bag')) {
-    // 左裤兜里塞着、往外耷拉（同上：小裁判那位左手拢在耳后）
-    const g = atPocket('L', 'worn-cookie-bag', 1.6);
-    const kraft = k.m('clothWhite', [0xe0b47a, 0xb4845a, 0x5e4458], { ...SMALL_O, convex: 0.25, edge: 0.6 });
-    const fold = k.m('clothWhite', [0xc89a62, 0x96684e, 0x4e3650], SMALL_O);
+    const g = atPocket('L', 'worn-cookie-bag', 1.5);
+    const kraft = k.m('clothWhite', [0xe8b878, 0xb4845a, 0x5e4458], { ...SMALL_O, convex: 0.15, edge: 0.65 });
+    const fold = k.m('clothWhite', [0xc0905a, 0x8e6048, 0x4a3450], { ...SMALL_O, convex: 0 });
     const b = k.bin();
-    // 袋子：上面捏着的一截（窄），往下张开的口（倒提着 = 口朝下），几道揉皱的折
-    b.add(kraft, rbox(0.06, 0.05, 0.03, V(0, -0.03, 0), 0.008));
-    b.add(kraft, frustum(V(0, -0.05, 0), V(0, -0.19, 0), 0.04, 0.075, 6).scale(1.2, 1, 0.55));
-    for (const [y, a] of [
-      [-0.1, 0.3],
-      [-0.14, -0.4],
-      [-0.07, -0.2],
+    // 袋身（扁方，上面略窄 = 皱着）、上头卷了两道的口
+    b.add(kraft, rbox(0.11, 0.13, 0.05, V(0, 0.065, 0), 0.008));
+    b.add(kraft, rbox(0.115, 0.022, 0.06, V(0, 0.14, 0), 0.008).rotateZ(0.05));
+    b.add(fold, rbox(0.118, 0.006, 0.062, V(0, 0.128, 0), 0.002).rotateZ(0.05));
+    b.add(fold, rbox(0.118, 0.006, 0.062, V(0, 0.152, 0), 0.002).rotateZ(0.05));
+    // 侧面的折缝 + 几道皱
+    b.add(fold, slab(barShape(-0.035, 0.005, -0.03, 0.12, 0.005), 0.003).translate(0, 0, 0.027));
+    for (const [x0, y0, x1, y1] of [
+      [0.0, 0.03, 0.04, 0.05],
+      [-0.02, 0.09, 0.03, 0.08],
     ] as const)
-      b.add(fold, slab(barShape(-0.04, y, 0.04, y + a * 0.03, 0.006), 0.004).translate(0, 0, 0.03));
-    // 袋口一圈锯齿边
-    for (let i = 0; i < 6; i++)
-      b.add(
-        kraft,
-        slab(
-          polyShape([
-            [-0.06 + i * 0.024, -0.19],
-            [-0.048 + i * 0.024, -0.205],
-            [-0.036 + i * 0.024, -0.19],
-          ]),
-          0.03,
-        ),
-      );
+      b.add(fold, slab(barShape(x0, y0, x1, y1, 0.005), 0.003).translate(0, 0, 0.027));
     b.done(g, 'worn-cookie-bag');
-    g.position.y = 0.05;
-    g.rotation.z = 0.35;
+    // 袋口露出半块饼干（网球纹的一道白缝）
+    const ck = k.bin();
+    ck.add(cookieM, slab(arcShape(0.022, 0.044, 0, Math.PI), 0.012).translate(0.015, 0.155, 0.0));
+    ck.add(seamM, slab(arcShape(0.03, 0.005, 0.4, 2.4), 0.003).translate(0.015, 0.14, 0.008));
+    ck.done(g, 'worn-cookie-bag-cookie');
+    g.position.y = 0.01;
+    g.rotation.z = -0.25;
     // 往下掉两粒渣
     const bits: THREE.Mesh[] = [];
     for (let i = 0; i < 3; i++) {
-      const m = new THREE.Mesh(rbox(0.016, 0.013, 0.012, V(0, 0, 0), 0.004), crumbM);
+      const m = new THREE.Mesh(rbox(0.018, 0.015, 0.014, V(0, 0, 0), 0.004), crumbM);
       m.name = 'worn-crumb-fall';
       root.add(m);
       bits.push(m);
     }
     k.ctx.mats.prepare(root);
     c.anims.push((t) => {
-      const p = rig.toFig(g, V(0, -0.2, 0));
+      const p = rig.toFig(g, V(0.04, 0.15, 0.03));
       bits.forEach((m, i) => {
         const ph = (t * 0.6 + i / 3) % 1;
-        m.position.set(p.x + (i - 1) * 0.02, p.y - ph * ph * 0.55, p.z);
+        const y = p.y - ph * ph * 0.9;
+        m.position.set(p.x + 0.03 + i * 0.015, y, p.z);
         m.rotation.z = ph * 6;
-        m.visible = ph < 0.92 && p.y - ph * ph * 0.55 > 0.02;
+        m.visible = ph < 0.92 && y > 0.02;
       });
     });
     const fb = k.bin();
@@ -1770,33 +1808,35 @@ function clinicWorn(c: OddCtx, ink: Mat): void {
     });
   }
 
-  // ── 倒着转不动的陀螺：右裤兜里倒插着，尖朝上、歪着 ──
+  // ── 倒着转不动的陀螺（第 2 轮盲测：读成"压扁的红杯子"）：一只大陀螺倒插在腰带左边（尖朝上、歪着，红黄条纹的大圆盘 + 木柄），
+  //    旁边一道"转"的弯箭头，箭头尖上一道横杠（卡住了、转不动） ──
   if (W('top-stuck')) {
-    // 左裤兜（右手在画圈、拍子挡着右胯）
-    const g = atPocket('L', 'worn-top-stuck', 1.7);
-    const red = k.m('clothRed', CLOTH.red, { ...SMALL_O, convex: 0.4, edge: 0.6 });
-    const yel = k.m('clothWhite', CLOTH.yellow, { ...SMALL_O, convex: 0.4 });
+    const g = onChest(0.13, -0.02, 'worn-top-stuck', 0.04, 2.2);
+    const red = k.m('clothRed', CLOTH.red, { ...SMALL_O, convex: 0.35, edge: 0.6 });
+    const yel = k.m('clothWhite', CLOTH.yellow, { ...SMALL_O, convex: 0.35 });
     const wood = k.m('clothWhite', woodRamp, SMALL_O);
     const b = k.bin();
-    // 倒着：柄在兜里（看不见），肚子在兜口，尖朝外上
-    b.add(yel, frustum(V(0, 0.0, 0), V(0, 0.035, 0), 0.03, 0.055, 16));
-    b.add(red, frustum(V(0, 0.035, 0), V(0, 0.06, 0), 0.055, 0.052, 16));
-    b.add(yel, frustum(V(0, 0.06, 0), V(0, 0.075, 0), 0.052, 0.04, 16));
-    b.add(red, frustum(V(0, 0.075, 0), V(0, 0.11, 0), 0.04, 0.008, 16));
-    b.add(wood, frustum(V(0, 0.105, 0), V(0, 0.13, 0), 0.008, 0.002, 6));
-    b.done(g, 'worn-top-stuck');
-    // 兜口在前胯：陀螺从兜口往外上斜着戳出来
-    g.rotation.set(-0.35, 0, -0.55);
-    // 一道"卡住"的小记号（两道短斜线），不转
+    // 陀螺本身（正着画：柄朝上、尖朝下；整个倒过来插）：木柄、宽圆盘（红黄红三道）、尖
+    b.add(wood, capsule(V(0, 0.05, 0), V(0, 0.085, 0), 0.008, 6));
+    b.add(red, frustum(V(0, 0.05, 0), V(0, 0.035, 0), 0.03, 0.058, 18));
+    b.add(yel, frustum(V(0, 0.035, 0), V(0, 0.022, 0), 0.058, 0.06, 18));
+    b.add(red, frustum(V(0, 0.022, 0), V(0, 0.0, 0), 0.06, 0.03, 18));
+    b.add(wood, frustum(V(0, 0.0, 0), V(0, -0.035, 0), 0.03, 0.003, 10));
+    const top = new THREE.Group();
+    b.done(top, 'worn-top-body');
+    // 倒着：转 180°，再歪一点；柄插在腰带里（往下）
+    top.rotation.set(0.2, 0, Math.PI - 0.45);
+    top.position.set(0, 0.03, 0);
+    g.add(top);
+    // 一道"转"的弯箭头（白）+ 箭头尖上一道横杠（墨色：卡住）
     const mk = new THREE.Group();
     const mb = k.bin();
-    for (const a of [0.4, 0.9])
-      mb.add(
-        ink,
-        slab(barShape(Math.cos(a) * 0.07, Math.sin(a) * 0.07, Math.cos(a) * 0.1, Math.sin(a) * 0.1, 0.009), 0.003),
-      );
+    mb.add(white, slab(arcShape(0.075, 0.009, 0.3, 2.6), 0.003));
+    mb.add(white, slab(barShape(-0.064, 0.044, -0.085, 0.03, 0.009), 0.003));
+    mb.add(white, slab(barShape(-0.064, 0.044, -0.06, 0.02, 0.009), 0.003));
+    mb.add(ink, slab(barShape(0.05, 0.02, 0.085, 0.06, 0.011), 0.003).translate(0, 0, 0.002));
     mb.done(mk, 'worn-top-mark');
-    mk.position.set(0, 0.11, 0.02);
+    mk.position.set(0, 0.03, 0.05);
     g.add(mk);
   }
 
@@ -2035,39 +2075,50 @@ function clinicWorn(c: OddCtx, ink: Mat): void {
     g.rotation.z = -0.3;
   }
 
-  // ── 脸上压出的手机印：右脸一块圆角长方形的红印 + 一个摄像头小圈 ──
+  // ── 脸上压出的手机印（第 2 轮盲测：实心的红格子读成"翘起来的膏药"）：右脸上一个淡粉的圆角长方形**空心**框，
+  //    顶上一道听筒缝、底下一个小圆键 —— 手机的样子，框里面就是脸 ──
   if (W('phone-cheek')) {
     const g = new THREE.Group();
     g.name = 'worn-phone-cheek';
-    const red = k.m('skinLight', [0xd84a5e, 0xb03a5a, 0x6a2a5a], { ...FLAT_O, lightUp: 1 });
+    const pink = k.m('skinLight', [0xe06a86, 0xc0587a, 0x7a3a6a], { ...FLAT_O, lightUp: 1 });
     const b = k.bin();
-    const cx = -0.12;
-    const cy = -0.075;
+    const cx = -0.135;
+    const cy = -0.02;
     const w = 0.085;
-    const h = 0.13;
-    // 一圈红框（压出来的手机边）
+    const h = 0.14;
+    const r = 0.02;
+    const t = 0.012;
+    // 圆角框：四条边 + 四个角的弧
     for (const [x0, y0, x1, y1] of [
-      [-w / 2, h / 2, w / 2, h / 2],
-      [-w / 2, -h / 2, w / 2, -h / 2],
-      [-w / 2, -h / 2, -w / 2, h / 2],
-      [w / 2, -h / 2, w / 2, h / 2],
+      [-w / 2 + r, h / 2, w / 2 - r, h / 2],
+      [-w / 2 + r, -h / 2, w / 2 - r, -h / 2],
+      [-w / 2, -h / 2 + r, -w / 2, h / 2 - r],
+      [w / 2, -h / 2 + r, w / 2, h / 2 - r],
     ] as const)
-      b.add(red, slab(barShape(x0, y0, x1, y1, 0.012), 0.003).applyMatrix4(onHead(cx, cy, 0.004)));
+      b.add(pink, slab(barShape(x0, y0, x1, y1, t), 0.003).applyMatrix4(onHead(cx, cy, 0.004)));
+    for (const [sx, sy, a0] of [
+      [1, 1, 0],
+      [-1, 1, Math.PI / 2],
+      [-1, -1, Math.PI],
+      [1, -1, Math.PI * 1.5],
+    ] as const)
+      b.add(
+        pink,
+        slab(arcShape(r, t, a0, a0 + Math.PI / 2), 0.003)
+          .translate(sx * (w / 2 - r), sy * (h / 2 - r), 0)
+          .applyMatrix4(onHead(cx, cy, 0.004)),
+      );
+    // 听筒缝、圆键
     b.add(
-      red,
-      slab(arcShape(0.009, 0.005, 0, Math.PI * 2), 0.003)
-        .translate(-0.018, 0.03, 0)
+      pink,
+      slab(barShape(-0.014, h / 2 - 0.016, 0.014, h / 2 - 0.016, 0.006), 0.003).applyMatrix4(onHead(cx, cy, 0.005)),
+    );
+    b.add(
+      pink,
+      slab(arcShape(0.007, 0.004, 0, Math.PI * 2), 0.003)
+        .translate(0, -h / 2 + 0.016, 0)
         .applyMatrix4(onHead(cx, cy, 0.005)),
     );
-    // 屏上压出的几格（应用图标的印子，淡）
-    for (let i = 0; i < 2; i++)
-      for (let j = 0; j < 2; j++)
-        b.add(
-          red,
-          slab(ovalShape(0.012, 0.012, -0.012 + i * 0.024, -0.01 - j * 0.024), 0.003).applyMatrix4(
-            onHead(cx, cy, 0.005),
-          ),
-        );
     b.done(g, 'worn-phone-cheek');
     head.group.add(g);
   }

@@ -25,6 +25,8 @@ export interface BoardRow {
   sketch?: SketchKey;
   /** 自己画（粉笔笔，格子 SK.w × SK.h）；给了就不看 sketch */
   draw?(c: Chalk): void;
+  /** 钉在最上面（老教练开局写好的几条）：不管后来学到多少条都不滚走，按给的顺序排在最前 */
+  pin?: boolean;
 }
 
 /**
@@ -32,9 +34,9 @@ export interface BoardRow {
  * 只有画、不写字（要写一句由调用方往 text 里填）：后院有人在练（"根"的线索）· 拍子像主人 · 货架上的东西管一阵又回来
  */
 export const COACH_START: readonly BoardRow[] = [
-  { id: 'coach-yard', text: '', sketch: 'yard' },
-  { id: 'coach-racket', text: '', sketch: 'racket' },
-  { id: 'coach-loop', text: '', sketch: 'loop' },
+  { id: 'coach-yard', text: '', sketch: 'yard', pin: true },
+  { id: 'coach-racket', text: '', sketch: 'racket', pin: true },
+  { id: 'coach-loop', text: '', sketch: 'loop', pin: true },
 ];
 
 export interface BoardOpts {
@@ -46,8 +48,8 @@ export interface BoardOpts {
 }
 
 /** 黑板（米）：中心 y、宽、高；画布（2 CSS 像素一格） */
-const BD = { y: 1.85, w: 1.3, h: 1.75 };
-const CV = { w: 160, h: 215 };
+const BD = { y: 2.0, w: 1.3, h: 2.0 };
+const CV = { w: 160, h: 246 };
 const ROW_H = 17;
 /** 墙上的钟（黑板上方）：钟面中心高 */
 const CLOCK_Y = BD.y + BD.h / 2 + 0.38;
@@ -167,14 +169,17 @@ function chalkRow(
 
 /** 板上放得下的最后几条（从新往旧数，按每行的高度；最多 MAX_ROWS 条） */
 function fit(all: readonly BoardRow[]): BoardRow[] {
+  // 钉住的（老教练那几条）先占最上面，按给的顺序；剩下的高度从最新的往回数，放得下几条放几条（旧的从板上滚走）
+  const pinned = all.filter((r) => r.pin);
+  const rest = all.filter((r) => !r.pin);
   const out: BoardRow[] = [];
-  let h = TOP_Y;
-  for (let i = all.length - 1; i >= 0 && out.length < MAX_ROWS; i--) {
-    h += rowH(all[i]);
+  let h = TOP_Y + pinned.reduce((a, r) => a + rowH(r), 0);
+  for (let i = rest.length - 1; i >= 0 && out.length < MAX_ROWS; i--) {
+    h += rowH(rest[i]);
     if (h > CV.h - 2) break;
-    out.unshift(all[i]);
+    out.unshift(rest[i]);
   }
-  return out;
+  return [...pinned, ...out];
 }
 
 export function boardStage(d: StageDeps, o: BoardOpts): StageSpec {
@@ -184,8 +189,8 @@ export function boardStage(d: StageDeps, o: BoardOpts): StageSpec {
     f: 'clinic',
     title: BOARD_TXT.title,
     bg: 0x2c2848,
-    // 竖屏：一屏宽 1.5 米（黑板 1.3 宽、1.75 高，竖着放得下）；横屏一屏高要放得下整块黑板
-    view: { target: [0, BD.y - 0.02, 0], meters: innerWidth > innerHeight * 1.1 ? 2.1 : 1.5, pitch: 0.06 },
+    // 竖屏：一屏宽 1.5 米（黑板 1.3 宽、2 高，竖着放得下）；横屏一屏高要放得下整块黑板
+    view: { target: [0, BD.y - 0.02, 0], meters: innerWidth > innerHeight * 1.1 ? 2.35 : 1.5, pitch: 0.06 },
     build(s) {
       const ctx = d.ctx;
       s.light.position.set(-2, 5, 6);
@@ -194,7 +199,7 @@ export function boardStage(d: StageDeps, o: BoardOpts): StageSpec {
       {
         const k = sk(ctx);
         const wall = k.m('stucco', [0xc8e4dc, 0xa8ccc4, 0x5a7a8a], WALL);
-        k.box(wall, 6, 3.4, 0.1, 0, 0, -0.1);
+        k.box(wall, 6, 4, 0.1, 0, 0, -0.1);
         k.box(k.m('stucco', [0x8ac4b8, 0x6aa8a0, 0x3a6a78], WALL), 6, 0.9, 0.11, 0, 0, -0.095);
         k.box(k.m('wood', COL.teak, FACE), 6, 0.06, 0.13, 0, 0.9, -0.09);
         k.box(k.m('stucco', [0xb8b4d8, 0x9a96c0, 0x5a5888], TOP), 6, 0.02, 3, 0, -0.02, 1.4);

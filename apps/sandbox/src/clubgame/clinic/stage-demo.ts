@@ -108,7 +108,16 @@ function spec(kind: Kind, d: StageDeps, log: (r: unknown) => void): StageSpec {
   // &board=coach：开局老教练写好的几条粉笔小画（ART-3）+ 一条新学到的（带字）
   if (kind === 'board' && /[?&]board=coach/.test(location.search))
     return boardStage(d, {
-      rows: [...COACH_START, { id: 'r4', text: '转得飘 → 别给陀螺', icon: 'cl-item-top' }],
+      // &many=1：学到的一多（6 条），老教练那三条照样钉在最上面
+      rows: [
+        ...COACH_START,
+        ...(/[?&]many=1/.test(location.search)
+          ? ['手胶发黑 → 换手胶', '耳朵嗡嗡 → 耳塞', '冒烟 → 冰柜', '画圈 → 拍片子', '瘫着 → 闻闻新球'].map(
+              (text, i) => ({ id: `m${i}`, text }),
+            )
+          : []),
+        { id: 'r4', text: '转得飘 → 别给陀螺', icon: 'cl-item-top' },
+      ],
       fresh: /[?&]fresh=yard/.test(location.search) ? 'coach-yard' : 'r4',
       done: () => log({ board: 'closed' }),
     });

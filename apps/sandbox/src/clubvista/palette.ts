@@ -292,13 +292,14 @@ const VISTA = {
    * 奶油 + 浅薄荷两色亮度接近（L 226 / 207）、色相分开（《Pixel Logic》p.118 Mario Tennis 的场面：低反差但有结构）。
    * 冷色、饱和度一起上来（整屏冷 5～18% → 目标 ≥ 25%），格子本身就是"大块安静"。暗档同一套冷灰紫（影子是一家）。
    */
-  clinicCream: { ...s([0xf2e0c0, 0xcab8b2, 0x7a78a0], 0.05, 0), opts: { elem: VINYL } },
+  // ART-3 第 2 轮：本色几乎是中性的浅灰白（门诊室内光 + golden 方案会把它染成奶油，量出来 #f2e2c9），不然一屏暖色 75%
+  clinicCream: { ...s([0xe8e8e2, 0xc4bec4, 0x7a78a0], 0.05, 0), opts: { elem: VINYL } },
   clinicMint: { ...s([0x98d8b6, 0x7cb0b2, 0x5a6698], 0.05, 0), opts: { elem: { ...VINYL, seed: 11 } } },
   /**
    * ART-3（用户 2026-12-01 定：走廊、大堂回单色奶油 + 很淡的缝）：奶油地砖的缝，三档各比 clinicCream 暗 2 个亮度（≤ 3：
    * 一屏里读成"一整片地"，凑近才看得出是一块块砖）。平涂，不带色斑
    */
-  clinicSeam: s([0xefdebe, 0xc8b6b0, 0x78769e], 0.05, 0),
+  clinicSeam: s([0xe6e6e0, 0xc2bcc2, 0x78769e], 0.05, 0),
   /**
    * 候诊区的薄荷地毯（只这一块是薄荷：地毯 = 候诊区这件东西）：里面同 clinicMint 的薄荷，一圈深边是深一档的青绿（亮度 −40，
    * 暗档同一家冷灰紫）。不重复，不算大花纹
@@ -427,6 +428,9 @@ export const SUN_SKIP: Partial<Record<keyof Pal, number>> = {
   yardIn: 0.6,
   yardOut: 0.6,
   // 诊室的蓝砖：太阳的金色一染就成了灰紫（量出来 #bdbdc5），留一半天光的蓝
+  // ART-3 第 2 轮（lead）：公共区的奶油在 golden 方案下偏橙（大堂前台一屏暖 75%）：亮档少染一点太阳的金色、本色也淡一点
+  clinicCream: 0.35,
+  clinicSeam: 0.35,
   clinicExam: 0.5,
   clinicExamSeam: 0.5,
 };
