@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { iconSpriteOf, spriteCanvas } from '../../clubsite/hud';
 import { ensurePixelFont, PX_FAMILY } from '../../clubsite/hud/pxfont';
 import type { StageScene } from '../../clubsite/stage/stage';
-import { type Ramp, ROUND, sk } from '../../clubvista/assets/stage-kit';
+import { FACE, type Ramp, ROUND, sk, TOP } from '../../clubvista/assets/stage-kit';
 import type { AssetCtx } from '../../clubvista/ctx';
 
 // ── 手 ──────────────────────────────────────────────────────────────────────────
@@ -371,6 +371,19 @@ export interface HandRig {
 }
 
 /**
+ * 歇着的手放在哪（屏宽、屏高的比例）：左下角（第 2 轮评判：歇在右下会压在 ✕ / ✓ 底下，手也看不见）。
+ * 旧几幕（stages.ts）给的 rest 在右下角（fx > 0.6 且 fy > 0.75）的一律挪到这里；别处的照给的放。
+ */
+export const REST_LEFT: [number, number] = [0.15, 0.95];
+/** 手、托盘从镜头的目标点往镜头挪多少米（一幕的镜头在目标前 30 米，近裁剪面 1 米）：在所有布景前面 */
+const HAND_Z = 20;
+const TRAY_Z = 18;
+function restAt(r?: readonly [number, number]): [number, number] {
+  if (!r) return [...REST_LEFT];
+  return r[0] > 0.6 && r[1] > 0.75 ? [...REST_LEFT] : [r[0], r[1]];
+}
+
+/**
  * 把总监的手放进一幕（在 build 里调）。手跟着手指：按在哪手到哪（伸食指）；按区按下时手换成按区的手势、放在按区的握点；
  * 松手停一会儿回到 rest。每帧自己走（挂在 root.userData.update 上，stage 每帧调）。
  */
@@ -380,7 +393,8 @@ export function mountHand(s: StageScene, ctx: AssetCtx, o: { rest?: [number, num
   s.root.add(root);
   const W = () => innerWidth;
   const H = () => innerHeight;
-  let rest = { fx: o.rest?.[0] ?? 0.86, fy: o.rest?.[1] ?? 0.93, pose: o.pose ?? ('open' as HandPose) };
+  const r0 = restAt(o.rest);
+  let rest = { fx: r0[0], fy: r0[1], pose: o.pose ?? ('open' as HandPose) };
   let locked: (() => { x: number; y: number; pose?: HandPose } | null) | null = null;
   // 手指（不在按区上的）
   let finger: { id: number; x: number; y: number } | null = null;
@@ -479,10 +493,12 @@ export function mountHand(s: StageScene, ctx: AssetCtx, o: { rest?: [number, num
     // 手腕的倾斜：手在左边时胳膊从右下斜着伸过来（倾得多），在右边时几乎竖着
     const fx = Math.max(0, Math.min(1, pos.x / W()));
     hand.roll(0.18 + 0.5 * (1 - fx));
-    // 3D：手指那一点 → 过镜头中心、正对镜头的平面上一点，往镜头挪 3 米（盖在所有东西前面）
+    // 3D：手指那一点 → 过镜头中心、正对镜头的平面上一点，往镜头挪 HAND_Z 米（盖在所有东西前面）。
+    // 第 2 轮：原来挪 3 米，平视的几幕（货架、全身像）屏幕下沿那一点在地面以下，地板往镜头伸得比 3 米远，手被地板挡住看不见
+    // （评判 "A 架那幕平时没手"）；一幕的镜头离目标 30 米，挪 20 米就在所有布景前面。
     const { R, U, F } = basis();
     const target = new THREE.Vector3(...s.view.target);
-    const p = s.unproject(pos.x, pos.y, target).addScaledVector(F, 3);
+    const p = s.unproject(pos.x, pos.y, target).addScaledVector(F, HAND_Z);
     root.position.copy(p);
     m4.makeBasis(R, U, F);
     root.quaternion.setFromRotationMatrix(m4);
@@ -511,7 +527,8 @@ export function mountHand(s: StageScene, ctx: AssetCtx, o: { rest?: [number, num
   const rig: HandRig = {
     hand,
     rest(fx, fy, pose = 'open') {
-      rest = { fx, fy, pose };
+      const [x, y] = restAt([fx, fy]);
+      rest = { fx: x, fy: y, pose };
     },
     lock(fn) {
       locked = fn;
@@ -643,6 +660,277 @@ export function mountHand(s: StageScene, ctx: AssetCtx, o: { rest?: [number, num
     },
   };
   return rig;
+}
+
+// ── 托盘：递东西（第 2 轮 PLAY 用）─────────────────────────────────────────────────
+
+/** 托盘里的一样东西：obj 是调用方建好的 3D 东西（比如 props.ts 的 itemMesh，米为单位、底面在原点） */
+export interface TrayItem {
+  id: string;
+  obj: THREE.Object3D;
+}
+
+export interface TrayOpts {
+  items: TrayItem[];
+  /** 落点：他整个身体（这些东西的包围盒投到屏上，四边再放宽 pad 像素）；或者直接给屏幕上的框 */
+  onto: THREE.Object3D | readonly THREE.Object3D[] | (() => { x0: number; y0: number; x1: number; y1: number } | null);
+  /** 落点框四边放宽多少（CSS 像素，默认 28） */
+  pad?: number;
+  /** 托盘在屏幕哪（中心，屏宽 / 屏高的比例）；默认竖屏 [0.52, 0.92]、横屏 [0.3, 0.88]（避开底下的说话框和右下的 ✕） */
+  at?: [number, number];
+  /** 一格多宽（CSS 像素，默认 68；按区就是一格，≥ 44） */
+  slot?: number;
+  /** 放到他身上：obj 已经从托盘里拿出来、大小还原（米）；返回 false = 不收，东西回托盘 */
+  give(id: string, obj: THREE.Object3D, x: number, y: number): boolean | undefined;
+  /** 放在别处（东西自己回托盘） */
+  miss?(id: string, x: number, y: number): void;
+  /** 能不能拖（比如他正在说话）；默认能 */
+  enabled?(): boolean;
+}
+
+export interface Tray {
+  /** 托盘 + 托盘里的东西（贴着镜头，在这一幕所有东西前面、手后面） */
+  readonly group: THREE.Group;
+  /** 那样东西在屏幕上哪（在托盘里 / 拖着的时候跟着手指）；已经给出去了 = null */
+  where(id: string): { x: number; y: number } | null;
+  /** 落点框（屏幕 CSS 像素，已经放宽了 pad） */
+  target(): { x0: number; y0: number; x1: number; y1: number } | null;
+  /** 还在托盘里的 */
+  ids(): string[];
+  /** 拖着的那样（没有 = null） */
+  dragging(): string | null;
+  /** 往托盘里再放一样（给错了退回来、或者换一批） */
+  put(it: TrayItem): void;
+  remove(): void;
+}
+
+/**
+ * 递东西的托盘（clinic.md 第 8 节第 2 条"递东西"；第 1 轮评判：小东西抓不住、一拖变成转人）：
+ * 东西不放在人身上，放在画面下方一个托盘里（一格一个按区，≥ 44 px）；手指按住一样拖出来（手捏着它），
+ * 松手时落在他整个身体的框里（不是非得点中某一块网格）= give。按区接住手指，所以拖东西不会转人。
+ * 托盘贴着镜头画（往镜头挪 TRAY_Z 米，手在 HAND_Z），镜头推近、转人都不影响它在屏上的位置和大小。
+ */
+export function mountTray(s: StageScene, rig: HandRig, ctx: AssetCtx, o: TrayOpts): Tray {
+  const SLOT = Math.max(48, o.slot ?? 68);
+  const pad = o.pad ?? 28;
+  const land = () => innerWidth > innerHeight;
+  const at = () => o.at ?? (land() ? ([0.3, 0.88] as [number, number]) : ([0.52, 0.92] as [number, number]));
+  // 歇着的手让开托盘：左下角再往边上靠一点
+  rig.rest(0.09, 0.975);
+  const group = new THREE.Group();
+  group.name = 'tray';
+  s.root.add(group);
+  // 托盘本身：一格一格（按 px 建，group 的 1 单位 = 1 CSS 像素）
+  const trayG = new THREE.Group();
+  group.add(trayG);
+  let trayFor = -1;
+  const buildTray = (n: number) => {
+    if (n === trayFor) return;
+    trayFor = n;
+    trayG.clear();
+    const k = sk(ctx);
+    const w = Math.max(1, n) * SLOT + 18;
+    const d = SLOT * 0.95;
+    // 托盘在格子坐标里按"米"建（sk 的单位换算只是比例，这里 1 = 1 px）：青色塑料托盘 + 白衬垫 + 两头的把手
+    const rim = k.m('clothTeal', [0x6ad4c4, 0x34a0a4, 0x245a72], { ...FACE, edge: 0.5 });
+    const liner = k.m('clothWhite', [0xfff8ea, 0xe8e0d8, 0x9a96b4], { ...TOP, edge: 0.2 });
+    k.box(rim, w, 8, d, 0, -8, 0);
+    k.box(liner, w - 12, 2, d - 12, 0, 0, 0);
+    k.box(rim, w, 10, 6, 0, -2, d / 2 - 3);
+    k.box(rim, w, 10, 6, 0, -2, -d / 2 + 3);
+    k.box(rim, 6, 10, d, -w / 2 + 3, -2, 0);
+    k.box(rim, 6, 10, d, w / 2 - 3, -2, 0);
+    k.box(rim, 10, 6, d * 0.4, -w / 2 - 4, -2, 0);
+    k.box(rim, 10, 6, d * 0.4, w / 2 + 4, -2, 0);
+    // 格子之间一道浅凹
+    const groove = k.m('clothWhite', [0xe8e0d8, 0xd0c8cc, 0x8a86a4], TOP);
+    for (let i = 1; i < n; i++) k.box(groove, 2, 2.4, d - 16, -w / 2 + 9 + i * SLOT, 0, 0);
+    const g = k.done('tray-body');
+    noShadow(g);
+    // 托盘斜着朝镜头（从上往下看进去）
+    g.rotation.x = 0.95;
+    g.position.y = -SLOT * 0.18;
+    trayG.add(g);
+  };
+  interface Rec {
+    it: TrayItem;
+    holder: THREE.Group;
+    fit: number;
+    center: THREE.Vector3;
+    home: THREE.Vector2;
+    drag: { x: number; y: number } | null;
+    zone: Zone | null;
+  }
+  const recs: Rec[] = [];
+  const layout = () => {
+    buildTray(recs.length);
+    recs.forEach((r, i) => {
+      r.home.set((i - (recs.length - 1) / 2) * SLOT, 0);
+    });
+  };
+  const anchor = () => {
+    const [fx, fy] = at();
+    return { x: innerWidth * fx, y: innerHeight * fy };
+  };
+  let dragging: Rec | null = null;
+  const v3 = new THREE.Vector3();
+  const box = new THREE.Box3();
+  const rectOf = (objs: readonly THREE.Object3D[]) => {
+    let x0 = 1e9;
+    let y0 = 1e9;
+    let x1 = -1e9;
+    let y1 = -1e9;
+    for (const ob of objs) {
+      box.setFromObject(ob);
+      if (box.isEmpty()) continue;
+      for (const x of [box.min.x, box.max.x])
+        for (const y of [box.min.y, box.max.y])
+          for (const z of [box.min.z, box.max.z]) {
+            const q = s.project(v3.set(x, y, z));
+            x0 = Math.min(x0, q.x);
+            y0 = Math.min(y0, q.y);
+            x1 = Math.max(x1, q.x);
+            y1 = Math.max(y1, q.y);
+          }
+    }
+    return x1 < x0 ? null : { x0, y0, x1, y1 };
+  };
+  const target = () => {
+    const r =
+      typeof o.onto === 'function'
+        ? (o.onto as () => { x0: number; y0: number; x1: number; y1: number } | null)()
+        : rectOf(Array.isArray(o.onto) ? (o.onto as THREE.Object3D[]) : [o.onto as THREE.Object3D]);
+    return r ? { x0: r.x0 - pad, y0: r.y0 - pad, x1: r.x1 + pad, y1: r.y1 + pad } : null;
+  };
+  const inside = (x: number, y: number) => {
+    const r = target();
+    return !!r && x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
+  };
+  /** 东西在托盘坐标里的屏幕点（托盘中心 + 偏移，y 朝下） */
+  const screenOf = (r: Rec) => {
+    const a = anchor();
+    return r.drag ? { x: r.drag.x, y: r.drag.y } : { x: a.x + r.home.x, y: a.y - r.home.y };
+  };
+  const add = (it: TrayItem) => {
+    const holder = new THREE.Group();
+    holder.name = `tray-${it.id}`;
+    it.obj.position.set(0, 0, 0);
+    it.obj.rotation.set(0, 0, 0);
+    it.obj.scale.setScalar(1);
+    it.obj.updateMatrixWorld(true);
+    box.setFromObject(it.obj);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const fit = (SLOT * 0.62) / Math.max(1e-3, size.x, size.y, size.z * 0.7);
+    it.obj.scale.setScalar(fit);
+    it.obj.position.copy(center).multiplyScalar(-fit);
+    // 东西稍微转一点给镜头看到顶面
+    it.obj.rotation.set(0.35, -0.5, 0);
+    it.obj.position.applyEuler(it.obj.rotation);
+    it.obj.traverse((m) => {
+      m.castShadow = false;
+    });
+    holder.add(it.obj);
+    group.add(holder);
+    const r: Rec = { it, holder, fit, center, home: new THREE.Vector2(), drag: null, zone: null };
+    recs.push(r);
+    layout();
+    r.zone = rig.zone({
+      name: `tray-${it.id}`,
+      at: () => {
+        const p = screenOf({ ...r, drag: null });
+        return s.unproject(p.x, p.y, new THREE.Vector3(...s.view.target));
+      },
+      size: [SLOT, Math.round(SLOT * 0.95)],
+      pose: 'pinch',
+      enabled: () => (o.enabled?.() ?? true) && (!dragging || dragging === r),
+      grip: () => {
+        const p = screenOf(r);
+        return { x: p.x + SLOT * 0.12, y: p.y - SLOT * 0.05 };
+      },
+      down(x, y) {
+        dragging = r;
+        r.drag = { x, y };
+      },
+      move(x, y) {
+        if (dragging === r) r.drag = { x, y };
+      },
+      up(x, y) {
+        if (dragging !== r) return;
+        dragging = null;
+        r.drag = null;
+        if (inside(x, y)) {
+          // 给出去：从托盘拿出来，大小还原（米），交给调用方摆到他身上
+          const ob = r.it.obj;
+          ob.removeFromParent();
+          ob.scale.setScalar(1);
+          ob.position.set(0, 0, 0);
+          ob.rotation.set(0, 0, 0);
+          r.zone?.remove();
+          r.holder.removeFromParent();
+          recs.splice(recs.indexOf(r), 1);
+          layout();
+          const ok = o.give(r.it.id, ob, x, y);
+          if (ok === false) add(r.it);
+        } else o.miss?.(r.it.id, x, y);
+      },
+    });
+  };
+  for (const it of o.items) add(it);
+
+  // 每帧：整个托盘贴着镜头（屏幕点 → 往镜头挪 TRAY_Z 米），1 单位 = 1 CSS 像素
+  const m4 = new THREE.Matrix4();
+  let t = 0;
+  group.userData.update = (dt: number) => {
+    t += dt;
+    if (!document.body.contains(s.el)) return;
+    const v = s.view;
+    const yaw = v.yaw ?? 0;
+    const pitch = v.pitch ?? 0.12;
+    const F = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    const R = new THREE.Vector3(0, 1, 0).cross(F).normalize();
+    const U = F.clone().cross(R).normalize();
+    const a = anchor();
+    const tgt = new THREE.Vector3(...v.target);
+    group.position.copy(s.root.worldToLocal(s.unproject(a.x, a.y, tgt).addScaledVector(F, TRAY_Z)));
+    m4.makeBasis(R, U, F);
+    group.quaternion.setFromRotationMatrix(m4);
+    group.scale.setScalar(v.meters / Math.max(1, Math.min(innerWidth, innerHeight)));
+    for (const r of recs) {
+      const p = screenOf(r);
+      const want = new THREE.Vector3(p.x - a.x, -(p.y - a.y), r.drag ? 60 : 4);
+      // 拖着的时候跟紧手指；回托盘的时候滑回去
+      r.holder.position.lerp(want, 1 - Math.exp(-dt * (r.drag ? 40 : 14)));
+      const over = r.drag && inside(r.drag.x, r.drag.y);
+      const sc = r.drag ? (over ? 1.4 : 1.22) : 1 + Math.sin(t * 3 + r.home.x) * 0.02;
+      r.holder.scale.setScalar(r.holder.scale.x + (sc - r.holder.scale.x) * Math.min(1, dt * 16));
+    }
+  };
+  layout();
+
+  return {
+    group,
+    where(id) {
+      const r = recs.find((q) => q.it.id === id);
+      return r ? screenOf(r) : null;
+    },
+    target,
+    ids: () => recs.map((r) => r.it.id),
+    dragging: () => dragging?.it.id ?? null,
+    put: (it) => add(it),
+    remove() {
+      for (const r of [...recs]) r.zone?.remove();
+      recs.length = 0;
+      group.removeFromParent();
+    },
+  };
+}
+
+function noShadow(g: THREE.Object3D) {
+  g.traverse((m) => {
+    m.castShadow = false;
+    m.receiveShadow = false;
+  });
 }
 
 // ── 画布屏 ──────────────────────────────────────────────────────────────────────

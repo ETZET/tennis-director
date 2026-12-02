@@ -14,7 +14,7 @@ import type { StageDeps } from './stages';
 
 export type Joint = 'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee';
 export const JOINTS: readonly Joint[] = ['shoulder', 'elbow', 'wrist', 'hip', 'knee'];
-export const LESSON_TXT = { title: '技术动作' };
+export const LESSON_TXT = { title: '技术动作', guide: '标准动作' };
 
 export interface LessonResult {
   /** 每个关节被拖了多少（米，画面平面上 [右, 上]） */
@@ -50,7 +50,7 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
     title: LESSON_TXT.title,
     bg: 0x8ac8ec,
     confirm: true,
-    view: { target: [0, 1.02, 0], meters: 1.9, pitch: 0.12 },
+    view: { target: [0.0, 0.98, 0], meters: 1.5, pitch: 0.12 },
     build(s) {
       const ctx = d.ctx;
       // ── 后院的场：蓝的硬地、白线、后面深绿的挡风网、网柱；左边三脚架上一台摄像机，右边一车球 ──
@@ -200,40 +200,65 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
 
       // ── 关节点、标准动作的虚线小人、拍头的路、球 ──
       const toCam = new THREE.Vector3(0, Math.sin(0.12), Math.cos(0.12)).multiplyScalar(0.6);
-      const dotGeo = new THREE.CircleGeometry(0.045, 14);
-      const ringGeo = new THREE.RingGeometry(0.045, 0.062, 16);
+      // 关节点：屏上一个 36 CSS 像素的圈（白圈 + 深色边 + 外面一圈一闪一闪的亮黄 = 42 px；中间空着露出他的关节、圆心一个小点），
+      // 跟着镜头换算大小，推近拉远都一样大。单位圈：深色边外径 0.62 → 36 px
+      const DOT_PX = 36 / 1.24;
+      const dotGeo = new THREE.CircleGeometry(0.13, 10);
+      const ringGeo = new THREE.RingGeometry(0.5, 0.62, 24);
+      const whiteGeo = new THREE.RingGeometry(0.36, 0.5, 24);
+      const haloGeo = new THREE.RingGeometry(0.62, 0.74, 24);
       const k0 = sk(ctx);
       const dotMat = k0.glow('glass', 0xfff4d0);
       const ringMat = k0.glow('glass', 0x30305a);
-      const guideMat = k0.glow('glass', 0x7cf0ff);
+      const haloMat = k0.glow('glass', 0xffd860);
+      const guideMat = k0.glow('glass', 0x4ef4ff);
+      const guideDark = k0.glow('glass', 0x1c3a5a);
       const oldMat = k0.glow('glass', 0xff8a6a);
       const newMat = k0.glow('glass', 0xc8f060);
       const dots = new Map<Joint, THREE.Group>();
       for (const j of JOINTS) {
         const g = new THREE.Group();
         g.name = `joint-${j}`;
-        g.add(new THREE.Mesh(dotGeo, dotMat), new THREE.Mesh(ringGeo, ringMat));
+        const halo = new THREE.Mesh(haloGeo, haloMat);
+        halo.name = 'halo';
+        const core = new THREE.Mesh(dotGeo, ringMat);
+        core.position.z = 0.002;
+        const white = new THREE.Mesh(whiteGeo, dotMat);
+        white.position.z = 0.002;
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.z = 0.002;
+        g.add(halo, core, white, ring);
         g.visible = false;
         noCast(g);
         s.root.add(g);
         dots.set(j, g);
       }
+      /** 一个 CSS 像素多少米（这一幕的镜头） */
+      const pxM = () => s.view.meters / Math.max(1, Math.min(innerWidth, innerHeight));
       // 虚线小人：肩—肘—腕、肩—髋—膝 几段，一段一串小方块
       const guide = new THREE.Group();
       guide.name = 'guide';
       guide.visible = false;
       s.root.add(guide);
       if (guideOn) {
+        // 粗一点的青色虚线（每段一节短棒 + 后面一圈深色的底，深绿的网前面也看得清）
+        const z0 = toCam.clone().addScaledVector(toCam, -0.15);
         const seg = (a: THREE.Vector3, b: THREE.Vector3) => {
-          const n = Math.max(2, Math.round(a.distanceTo(b) / 0.05));
+          const n = Math.max(2, Math.round(a.distanceTo(b) / 0.055));
+          const ang = Math.atan2(b.y - a.y, b.x - a.x);
           for (let i = 0; i < n; i += 2) {
-            const m = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.026, 0.01), guideMat);
-            m.position
-              .copy(a)
+            const at = a
+              .clone()
               .lerp(b, (i + 0.5) / n)
-              .add(toCam)
-              .addScaledVector(toCam, -0.15);
-            guide.add(m);
+              .add(z0);
+            const len = Math.min(0.05, a.distanceTo(b) / n);
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(len + 0.016, 0.044, 0.01), guideDark);
+            bar.position.copy(at).add(new THREE.Vector3(0, 0, -0.004));
+            bar.rotation.z = ang;
+            const lit = new THREE.Mesh(new THREE.BoxGeometry(len, 0.028, 0.01), guideMat);
+            lit.position.copy(at);
+            lit.rotation.z = ang;
+            guide.add(bar, lit);
           }
         };
         const T = textbook;
@@ -241,13 +266,57 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
         seg(T.elbow, T.wrist);
         seg(T.shoulder, T.hip);
         seg(T.hip, T.knee);
+        // 小腿、头（一个虚线圈）：看得出是个小人
+        const foot = T.knee.clone().add(new THREE.Vector3(-0.04, -0.42, 0));
+        seg(T.knee, foot);
+        const head = T.shoulder.clone().add(new THREE.Vector3(0.03, 0.26, 0));
+        for (let i = 0; i < 12; i += 1) {
+          if (i % 2) continue;
+          const a = (i / 12) * Math.PI * 2;
+          const p = head
+            .clone()
+            .add(new THREE.Vector3(Math.cos(a) * 0.11, Math.sin(a) * 0.11, 0))
+            .add(z0);
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.044, 0.01), guideDark);
+          bar.position.copy(p).add(new THREE.Vector3(0, 0, -0.004));
+          bar.rotation.z = a + Math.PI / 2;
+          const lit = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.028, 0.01), guideMat);
+          lit.position.copy(p);
+          lit.rotation.z = a + Math.PI / 2;
+          guide.add(bar, lit);
+        }
         for (const j of JOINTS) {
-          const r = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.04, 12), guideMat);
-          r.position.copy(T[j]).add(toCam).addScaledVector(toCam, -0.15);
+          const r = new THREE.Mesh(new THREE.RingGeometry(0.034, 0.05, 14), guideMat);
+          r.position.copy(T[j]).add(z0);
           guide.add(r);
         }
         noCast(guide);
       }
+      // 右上一块图例（录像软件的叠加层）：青色虚线小人 = 标准动作。只说"这是什么线"，不说哪里错了
+      const legend = document.createElement('div');
+      legend.className = 'cl-legend';
+      Object.assign(legend.style, {
+        position: 'absolute',
+        right: 'max(12px, env(safe-area-inset-right))',
+        top: 'max(14px, env(safe-area-inset-top))',
+        display: 'none',
+        alignItems: 'center',
+        gap: '8px',
+        padding: '4px 10px',
+        background: '#171230',
+        color: '#4ef4ff',
+        font: '400 16px/24px "TD Pixel 12", system-ui',
+        border: '3px solid #4ef4ff',
+        pointerEvents: 'none',
+      });
+      const dash = document.createElement('i');
+      Object.assign(dash.style, {
+        width: '26px',
+        height: '4px',
+        background: 'repeating-linear-gradient(90deg,#4ef4ff 0 6px,transparent 6px 10px)',
+      });
+      legend.append(dash, LESSON_TXT.guide);
+      s.el.appendChild(legend);
       const trailGeo = new THREE.BoxGeometry(0.026, 0.026, 0.026);
       const trails: { g: THREE.Group; mat: THREE.Material }[] = [];
       const newTrail = () => {
@@ -263,7 +332,7 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
       };
 
       // ── 手 ──
-      const hr = mountHand(s, ctx, { rest: [0.82, 0.92] });
+      const hr = mountHand(s, ctx);
       let phase: 'play' | 'pose' = 'play';
       let ph = 0;
       let trail = newTrail();
@@ -296,11 +365,11 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
         return { moved, err: e, worst: Math.max(...JOINTS.map((j) => e[j])) };
       };
 
-      // 关节点挨得近（肘和腕常常只隔二三十像素）：一整块按区盖住他，按下去拿离手指最近的那个点（36 px 以内）
+      // 关节点挨得近（肘和腕常常只隔三四十像素）：一整块按区盖住他，按下去拿离手指最近的那个点（46 px 以内）
       let drag: { j: Joint; at0: THREE.Vector3; off0: THREE.Vector3; x0: number; y0: number } | null = null;
       const nearest = (x: number, y: number) => {
         let best: Joint | null = null;
-        let bd = 36;
+        let bd = 46;
         for (const j of JOINTS) {
           const q = s.project((dots.get(j) as THREE.Group).position);
           const dd = Math.hypot(q.x - x, q.y - y);
@@ -323,6 +392,7 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
           if (!j) return;
           const g = dots.get(j) as THREE.Group;
           drag = { j, at0: g.position.clone(), off0: player[j].clone(), x0: x, y0: y };
+          grabbed = j;
         },
         move(x, y) {
           if (!drag) return;
@@ -345,6 +415,7 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
         up(_x, _y, moved) {
           if (!drag) return;
           drag = null;
+          grabbed = null;
           if (!moved) return;
           // 再慢放一遍
           phase = 'play';
@@ -354,6 +425,7 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
           ballV = null;
           for (const dd of dots.values()) dd.visible = false;
           guide.visible = false;
+          legend.style.display = 'none';
         },
       });
       const placeDots = () => {
@@ -362,16 +434,38 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
           g.position.copy(toWorld(figPt(j))).add(toCam);
         }
       };
+      let grabbed: Joint | null = null;
+      const sizeDots = (t: number) => {
+        const m = pxM() * DOT_PX;
+        for (const j of JOINTS) {
+          const g = dots.get(j) as THREE.Group;
+          // 外圈一闪一闪（"能拖"），拖着的那个放大一点
+          const k = grabbed === j ? 1.25 : 1;
+          g.scale.setScalar(m * k);
+          const halo = g.getObjectByName('halo');
+          if (halo) halo.visible = grabbed === j || Math.sin(t * 4) > -0.2;
+        }
+      };
 
       const dbg = {
         phase: () => phase,
         dot: (j: Joint) => s.project((dots.get(j) as THREE.Group).position),
         textbook: (j: Joint) => s.project(textbook[j].clone().add(toCam)),
+        /** 关节点的圈在屏上多大（深色边的外径，CSS 像素） */
+        dotPx: (j: Joint) => {
+          const g = dots.get(j) as THREE.Group;
+          const a = s.project(g.position);
+          const b = s.project(g.position.clone().add(new THREE.Vector3(0.62 * g.scale.x, 0, 0)));
+          return Math.round(Math.hypot(b.x - a.x, b.y - a.y) * 2);
+        },
         result: () => makeResult(),
       };
       (window as unknown as Record<string, unknown>).__lesson = dbg;
 
+      let clock = 0;
       s.root.userData.tick = (dt: number) => {
+        clock += dt;
+        sizeDots(clock);
         if (phase === 'play') {
           ph = Math.min(1, ph + (dt * SLOW) / SWING);
           poseAt(ph);
@@ -414,6 +508,7 @@ export function lessonStage(d: StageDeps, o: LessonOpts): StageSpec {
             measure();
             for (const dd of dots.values()) dd.visible = true;
             guide.visible = guideOn;
+            legend.style.display = guideOn ? 'flex' : 'none';
           }
         }
       };
