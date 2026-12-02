@@ -25,6 +25,7 @@ import {
   visit,
   WAKE,
   waiting,
+  wordOf,
 } from './clinic';
 import { CLOSE_MIN, createGame, type GameEvent, VISTA_FEATURES } from './index';
 
@@ -69,8 +70,9 @@ describe('门诊 一天', () => {
         // 第 1 天全是简单的（6 位）；复杂的从第 2 天起来（开局只能保守治）
         if (day === 1) expect(p.complex).toBe(0);
         else expect(p.complex).toBeGreaterThanOrEqual(1);
-        // 没有回来的人的日子：份量正好用完（k 位复杂 → 7 − k 位；第 1 天 6 位）
-        if (day > 1 && !p.arrivals.some((a) => a.why !== 'first')) expect(p.simple + 2 * p.complex).toBe(7);
+        // 没有回来的人、口碑也没动人数的日子：份量正好用完（k 位复杂 → 7 − k 位；第 1 天 6 位）
+        if (day > 1 && !p.arrivals.some((a) => a.why !== 'first') && wordOf(s(), day).net === 0)
+          expect(p.simple + 2 * p.complex).toBe(7);
         const ms = p.arrivals.map((a) => a.minute);
         expect([...ms].sort((a, b) => a - b)).toEqual(ms);
         expect(ms[0]).toBeGreaterThanOrEqual(FIRST_AT);

@@ -77,6 +77,12 @@ export interface CureDef {
   item?: ShelfItem;
   /** 给错了一定伤人，不管病例表里写没写（假医学：现在没有这样的，门诊常识 4"给错了不伤人"） */
   risky?: boolean;
+  /**
+   * 用坏了的样子（第 4 轮，judge-r2"规则是读出来的"）：这一样管完了、他同一个毛病又犯了回来时，身上带着的那样用坏的东西
+   * （键；ART-3 照它在全身像上画，looks.ts 的 worn）。又犯了的人不再说"撑了几天"，让玩家看他身上的东西自己推。
+   * 每一样治法都有（根治没做成又回来的也有：松了的绷带、皱了的动作纸条……）。键的意思见 wornOf
+   */
+  worn: string;
 }
 
 /** 一个病例（引擎只读这些字段） */
@@ -193,33 +199,86 @@ export const SHORT_DAYS = 1;
 /** 治法表（CURES 的 id 就是给法） */
 export const CURES: readonly CureDef[] = [
   // A 架：拍子用的
-  { id: 'grip', name: '换新手胶', how: 'stringer', kind: 'root', fee: 70, room: null, item: 'grip' },
-  { id: 'cover', name: '新拍套', how: 'racket', kind: 'quick', fee: 50, room: null, item: 'cover' },
-  { id: 'top', name: '倒转陀螺', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'top' },
+  { id: 'grip', name: '换新手胶', how: 'stringer', kind: 'root', fee: 70, room: null, item: 'grip', worn: 'grip-peel' },
+  { id: 'cover', name: '新拍套', how: 'racket', kind: 'quick', fee: 50, room: null, item: 'cover', worn: 'cover-flat' },
+  { id: 'top', name: '倒转陀螺', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'top', worn: 'top-stuck' },
   // B 架：戴的
-  { id: 'plugs', name: '耳塞', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'plugs' },
-  { id: 'shades', name: '不回放墨镜', how: 'hand', kind: 'quick', fee: 60, room: null, item: 'shades' },
-  { id: 'mask', name: '防绒口罩', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'mask' },
+  { id: 'plugs', name: '耳塞', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'plugs', worn: 'plugs-wet' },
+  {
+    id: 'shades',
+    name: '不回放墨镜',
+    how: 'hand',
+    kind: 'quick',
+    fee: 60,
+    room: null,
+    item: 'shades',
+    worn: 'shades-cracked',
+  },
+  { id: 'mask', name: '防绒口罩', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'mask', worn: 'mask-fuzzed' },
   // C 架：吃的
-  { id: 'cookie', name: '饼干', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'cookie' },
-  { id: 'banana', name: '闪电香蕉', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'banana' },
+  {
+    id: 'cookie',
+    name: '饼干',
+    how: 'hand',
+    kind: 'quick',
+    fee: 50,
+    room: null,
+    item: 'cookie',
+    worn: 'cookie-crumbs',
+  },
+  {
+    id: 'banana',
+    name: '闪电香蕉',
+    how: 'hand',
+    kind: 'quick',
+    fee: 50,
+    room: null,
+    item: 'banana',
+    worn: 'banana-peel',
+  },
   // 冰柜
-  { id: 'icecover', name: '冰镇拍套', how: 'hand', kind: 'quick', fee: 60, room: null, item: 'icecover' },
+  {
+    id: 'icecover',
+    name: '冰镇拍套',
+    how: 'hand',
+    kind: 'quick',
+    fee: 60,
+    room: null,
+    item: 'icecover',
+    worn: 'icecover-puddle',
+  },
   // 理疗床
-  { id: 'icepack', name: '理疗床冰敷', how: 'bed', kind: 'quick', fee: 50, room: null },
-  { id: 'pat', name: '倒着拍拍背', how: 'bed', kind: 'quick', fee: 50, room: null },
+  { id: 'icepack', name: '理疗床冰敷', how: 'bed', kind: 'quick', fee: 50, room: null, worn: 'icepack-soft' },
+  { id: 'pat', name: '倒着拍拍背', how: 'bed', kind: 'quick', fee: 50, room: null, worn: 'pat-handprint' },
   // 后院改动作（疗程：每一次都收）、说一句、手术
-  { id: 'lesson', name: '后院上课', how: 'yard', kind: 'root', fee: 80, room: null },
-  { id: 'bedtime', name: '"抱着拍子睡"', how: 'say', kind: 'root', fee: 50, room: null },
-  { id: 'surgery', name: '手术', how: 'surgery', kind: 'root', fee: 220, room: 'surgery' },
+  { id: 'lesson', name: '后院上课', how: 'yard', kind: 'root', fee: 80, room: null, worn: 'lesson-note' },
+  { id: 'bedtime', name: '"抱着拍子睡"', how: 'say', kind: 'root', fee: 50, room: null, worn: 'phone-cheek' },
+  { id: 'surgery', name: '手术', how: 'surgery', kind: 'root', fee: 220, room: 'surgery', worn: 'bandage-loose' },
   // 小厨房（自己做，比货架上的管得久，不用货架上那一样）
-  { id: 'lemonade', name: '冰镇柠檬水', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen' },
-  { id: 'homebanana', name: '现做闪电香蕉', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen' },
-  { id: 'homecookie', name: '现烤饼干', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen' },
+  { id: 'lemonade', name: '冰镇柠檬水', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen', worn: 'lemon-cup' },
+  {
+    id: 'homebanana',
+    name: '现做闪电香蕉',
+    how: 'kitchen',
+    kind: 'quick',
+    fee: 80,
+    room: 'kitchen',
+    worn: 'foil-peel',
+  },
+  { id: 'homecookie', name: '现烤饼干', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen', worn: 'cookie-bag' },
   // 安静室（关一会儿：小人睡着了、裁判下班了）
-  { id: 'quiet', name: '安静室', how: 'quiet', kind: 'quick', fee: 100, room: 'quiet' },
+  { id: 'quiet', name: '安静室', how: 'quiet', kind: 'quick', fee: 100, room: 'quiet', worn: 'quiet-tag' },
 ];
 export const CURE_BY_ID: Readonly<Record<CureId, CureDef>> = Object.fromEntries(CURES.map((c) => [c.id, c]));
+/**
+ * 又犯了回来时他身上那样用坏的东西（键，见 CureDef.worn；ART-3 画、PLAY-3 接 return / arrive 事件的 worn）：
+ *   cover-flat 瘪了的拍套 · top-stuck 倒着转不动的陀螺 · plugs-wet 湿了的耳塞 · shades-cracked 裂了的不回放墨镜 ·
+ *   mask-fuzzed 绒毛钻透、起了球的口罩 · cookie-crumbs 掉了一半的饼干渣 · banana-peel 口袋上挂的香蕉皮 ·
+ *   icecover-puddle 化成一滩水的冰镇拍套 · icepack-soft 化软了的冰袋 · pat-handprint 背上淡了的倒着的手印 ·
+ *   lemon-cup 喝空了、吸管咬扁的柠檬水杯 · foil-peel 锡纸包着的香蕉皮 · cookie-bag 空了的饼干纸袋 · quiet-tag 歪了的安静室"嘘"挂牌；
+ *   根治没做成又回来的：grip-peel 翘起来的新手胶 · lesson-note 皱了的动作纸条 · phone-cheek 脸上压出的手机印 · bandage-loose 松了的绷带
+ */
+export const wornOf = (cure: CureId): string | undefined => CURE_BY_ID[cure]?.worn;
 /** 货架上的东西 → 给法 */
 export const CURE_OF_ITEM: Partial<Record<ShelfItem, CureId>> = Object.fromEntries(
   CURES.filter((c) => c.item).map((c) => [c.item, c.id]),

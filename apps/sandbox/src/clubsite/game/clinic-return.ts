@@ -14,7 +14,13 @@
 //     保守治好了（或者没给就让他走了）时，他留一句"等你们有机器了我再来"走掉（事件 wait-room，一天最多一位）：
 //     不按"又犯了"回来，那间房开张以后 ROOM_BACK_DAYS（1–2）天他真的回来（why 'room'，同一个病）。
 //
-// 什么时候来：clinic-day.ts 排一天的时候，把今天到期的回来的人先排进去（一天最多 DAY_MAX 位，排不下的往后推一天）。
+//   - 第 4 轮（judge-r2"保守是最优解，第 3 天成了复读"）：保守不能比根治赚。
+//     同一个毛病又犯了回来，第一次照常（fed 1）；**第二次又犯**（fed 2）他不耐烦了（"老这样也不是办法"），这回再给保守的支票只付一半
+//     （给他断根照常付全价）；**第三次又犯**他不来了、去别家（事件 gone { who, case }，记进 gone，以后不再排他）。
+//     根治没做成（botch）回来的不算"又犯"。又犯回来的事件不带天数，带 worn（他身上那样用坏的东西，CureDef.worn）。
+//
+// 什么时候来：clinic-day.ts 排一天的时候，把今天到期的回来的人先排进去（又犯 + 新毛病 + 复诊一天最多 RETURN_MAX = 2 位，
+// 疗程、等房回来的另算；一天最多 DAY_MAX − 1 位回来的人；排不下的往后推一天）。
 import type { CaseCore, CureId, ProbeId, RoomKind } from './clinic-cases';
 import { CURE_BY_ID, relapseOf } from './clinic-cases';
 import type { Game } from './core';
@@ -42,6 +48,16 @@ export interface Return {
   out?: { cheque: number; seen: ProbeId[] };
   /** why 'room'：他等的那间房 */
   room?: RoomKind;
+  /** 根治没做成（手术 / 改动作那一幕失败）回来的：why 'relapse'，但不算"又犯"（不数 fed） */
+  botch?: boolean;
+  /** 往后排过几次（又犯的往后排第 LATE_GONE 次他就去别家了） */
+  late?: number;
+}
+
+/** 同一个毛病又犯了回来几次（第 4 轮：第二次付一半，第三次去别家） */
+export interface Fed {
+  case: string;
+  n: number;
 }
 
 /** 留了话、等一间房开张的人 */
@@ -61,6 +77,25 @@ export interface ReturnState {
   roomWait: RoomWait[];
   /** 最近一次有人留话走掉的那天（一天最多一位） */
   roomWaitDay: number;
+  /** 同一个毛病又犯了回来几次（进门那一刻记；断根了 / 换了病 / 给错了就清掉） */
+  fed: Record<string, Fed>;
+}
+
+/** 又犯 + 新毛病 + 复诊：一天最多几位（多的往后排；疗程、等房回来的不算在里面） */
+export const RETURN_MAX = 2;
+/** 算在 RETURN_MAX 里的几种 */
+export const CAPPED: readonly Why[] = ['relapse', 'new', 'comeback'];
+/** 又犯到第几次他不耐烦（支票付一半）、第几次去别家 */
+export const FED_UP = 2;
+export const FED_GONE = 3;
+/** 又犯了约不上（当天回来的人满了往后排），排到第几次他等不及去别家 */
+export const LATE_GONE = 2;
+
+/** 这一位这回是不是又犯（根治没做成的不算）；是的话这回是第几次（1 起） */
+export function fedNext(s: ReturnState, r: Pick<Return, 'who' | 'why' | 'case' | 'botch'>): number {
+  if (r.why !== 'relapse' || r.botch) return 0;
+  const f = s.fed?.[r.who];
+  return (f && f.case === r.case ? f.n : 0) + 1;
 }
 
 /** 治好了以后带新毛病来的机会、隔几天 */
@@ -147,7 +182,14 @@ export function planCourse(g: Game, s: ReturnState, who: string, c: CaseCore, cu
 /** 手术、改动作没做成：钱照付，过 BOTCH_DAYS 天同一个毛病回来 */
 export function planBotch(g: Game, s: ReturnState, who: string, c: CaseCore, cure: CureId): Return {
   const day = g.s.clock.day;
-  const out: Return = { who, why: 'relapse', day: day + BOTCH_DAYS, case: c.id, back: { case: c.id, cure, day } };
+  const out: Return = {
+    who,
+    why: 'relapse',
+    day: day + BOTCH_DAYS,
+    case: c.id,
+    back: { case: c.id, cure, day },
+    botch: true,
+  };
   s.returns = s.returns.filter((x) => x.who !== who);
   s.returns.push(out);
   return out;
@@ -169,7 +211,7 @@ export function takeDue(s: ReturnState, day: number): Return[] {
 
 /** 今天排不下：往后推一天 */
 export function postpone(s: ReturnState, r: Return, day: number): void {
-  s.returns.push({ ...r, day: day + 1 });
+  s.returns.push({ ...r, day: day + 1, late: (r.late ?? 0) + 1 });
 }
 
 /** 约好了还没来的（测试、调试看） */

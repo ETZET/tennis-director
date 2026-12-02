@@ -96,14 +96,14 @@ describe('门诊 平板（老教练的"虚拟医生"）', () => {
     spawnVisit(f.g, { who: 'harold', case: 'fuzz' });
     probe(f.g, 'talk');
     expect(enter(f.g)?.step).toBe('look');
-    // 出界那一对：全身像一样，推近才分得开 → 问完直接说"推近看看"（不叫你白看一眼）
+    // 出界那一对：全身像一样，推近才分得开 → 第 4 轮：先看过（看不用走），平板才说"推近看看"
     const { g } = mk();
     spawnVisit(g, { who: 'harold', case: 'referee' });
     const v = () => visit(g)!;
     expect(advise(v()).step).toBe('talk');
     probe(g, 'talk');
     expect(advise(v()).fresh).toEqual(['talk']);
-    expect(enter(g)?.step).toBe('zoom');
+    expect(enter(g)?.step).toBe('look');
     probe(g, 'look');
     const a = enter(g);
     expect(a?.step).toBe('zoom');
@@ -137,8 +137,8 @@ describe('门诊 平板（老教练的"虚拟医生"）', () => {
       const { g } = mk();
       spawnVisit(g, { who: 'harold', case: cs });
       probe(g, 'talk');
-      // 问完就说去后院（看全身、推近都分不开，不叫你白看）
-      expect(enter(g)?.step, cs).toBe('video');
+      // 第 4 轮：问完先说看看他（看过了才指房间）；看过了说去后院（推近分不开，不叫你白推近）
+      expect(enter(g)?.step, cs).toBe('look');
       probe(g, 'look');
       const a = enter(g);
       expect(a?.settled, cs).toBe(false);

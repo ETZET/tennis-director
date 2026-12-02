@@ -30,8 +30,15 @@
 //   · give 多了 react: 'ease' | 'same' | 'odd'（他身上那条线索当场怎么变：给对 = 消退一点 / 没关系的东西 = 不动 /
 //     给了病例"给错了"那一栏的那样 = 露一角那个更怪的样子，odd = 那个样子的键，looks.ts 的 worse 键）。对错本身不进任何给玩家看的字
 //   · wait-room { who, case, room, give? }（缺房间：他留一句"等你们有机器了我再来"走掉；一天最多一位；在 give / home 之后发）
-//   · return / arrive / queue 的 why 多了 'room'（等的那间房开张了，他真的回来；return 带 room）；return 多了 lasted（上回到今天几天）
+//   · return / arrive / queue 的 why 多了 'room'（等的那间房开张了，他真的回来；return 带 room）
 //   · arrive 多了 refund（复诊：上回那张退掉的支票的数，复诊纸用）
+//   第 4 轮（judge-r2 修改单 SIM-3，sim.md"第 4 轮"）：
+//   · return / arrive / queue 去掉了 lasted（不再说"撑了几天"）；又犯的（why 'relapse'）多了 worn（他身上那样用坏的东西，CureDef.worn）
+//     和 fed（同一个毛病第几次又犯：1 照常，2 不耐烦——"老这样也不是办法"，这回给保守的支票付一半）；根治没做成回来的没有 fed
+//   · gone { who, case }（同一个毛病第三次又犯：他去别家了，以后不再来；天亮排人时发）
+//   · give 多了 fed（这一位的 fed）和 half（这张支票只付了一半）
+//   · enter 多了 vague（同一对陷阱平板已经指过一次路：这回不指房间，只说"该你拿主意了"；step = null、settled = false）
+//   · wait-room 的 room 可以是 'kitchen' / 'quiet'（第 1–2 天安排的"缺房间留话"的病人：Visit.wish）
 // 命令（演出层调）：probe、enter（平板）、advise（平板现在会说什么，不改状态）、treat、sendHome、aid、takeOffer / declineOffer、deposit、tell、
 //   buildRoom(g, slot, kind)、buildFloor2(g)、sleep(g)
 // 查询：visit、waiting、urgent、cheques、lessons、available(g)（圆环里出哪几格查法 / 治法）、rooms(g)（楼的样子）、dayPlan(g)、dayOver(g)、returns(g)
@@ -63,6 +70,7 @@ import {
 } from './clinic-cases';
 import {
   type Arrival,
+  addWord,
   busyIds,
   ensurePlan,
   GIVE_UP,
@@ -71,10 +79,12 @@ import {
   OPEN,
   type Plan,
   patientPool,
+  type Word,
 } from './clinic-day';
 import {
   type Back,
   canWaitRoom,
+  FED_UP,
   planBotch,
   planComeback,
   planCourse,
@@ -122,7 +132,24 @@ export interface Visit {
   room?: RoomKind;
   /** 复诊：上回那张退掉的支票的数（复诊纸那一行） */
   refund?: number;
+  /** 又犯：同一个毛病第几次又犯（1 照常；2 不耐烦，这回给保守的支票付一半） */
+  fed?: number;
+  /** 又犯：他身上那样用坏的东西（全身像上画；CureDef.worn） */
+  worn?: string;
+  /** 缺房间留话的病人：给他货架上的弱保守 / 让他走，他留话等这间房（小厨房 / 安静室） */
+  wish?: RoomKind;
+  /** 谁介绍他来的（口碑：前两天在这儿断了根的人；他进门可以说一句"X 说你们这儿能断根"） */
+  via?: string;
 }
+
+/** 回来的人身上带的（又犯的次数、用坏的东西、等的房）：Arrival → Waiting → Visit 一路带着 */
+type Carry = Pick<Visit, 'fed' | 'worn' | 'wish' | 'via'>;
+const carry = (x: Carry): Carry => ({
+  ...(x.fed ? { fed: x.fed } : {}),
+  ...(x.worn ? { worn: x.worn } : {}),
+  ...(x.wish ? { wish: x.wish } : {}),
+  ...(x.via ? { via: x.via } : {}),
+});
 
 /** 坐在候诊椅上排着的（还没轮到） */
 export interface Waiting {
@@ -137,6 +164,10 @@ export interface Waiting {
   prevSeen?: ProbeId[];
   room?: RoomKind;
   refund?: number;
+  fed?: number;
+  worn?: string;
+  wish?: RoomKind;
+  via?: string;
 }
 
 export interface Outcome {
@@ -220,6 +251,12 @@ export interface ClinicState extends ReturnState {
   yardUntil: number;
   /** 计数（打法对照、测试看）：进门的（按为什么来分）、走掉的 */
   stats: Record<Why, number> & { left: number };
+  /** 平板给哪几对陷阱指过路（主诉 → 指路那一位的号）：同一对第二次遇到不再指房间（第 4 轮） */
+  hinted: Record<string, number>;
+  /** 已经安排过"等这间房"的病人的房（小厨房、安静室各一位：clinic-day.ts 的 WISH_ROOMS） */
+  wished: RoomKind[];
+  /** 口碑（clinic-day.ts 的 wordOf）：最近几天谁断了根、谁去了别家 */
+  word: Word[];
 }
 
 // ── 数 ────────────────────────────────────────────────────────────────────────
@@ -239,6 +276,8 @@ export const FAVOR = {
   aid: 1.5,
   /** 同一个毛病又犯了（上回好了几天） */
   relapse: -0.5,
+  /** 第二次又犯（不耐烦了："老这样也不是办法"） */
+  fedUp: -1.0,
   /** 治好了，有新毛病还来找你 */
   back: 0.5,
 };
@@ -332,7 +371,11 @@ function initState(): ClinicState {
     gone: [],
     roomWait: [],
     roomWaitDay: 0,
+    fed: {},
     stats: { first: 0, relapse: 0, new: 0, comeback: 0, course: 0, room: 0, left: 0 },
+    hinted: {},
+    wished: [],
+    word: [],
   };
 }
 
@@ -380,20 +423,36 @@ export interface Advice {
   settled: boolean;
   /** 有查过、还没输进去的 */
   fresh: ProbeId[];
+  /**
+   * 第 4 轮：还分不开，可这一对陷阱平板已经指过一次路了——这回不指，step = null、settled = false（平板只说"该你拿主意了"
+   * 或者更含糊的话；上回去的是哪儿，玩家自己记着）
+   */
+  vague?: boolean;
 }
+/**
+ * 第 4 轮（judge-r2"平板指路只在该说的时候说"）：
+ *   - 先对话、再看：对话、看全身都输进去了，平板才会说推近 / 去哪间房（没看就先说"看看他"，看是不用走的）；
+ *   - 同一对陷阱（按主诉）平板只指一次路：hinted[主诉] = 那一位的号。别的一位又碰上这一对 → vague（不指）；同一位再输一次照旧指
+ */
+export type Hinted = Readonly<Record<string, number>>;
 /** 平板挑下一步的先后：看 → 推近 → 开局就有的房 → 要建的房 */
 const ADVISE_ORDER: readonly ProbeId[] = [
   ...WALK_FREE.filter((p) => p !== 'talk'),
   ...TEST_IDS.filter((t) => PROBE_ROOM[t] === null),
   ...TEST_IDS.filter((t) => PROBE_ROOM[t] !== null),
 ];
-export function advise(v: Visit, av: Avail = baseAvail()): Advice {
+export function advise(v: Visit, av: Avail = baseAvail(), hinted: Hinted = {}): Advice {
   const c = caseOf(v);
   const fresh = v.seen.filter((p) => !v.entered.includes(p));
   const out = (step: ProbeId | null, settled: boolean): Advice => ({ step, settled, fresh });
   if (!v.entered.includes('talk')) return out('talk', false);
   const left = candidatesBy(c, v.entered, av);
   if (left.length <= 1) return out(null, true);
+  // 第 4 轮：没看过先看（看全身不用走；看过了平板才说推近 / 去哪间房）
+  if (!v.entered.includes('look') && av.probes.includes('look')) return out('look', false);
+  // 第 4 轮：同一对陷阱指过一次路了（别的一位），这回不指
+  const by = hinted[c.complaint];
+  if (by !== undefined && by !== v.n) return { ...out(null, false), vague: true };
   // 分得最开的那一样（一样开的按 ADVISE_ORDER 的先后）
   let best: ProbeId | null = null;
   let bestN = 1;
@@ -441,6 +500,7 @@ function seat(g: Game, s: ClinicState, w: Waiting, queued = false) {
     complex: c.complex,
     ...(w.room ? { room: w.room } : {}),
     ...(w.refund !== undefined ? { refund: w.refund } : {}),
+    ...carry(w),
   };
   s.recent = [w.who, ...s.recent.filter((x) => x !== w.who)].slice(0, 8);
   g.emit({
@@ -457,6 +517,9 @@ function seat(g: Game, s: ClinicState, w: Waiting, queued = false) {
       back,
       room: w.room,
       refund: w.refund,
+      fed: w.fed,
+      worn: w.worn,
+      via: w.via,
     },
   });
 }
@@ -473,7 +536,16 @@ function enqueue(g: Game, s: ClinicState, w: Omit<Waiting, 'n' | 'at' | 'until'>
     g.emit({
       f: 'clinic',
       type: 'queue',
-      data: { n: full.n, who: full.who, case: full.case, call: CALL0 + full.n, why, room: full.room },
+      data: {
+        n: full.n,
+        who: full.who,
+        case: full.case,
+        call: CALL0 + full.n,
+        why,
+        room: full.room,
+        fed: full.fed,
+        worn: full.worn,
+      },
     });
     return;
   }
@@ -555,24 +627,37 @@ function admit(g: Game, s: ClinicState, a: Arrival) {
     return;
   }
   if (a.why === 'relapse' || a.why === 'new' || a.why === 'course' || a.why === 'room') {
-    const favor = a.why === 'relapse' ? FAVOR.relapse : a.why === 'new' ? FAVOR.back : 0;
+    const fedUp = (a.fed ?? 0) >= FED_UP;
+    const favor = a.why === 'relapse' ? (fedUp ? FAVOR.fedUp : FAVOR.relapse) : a.why === 'new' ? FAVOR.back : 0;
     const c = caseOf(a);
-    const key = { relapse: 'relapse', course: 'course', new: 'back', room: 'room-back' }[a.why];
+    // 又犯：记下这是第几次（断根 / 换了病 / 给错了 treat 里清掉）
+    if (a.fed) s.fed[a.who] = { case: a.case, n: a.fed };
+    const key = { relapse: fedUp ? 'fed-up' : 'relapse', course: 'course', new: 'back', room: 'room-back' }[a.why];
     const text = {
-      relapse: `${nameOf(a.who)}又来了：${symText(c)}又犯了（上回给的"${giveText(a.back?.cure ?? '')}"只管了几天）`,
+      relapse: fedUp
+        ? `${nameOf(a.who)}又来了：${symText(c)}又犯了，说老这样也不是办法`
+        : `${nameOf(a.who)}又来了：${symText(c)}又犯了（上回给的"${giveText(a.back?.cure ?? '')}"没管住）`,
       course: `${nameOf(a.who)}来上下一次课（${symText(c)}）`,
       new: `${nameOf(a.who)}又来了，这回是${symText(c)}（上回来过，记得你）`,
       room: `${nameOf(a.who)}听说${ROOM_DEFS[a.room ?? 'xray'].name}开张了，真的回来了（${symText(c)}）`,
     }[a.why];
     g.log({ f: 'clinic', key, text, who: a.who, favor });
-    const lasted = a.back ? g.s.clock.day - a.back.day : undefined;
     g.emit({
       f: 'clinic',
       type: 'return',
-      data: { who: a.who, case: a.case, why: a.why, back: a.back, lasted, room: a.room, favor },
+      data: {
+        who: a.who,
+        case: a.case,
+        why: a.why,
+        back: a.back,
+        room: a.room,
+        favor,
+        ...(a.fed ? { fed: a.fed } : {}),
+        ...(a.worn ? { worn: a.worn } : {}),
+      },
     });
   }
-  enqueue(g, s, { who: a.who, case: a.case, why: a.why, back: a.back, room: a.room });
+  enqueue(g, s, { who: a.who, case: a.case, why: a.why, back: a.back, room: a.room, ...carry(a) });
 }
 
 /** 看完一位：候诊椅上排着的下一位接上来 */
@@ -613,8 +698,16 @@ export function enter(g: Game, items?: readonly ProbeId[]): Advice | null {
   const v = st(g).visit;
   if (!v) return null;
   for (const p of items ?? v.seen) if (v.seen.includes(p) && !v.entered.includes(p)) v.entered.push(p);
-  const a = advise(v, available(g));
-  g.emit({ f: 'clinic', type: 'enter', data: { who: v.who, step: a.step, settled: a.settled } });
+  const s = st(g);
+  s.hinted ??= {};
+  const a = advise(v, available(g), s.hinted);
+  // 指了推近 / 去哪间房：这一对记下（以后别的一位碰上这一对，平板不再指）
+  if (a.step && !WALK_FREE.includes(a.step)) s.hinted[caseOf(v).complaint] ??= v.n;
+  g.emit({
+    f: 'clinic',
+    type: 'enter',
+    data: { who: v.who, step: a.step, settled: a.settled, ...(a.vague ? { vague: true } : {}) },
+  });
   return a;
 }
 
@@ -636,6 +729,8 @@ export interface Treat {
   odd?: string;
   /** 缺房间：他留话走掉，等这间房开张再来（同一个结果里也照样给了、收了钱） */
   waitRoom?: RoomKind;
+  /** 第二次又犯了还给保守的：支票只付了一半（第 4 轮） */
+  half?: boolean;
 }
 
 /** 给了以后他身上那条线索当场怎么变（见 Treat.react） */
@@ -648,6 +743,8 @@ export function reactOf(c: CaseCore, give: CureId, botched = false): { react: Re
 /** 缺的那间房（这个病要靠它查清 / 断根）；这一位现在留不留话走掉（一天最多一位）。不留 = null */
 function waitRoomFor(g: Game, s: ClinicState, v: Visit): RoomKind | null {
   if (v.repeat || !canWaitRoom(s, v.who, g.s.clock.day)) return null;
+  // 第 4 轮：安排好的"等小厨房 / 安静室"的那位（那间房还没开张）
+  if (v.wish && !openRooms(g).includes(v.wish)) return v.wish;
   const c = caseOf(v);
   return roomWanted(poolFor(c, available(g)), c, openRooms(g));
 }
@@ -698,8 +795,12 @@ export function treat(g: Game, give: CureId, o: { ok?: boolean } = {}): TreatRes
   if (def.how === 'yard' && s.yardUntil > now) return needs(g, v, 'yard', s.yardUntil);
   const c = caseOf(v);
   const right = isRight(c, give);
-  // 复诊不收钱（上回的退了）
-  const cheque = v.repeat ? 0 : chequeOf(give, s.tier, c);
+  // 复诊不收钱（上回的退了）；第二次又犯了、这回还给保守的：他只付一半（第 4 轮：保守不能比根治赚；给他断根照付全价）
+  const full = v.repeat ? 0 : chequeOf(give, s.tier, c);
+  const half = (v.fed ?? 0) >= FED_UP && def.kind === 'quick' && full > 0;
+  const cheque = half ? Math.round(full / 2) : full;
+  // 又犯的次数：还是保守治好的接着数；断根了、给错了、换了病就清掉
+  if (!(right && def.kind === 'quick')) delete s.fed[v.who];
   if (cheque) s.cheques.push({ n: v.n, who: v.who, amount: cheque, day });
   const seen = [...v.seen];
   remember(s, v.who, { case: c.id, cure: give, day });
@@ -729,6 +830,8 @@ export function treat(g: Game, give: CureId, o: { ok?: boolean } = {}): TreatRes
       seen,
     });
     if (!waitRoom) planReturn(g, s, v.who, c, give);
+    // 口碑：断了根，过一两天他介绍朋友来（clinic-day.ts 的 wordOf）
+    if (def.kind === 'root') addWord(s, { day, d: 1, who: v.who });
   };
   if (right && botched) {
     planBotch(g, s, v.who, c, give);
@@ -781,7 +884,21 @@ export function treat(g: Game, give: CureId, o: { ok?: boolean } = {}): TreatRes
   g.emit({
     f: 'clinic',
     type: 'give',
-    data: { who: v.who, case: c.id, give, right, cheque, kind, session, botched, react, odd, favor: FAVOR.give },
+    data: {
+      who: v.who,
+      case: c.id,
+      give,
+      right,
+      cheque,
+      kind,
+      session,
+      botched,
+      react,
+      odd,
+      favor: FAVOR.give,
+      ...(v.fed ? { fed: v.fed } : {}),
+      ...(half ? { half: true } : {}),
+    },
   });
   if (waitRoom) leaveForRoom(g, s, v, waitRoom, give);
   const out: Treat = {
@@ -797,6 +914,7 @@ export function treat(g: Game, give: CureId, o: { ok?: boolean } = {}): TreatRes
     react,
     ...(odd ? { odd } : {}),
     ...(waitRoom ? { waitRoom } : {}),
+    ...(half ? { half: true } : {}),
   };
   next(g, s);
   return out;

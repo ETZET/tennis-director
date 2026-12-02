@@ -106,7 +106,7 @@ describe('门诊 第 3 轮：保守固定 2 天回来', () => {
     }
     expect(relapseOf(CASE_BY_ID.overheat, 'icepack')).toBe(1);
   });
-  it('又犯了回来：return 事件带上回的病例 / 治法 / 哪天，lasted = 管了几天', () => {
+  it('又犯了回来：return 事件带上回的病例 / 治法 / 哪天（第 4 轮：不带 lasted，改带 worn 和 fed）', () => {
     const { g, evs } = quiet();
     see(g, 'harold', 'topspin', 'top');
     expect(returns(g)).toMatchObject([{ who: 'harold', why: 'relapse', day: 1 + QUICK_DAYS }]);
@@ -117,8 +117,10 @@ describe('门诊 第 3 轮：保守固定 2 天回来', () => {
       why: 'relapse',
       case: 'topspin',
       back: { case: 'topspin', cure: 'top', day: 1 },
-      lasted: QUICK_DAYS,
+      worn: 'top-stuck',
+      fed: 1,
     });
+    expect(e?.data).not.toHaveProperty('lasted');
   });
 });
 
@@ -150,10 +152,12 @@ describe('门诊 第 3 轮：第 1 天至少一位要去房间才分得开', () 
       g.setClock(1, 9 * 60 + 5);
       spawnVisit(g, { who: 'harold', case: cs });
       probe(g, 'talk');
+      // 第 4 轮：先看过（看不用走）才指房间
+      expect(enter(g)?.step, cs).toBe('look');
+      probe(g, 'look');
       const a = enter(g);
       expect(a?.settled, cs).toBe(false);
       expect(a?.step, cs).toBe('video');
-      probe(g, 'look');
       probe(g, 'zoom');
       expect(enter(g)).toMatchObject({ step: 'video', settled: false });
       probe(g, 'video');
@@ -168,6 +172,7 @@ describe('门诊 第 3 轮：第 1 天至少一位要去房间才分得开', () 
     g.setClock(2, 10 * 60);
     spawnVisit(g, { who: 'harold', case: 'meeting' });
     probe(g, 'talk');
+    probe(g, 'look');
     expect(enter(g)?.step).toBe('video');
     const v = visit(g)!;
     // 影像室没建：从不说 xray

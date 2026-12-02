@@ -195,22 +195,23 @@ describe('门诊 回来的人', () => {
     }
   });
   it('一天排不下的回来的人推到明天（一天最多 6 位）', () => {
+    // 第 4 轮：又犯 + 新毛病 + 复诊一天最多 2 位（clinic-r4.test.ts 测）；这里用不算在里面的疗程测"一天最多 DAY_MAX − 1 位回来的"
     const { g, s } = mk();
     g.setClock(1, 12 * 60);
     const day = g.s.clock.day;
     for (const who of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
       s().returns.push({
         who,
-        why: 'relapse',
+        why: 'course',
         day: day + 1,
         case: 'clingy',
-        back: { case: 'clingy', cure: 'cover', day },
+        back: { case: 'clingy', cure: 'lesson', day },
       });
     sleep(g);
     expect(g.s.clock).toEqual({ day: day + 1, minute: WAKE });
     const p = dayPlan(g);
     expect(p.n).toBeLessThanOrEqual(6);
-    expect(p.arrivals.filter((a) => a.why === 'relapse')).toHaveLength(5);
+    expect(p.arrivals.filter((a) => a.why === 'course')).toHaveLength(5);
     expect(returns(g).filter((x) => x.day === day + 2)).toHaveLength(3);
   });
   it('存档往返：约好的回来的人、记得的人都在', () => {
