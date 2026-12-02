@@ -23,6 +23,22 @@ const s = (ramp: Ramp, edge: number, convex: number, tones?: Tones): Swatch => (
 /** tn(亮, 中, 暗, 缝, 亮边)：每档 [本色, 高一级, 低一级] */
 const tn = (lit: Ramp, mid: Ramp, dark: Ramp, seam: Ramp, hi: Ramp): Tones => ({ bands: [lit, mid, dark], seam, hi });
 
+/**
+ * 门诊楼的塑胶地砖（美术评审 2026-12-01）：一格里稀疏的小色斑（两三纹素一点，按斑块时密时疏、成簇），
+ * 低反差、按纹素对齐 —— 《Pixel Logic》p.128：纹理不是渐变，是有结构的斑块；平面上不用竖向 1×2 笔触。影子边干净（fur 0）。
+ */
+const VINYL: Elem = {
+  kind: 'pebbles',
+  size: [7, 4],
+  seam: 0,
+  density: [0.02, 0.1],
+  patch: 2.4,
+  pebbles: 0.05,
+  // 第三个数：影子里的斑收到几乎没有（影子保持安静）
+  contrast: [0.35, 0.75, 0.08],
+  fur: 0,
+};
+
 const VISTA = {
   /**
    * 沙漠地面（每张图最大的一块暖色）：和 sand 同一家，亮档略浅、略黄（L 190），暗档冷灰紫（L 104，色相 262°，彩度低）——
@@ -266,11 +282,18 @@ const VISTA = {
   floorLine: s([0xf4ead8, 0xd8ccc4, 0x8a86a6], 0.05, 0),
   /** 壁炉前地上的一块火光 */
   fireGlow: s([0xffc070, 0xf0a060, 0xa86a6a], 0.05, 0),
+  /**
+   * 门诊楼的地（美术评审 2026-12-01，pixel-critique）：走廊、大堂、楼梯厅一整片奶白平涂 → 1.8 米一格的老式诊所棋盘塑胶地砖，
+   * 奶油 + 浅薄荷两色亮度接近（L 226 / 207）、色相分开（《Pixel Logic》p.118 Mario Tennis 的场面：低反差但有结构）。
+   * 冷色、饱和度一起上来（整屏冷 5～18% → 目标 ≥ 25%），格子本身就是"大块安静"。暗档同一套冷灰紫（影子是一家）。
+   */
+  clinicCream: { ...s([0xf2e0c0, 0xcab8b2, 0x7a78a0], 0.05, 0), opts: { elem: VINYL } },
+  clinicMint: { ...s([0x98d8b6, 0x7cb0b2, 0x5a6698], 0.05, 0), opts: { elem: { ...VINYL, seed: 11 } } },
 } as const satisfies Record<string, Swatch>;
 
 // 第三轮：内场剩下的地方也改成分图 —— 红土、匹克球、广场、停车场、高尔夫的表也并进来（它们的资产只读复用时颜色一个不差）。
 // 后面的盖前面的：原来四张图用到的表（会所、餐车、泳池、会员场、中心球场）排在后面，同名的条目不变。
-export const PAL = {
+const PAL0 = {
   ...PARK_PAL,
   ...CLAY_PAL,
   ...PICKLE_PAL,
@@ -282,6 +305,26 @@ export const PAL = {
   ...COURTS_PAL,
   ...STADIUM_PAL,
   ...VISTA,
+} as const;
+
+/**
+ * 门诊楼后院的球场（美术评审 2026-12-01）：同中心球场的两档蓝 / 绿，但场面不再一整片平涂（网前那屏平静纹素 98%、眯眼对比 0）——
+ * 一块用了很多年的自家硬地：低反差的刷漆斑按斑块时密时疏（《Pixel Logic》p.118：场面用同色相两三档做结构，线保持干净），
+ * 发球线、底线附近磨得多。只在 yard 图用，中心球场照旧平涂。
+ */
+const YARD_WEAR: Elem = {
+  // 同练习场的 courtWear（paint，已经被评判接受的"用旧了的场"），密三四倍、斑小一点：读成细的磨损颗粒，不是一片片迷彩
+  // （试过 size 16 × 10、density 0.08～0.32：整块场成了迷彩 / 脏水，第 3 轮评判说过的病）
+  kind: 'paint',
+  size: [6, 3],
+  density: [0, 0.09],
+  patch: 5,
+  fur: 0.4,
+};
+export const PAL = {
+  ...PAL0,
+  yardIn: { ...PAL0.courtIn, opts: { elem: YARD_WEAR } },
+  yardOut: { ...PAL0.courtOut, opts: { elem: { ...YARD_WEAR, seed: 7 } } },
 } as const;
 export type Pal = typeof PAL;
 
@@ -333,6 +376,10 @@ export const GRADE_AS: Partial<Record<keyof Pal, keyof Pal>> = {
   gymMat: 'water',
   floorLine: 'sand',
   fireGlow: 'sand',
+  clinicCream: 'sand',
+  clinicMint: 'court',
+  yardIn: 'court',
+  yardOut: 'court',
 };
 
 /** 亮档要除掉多少太阳色（1 = 一点不染）：水面亮处是天光 */
@@ -348,6 +395,8 @@ export const SUN_SKIP: Partial<Record<keyof Pal, number>> = {
   drillIn: 0.7,
   drillOut: 0.7,
   stepStone: 0.6,
+  yardIn: 0.6,
+  yardOut: 0.6,
 };
 
 /** 大面的元素预设（材质规范 v2）：一开始就照"大块安静"画——块大、缝浅、撒的细节少 */

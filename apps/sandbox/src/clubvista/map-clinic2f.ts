@@ -15,7 +15,10 @@
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX } from './house-kit';
 import {
+  CLINIC_CHECK,
   CLINIC_CUT,
+  CLINIC_FLOOR,
+  checker,
   clinicWalls,
   PLAQUE,
   plaque,
@@ -39,7 +42,13 @@ const SURG_DOOR = 8.8;
 const REC_DOOR = 14.6;
 const SLOT_DOOR = 19.5;
 /** 下楼的井（往北走下到 1F），井口（南头）= 出口 */
-const DOWN = flight('stair-down', 24.2, 26.0, 6.2, 9.6, 'down');
+const DOWN0 = flight('stair-down', 24.2, 26.0, 6.2, 9.6, 'down');
+/** 井底、踏步换成公共区的地砖（同 1F 的楼梯，美术评审 2026-12-01） */
+const DOWN = {
+  ...DOWN0,
+  plates: DOWN0.plates.map((p) => (p.top === 'floorTile' ? { ...p, top: CLINIC_FLOOR, el: 'none' as const } : p)),
+  stair: { ...DOWN0.stair, tread: CLINIC_CHECK },
+};
 const MOUTH: V2 = [25.1, 10.15];
 
 /** 二楼的空房间（槽 c） */
@@ -116,8 +125,8 @@ export const clinic2f: MapDef = {
       id: 'floor',
       pts: rect(X0 - T, Z0 - T, XE + T, ZS + T),
       h: 0,
-      // 同 1F 的走廊、大堂：很浅的奶白大块水磨石
-      top: 'floorLine',
+      // 同 1F 的走廊、大堂：奶油 + 薄荷的棋盘格塑胶地砖（格子在下面的 checker）
+      top: CLINIC_FLOOR,
       el: 'none',
       wall: 'none',
       smooth: 0,
@@ -126,6 +135,7 @@ export const clinic2f: MapDef = {
     floor('f-surg', rect(X0, Z0, XS[1], ZR), 'steel'),
     floor('f-rec', rect(XS[1], Z0, XS[2], ZR), 'silverBlue'),
     floor('f-slot-c', rect(XS[2], Z0, XS[3], ZR), 'lotPaint'),
+    ...checker('chk-lounge', X0, ZC0, XE, ZS),
     ...DOWN.plates,
     wall('wall-n', X0 - T, Z0 - T, XE + T, Z0, WALL_H),
     wall('wall-w', X0 - T, Z0, X0, ZS + T, WALL_H),
@@ -140,11 +150,8 @@ export const clinic2f: MapDef = {
     wall('r2', XS[2] - TI / 2, Z0, XS[2] + TI / 2, ZR),
     wall('r3', XS[3] - TI / 2, Z0, XS[3] + TI / 2, ZR + TI),
   ]),
-  // 地砖的缝：家属厅 1.8 米一格、恢复室浅蓝砖 1.2 米（手术室一整片钢灰，不画缝）
-  strips: [
-    ...tileSeams('seam-lounge', X0, ZC0, XE, ZS, 1.8, 'kerb'),
-    ...tileSeams('seam-rec', XS[1] + TI / 2, Z0, XS[2] - TI / 2, ZR, 1.2, 'steel'),
-  ],
+  // 地砖的缝：恢复室浅蓝砖 1.2 米（手术室一整片钢灰，不画缝；家属厅是棋盘格，在 plates 里）
+  strips: [...tileSeams('seam-rec', XS[1] + TI / 2, Z0, XS[2] - TI / 2, ZR, 1.2, 'steel')],
   stairs: [DOWN.stair],
   courts: [],
   props: [...surgery, ...recover, ...roomProps('c', CLINIC2F_SLOT, 'empty'), ...hall, ...lamps],

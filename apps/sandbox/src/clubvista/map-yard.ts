@@ -52,6 +52,11 @@ const court: Prop[] = [
   { a: 'bench', x: BENCH[0], z: BENCH[1], r: PI / 2 },
   { a: 'kit-bag', x: BENCH[0] + 0.2, z: BENCH[1] + 1.4, r: 0.4, v: 0 },
   { a: 'water-station', x: 1.4, z: 9.6, r: PI / 2 },
+  // 长椅这一簇再满一点（边上密）：一把场边伞、一辆毛巾车
+  { a: 'court-umbrella', x: 1.5, z: 12.2 },
+  { a: 'towel-cart', x: 1.5, z: 16.6, r: PI / 2 },
+  // 网边一框练习球（网前那一屏原来只有场地和网）
+  { a: 'practice:hopper', x: CX + 2.4, z: NET - 1.3, r: 0.5 },
   // 四角场灯（夜里亮）
   { a: 'court-light', x: C.x0 - 1.2, z: C.z0 + 1.5, r: Math.atan2(CX - C.x0, NET - C.z0) },
   { a: 'court-light', x: C.x1 + 1.2, z: C.z0 + 1.5, r: Math.atan2(CX - C.x1, NET - C.z0) },
@@ -150,7 +155,8 @@ export const yard: MapDef = {
   ],
   strips: [],
   stairs: [],
-  courts: [{ id: 'yard', ...C, h: 0.03, axis: 'z', look: 'center' }],
+  // 场面：自家用了很多年的硬地（磨损的刷漆斑，palette.ts 的 yardIn / yardOut；美术评审 2026-12-01：原来网前那屏平静 98%、眯眼对比 0）
+  courts: [{ id: 'yard', ...C, h: 0.03, axis: 'z', look: 'center', inMat: 'yardIn', outMat: 'yardOut' }],
   props: [...north, ...court, ...frame],
   noWalk: [],
   // 后门本身就是门（墙上的拱门）：出来的地方就站在门口（入口离出口 < 0.5 米，exit-gates.ts 就不在门外再立一道出口门；

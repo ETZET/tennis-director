@@ -89,6 +89,53 @@ export function tileSeams(
     });
   return out;
 }
+
+/** 门诊楼公共区（走廊、大堂、楼梯厅）的地：奶油底 + 薄荷格（美术评审 2026-12-01，见 palette.ts 的 clinicCream / clinicMint） */
+export const CLINIC_FLOOR: keyof Pal = 'clinicCream';
+export const CLINIC_CHECK: keyof Pal = 'clinicMint';
+/** 棋盘格的边长（米）：7 米镜头下一格 ≈ 100 屏幕像素，一屏横着 4 格 —— 大块，安静 */
+export const CHECK_STEP = 1.8;
+
+/**
+ * 棋盘格：矩形里按世界坐标对齐的 step 米方格，(i + j) 为奇数的格子铺 mat（另一半露出底下的 CLINIC_FLOOR）。
+ * 格子按 0 点对齐，几块相邻的矩形（走廊、大堂、楼梯厅）拼起来格子是连着的；矩形边上的半格照切。
+ * 高 0.012（盖在整层的地 0 上、各屋的地 0.01 上面一点点；只铺在公共区的矩形里，不进屋）。
+ */
+export function checker(
+  id: string,
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  mat: keyof Pal = CLINIC_CHECK,
+  step = CHECK_STEP,
+): Plate[] {
+  const out: Plate[] = [];
+  for (let i = Math.floor(x0 / step); i * step < x1; i++)
+    for (let j = Math.floor(z0 / step); j * step < z1; j++) {
+      if ((((i + j) % 2) + 2) % 2 === 0) continue;
+      const a = Math.max(x0, i * step);
+      const b = Math.min(x1, (i + 1) * step);
+      const c = Math.max(z0, j * step);
+      const d = Math.min(z1, (j + 1) * step);
+      if (b - a < 0.05 || d - c < 0.05) continue;
+      out.push({
+        id: `${id}-${i}-${j}`,
+        pts: [
+          [a, c],
+          [b, c],
+          [b, d],
+          [a, d],
+        ],
+        h: 0.012,
+        top: mat,
+        el: 'none',
+        wall: 'none',
+        smooth: 0,
+      });
+    }
+  return out;
+}
 const PI = Math.PI;
 
 /** 门牌的变体（assets/clinic2-plaque.ts）：0 诊室 1 体能 2 理疗 3 穿线 4 器材库 5 影像 6 手术 7 恢复 8 楼梯 9 待建 10 前台 11 后院 12 小厨房 13 安静室 */

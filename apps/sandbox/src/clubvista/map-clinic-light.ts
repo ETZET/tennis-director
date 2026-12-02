@@ -14,9 +14,12 @@ const BLACK = { sky: { top: 0x000000, horizon: 0x000000 } };
 /** 白天（同 world.ts 的 INDOOR） */
 const DAY = dayLook(12, 'clear', BLACK);
 const DAY_LIT: RGB = [1.0, 0.98, 0.95];
-/** 夜里开着灯的屋里：亮档暗两档、偏暖一点（灯光的暖靠光斑补），中档、暗档往冷里收 */
-const NIGHT_LIT: RGB = [0.56, 0.53, 0.56];
-const NIGHT_COOL: RGB = [0.72, 0.78, 0.98];
+/**
+ * 夜里开着灯的屋里：亮档暗两档、往冷靛里收（灯光的暖只靠光斑），中档、暗档更冷。
+ * 美术评审 2026-12-01：原来的 [0.56, 0.53, 0.56] 乘在奶白地上是一层灰褐，夜里整屏反而更暖（暖 55～65%、红色家族最大）。
+ */
+const NIGHT_LIT: RGB = [0.42, 0.48, 0.76];
+const NIGHT_COOL: RGB = [0.55, 0.65, 1.0];
 /** 傍晚的暖：亮档乘它（最暖在白天、夜里正中间） */
 const DUSK_WARM: RGB = [1.04, 0.92, 0.78];
 
@@ -43,13 +46,15 @@ export function clinicIndoorLook(hour: number): DayLook {
   const cool = mix3(NIGHT_COOL, [1, 1, 1], d);
   return {
     ...DAY,
-    el: 72,
+    // 美术评审 2026-12-01：72° 的顶光影子太短，整屏的冷色只剩墙面那几条（冷 5～18%）；58° 让家具、人、墙脚的冷影子大一圈
+    el: 58,
     az: 10,
-    shadeEl: 72,
+    shadeEl: 58,
     lit,
     mid: mul3(mul3(DAY.mid, cool), [shade, shade, shade]),
     dark: mul3(mul3(DAY.dark, cool), [shade, shade, shade]),
-    sat: mix(0.64, 0.76, d),
+    // 美术评审 2026-12-01：0.76 压得整屏发粉（饱和 0.21～0.28）；奶油 / 薄荷地砖本身就浅，不用再压
+    sat: mix(0.95, 1.0, d),
     cloudCut: 0.01,
     rain: 0,
     dust: 0,
