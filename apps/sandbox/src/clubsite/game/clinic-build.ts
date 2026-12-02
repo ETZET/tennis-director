@@ -25,18 +25,25 @@ export interface RoomDef {
   floors: readonly (1 | 2)[];
 }
 /**
- * 能建的房间和价钱（开局 5000）。1F 三选二就是在选门诊的路子（cases.md"病例和设施"第 3 条）：
- *   开刀断根 = 影像室 1500 + 二楼 2500 + 手术室 1500（5500，要攒几天；手术 400 一台、一天一台）；
- *   会养人 = 小厨房 900 + 安静室 1100（2000，开局就建得起；保守治法管得久，但人还会回来）；或者混着来。
+ * 能建的房间和价钱。第 3 轮（judge-r1 修改单"钱放进同一个量级"）：一位病人 100–300（clinic-cases.ts 的诊费 + 东西），
+ * 房间 800–1200、二楼 1500，正常玩（算上走路）一天挣 600 上下，**2–3 天能扩建一次**（打法对照见 sim.md"第 3 轮"）。
+ * 1F 三选二就是在选门诊的路子（cases.md"病例和设施"第 3 条）：
+ *   开刀断根 = 影像室 1200 + 二楼 1500 + 手术室 1200（3900，三次扩建；手术 220 + 诊费 80 一台、一天一台）；
+ *   会养人 = 小厨房 800 + 安静室 1000（1800，两次扩建；保守治法管 4 天，但人还会回来）；或者混着来。
  */
 export const ROOM_DEFS: Record<RoomKind, RoomDef> = {
-  xray: { kind: 'xray', name: '影像室', price: 1500, floors: [1] },
-  kitchen: { kind: 'kitchen', name: '小厨房', price: 900, floors: [1] },
-  quiet: { kind: 'quiet', name: '安静室', price: 1100, floors: [1] },
-  surgery: { kind: 'surgery', name: '手术室', price: 1500, floors: [2] },
+  xray: { kind: 'xray', name: '影像室', price: 1200, floors: [1] },
+  kitchen: { kind: 'kitchen', name: '小厨房', price: 800, floors: [1] },
+  quiet: { kind: 'quiet', name: '安静室', price: 1000, floors: [1] },
+  surgery: { kind: 'surgery', name: '手术室', price: 1200, floors: [2] },
 };
 /** 加盖二楼 */
-export const FLOOR2_PRICE = 2500;
+export const FLOOR2_PRICE = 1500;
+/**
+ * 门诊开局的钱（新开一局时 CLINIC.init 把俱乐部的钱设成这个；core 的 5000 是九个旧玩法的）：
+ * 一间房都建不起，第 1 天收盘存了支票才够建最便宜的一间（别一开局就把房建完）
+ */
+export const START_CASH = 300;
 
 /** 一间房现在的样子（= clubvista/rooms.ts 的 setRoom 的 kind） */
 export type RoomShow = 'empty' | 'building' | RoomKind;

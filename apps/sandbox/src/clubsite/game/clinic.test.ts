@@ -4,6 +4,7 @@ import {
   AID_CHEQUE,
   advise,
   aid,
+  BASE_FEE,
   CANCEL_FEE,
   CASE_BY_ID,
   CASES,
@@ -89,14 +90,20 @@ describe('门诊 病例表（假医学：五对长得像的）', () => {
 });
 
 describe('门诊 平板（老教练的"虚拟医生"）', () => {
-  it('只说下一步：先问 → 看 → 推近（不用走就分得开）→ 该你拿主意了；不说是什么、给什么', () => {
+  it('只说下一步：先问 → 看（看得出才叫你看）→ 推近 → 该你拿主意了；不说是什么、给什么', () => {
+    // 瘫那一对：看全身就分得开 → 问完说"看看他"
+    const f = mk();
+    spawnVisit(f.g, { who: 'harold', case: 'fuzz' });
+    probe(f.g, 'talk');
+    expect(enter(f.g)?.step).toBe('look');
+    // 出界那一对：全身像一样，推近才分得开 → 问完直接说"推近看看"（不叫你白看一眼）
     const { g } = mk();
     spawnVisit(g, { who: 'harold', case: 'referee' });
     const v = () => visit(g)!;
     expect(advise(v()).step).toBe('talk');
     probe(g, 'talk');
     expect(advise(v()).fresh).toEqual(['talk']);
-    expect(enter(g)?.step).toBe('look');
+    expect(enter(g)?.step).toBe('zoom');
     probe(g, 'look');
     const a = enter(g);
     expect(a?.step).toBe('zoom');
@@ -130,6 +137,8 @@ describe('门诊 平板（老教练的"虚拟医生"）', () => {
       const { g } = mk();
       spawnVisit(g, { who: 'harold', case: cs });
       probe(g, 'talk');
+      // 问完就说去后院（看全身、推近都分不开，不叫你白看）
+      expect(enter(g)?.step, cs).toBe('video');
       probe(g, 'look');
       const a = enter(g);
       expect(a?.settled, cs).toBe(false);
@@ -239,7 +248,7 @@ describe('门诊 一位病人', () => {
     expect(tell(g)).toBe(true);
     expect(tell(g)).toBe(false);
   });
-  it('熟练：给对三个升一档（老教练送东西），七个两档（支票 ×1.5）', () => {
+  it('熟练：给对三个升一档（老教练送东西），七个两档（诊费 ×1.5）', () => {
     const { g, evs } = mk();
     const ids = patientPool().slice(0, 8);
     for (let i = 0; i < 7; i++) {
@@ -250,7 +259,7 @@ describe('门诊 一位病人', () => {
     }
     g.setClock(10, 12 * 60);
     expect(evs.filter((e) => e.type === 'tier').map((e) => e.data?.tier)).toEqual([1, 2]);
-    expect(chequeOf('grip', 2)).toBe(Math.round(chequeOf('grip', 0) * 1.5));
+    expect(chequeOf('grip', 2)).toBe(chequeOf('grip', 0) + Math.round(BASE_FEE * 0.5));
   });
   it('下班前老教练问要不要接手：还有人在等才问；接手 = 剩下的每位一半的支票', () => {
     const { g, s, evs } = mk();

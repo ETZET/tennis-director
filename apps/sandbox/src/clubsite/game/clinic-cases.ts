@@ -61,6 +61,8 @@ export type CureKind = 'quick' | 'root';
  * 小厨房做了递给他 / 带他进安静室关一会儿
  */
 export type GiveHow = 'stringer' | 'racket' | 'hand' | 'bed' | 'say' | 'yard' | 'surgery' | 'kitchen' | 'quiet';
+/** 这样给之前这一位得先查过哪一样（外科医生不看片子不开刀："片子呢？"） */
+export const HOW_NEEDS: Readonly<Partial<Record<GiveHow, ProbeId>>> = { surgery: 'xray' };
 export interface CureDef {
   id: CureId;
   /** 名字（日志、复诊纸；不上按钮） */
@@ -171,37 +173,51 @@ export const SPEC: Record<ShelfItem, string> = {
   pump: '8 个气压',
 };
 
-/** 诊费（看了就收，理疗、说一句也收） */
-export const BASE_FEE = 20;
+/**
+ * 诊费（看了就收，理疗、说一句也收）：简单的 50、复杂的 80（复杂的一位顶两位的时间）。支票 = 诊费 + 东西 / 手艺的钱（CureDef.fee）。
+ * 第 3 轮（judge-r1 的修改单"钱放进同一个量级"）：一位 100–300——简单 + 货架上的 / 理疗床 / 一句话 100–120，复杂 + 保守 130–140，
+ * 小厨房 / 安静室 130–180，换手胶 120，后院一次课 130–160（疗程每次都收），手术 300；房间 800–1200、二楼 1500（clinic-build.ts）。熟练第 2 档诊费 ×1.5。
+ */
+export const BASE_FEE = 50;
+export const COMPLEX_FEE = 80;
+/** 这一位的诊费 */
+export const visitFee = (c: { complex: boolean }) => (c.complex ? COMPLEX_FEE : BASE_FEE);
+/**
+ * demo 里保守治疗管几天（第 3 轮：固定 2 天回来"又犯"，3 天的 demo 里碰得到）；小厨房 / 安静室的"管得久"= 4 天；
+ * 理疗床冰敷当场好、管得短 = 1 天
+ */
+export const QUICK_DAYS = 2;
+export const LONG_DAYS = 4;
+export const SHORT_DAYS = 1;
 
 /** 治法表（CURES 的 id 就是给法） */
 export const CURES: readonly CureDef[] = [
   // A 架：拍子用的
-  { id: 'grip', name: '换新手胶', how: 'stringer', kind: 'root', fee: 20, room: null, item: 'grip' },
-  { id: 'cover', name: '新拍套', how: 'racket', kind: 'quick', fee: 15, room: null, item: 'cover' },
-  { id: 'top', name: '倒转陀螺', how: 'hand', kind: 'quick', fee: 12, room: null, item: 'top' },
+  { id: 'grip', name: '换新手胶', how: 'stringer', kind: 'root', fee: 70, room: null, item: 'grip' },
+  { id: 'cover', name: '新拍套', how: 'racket', kind: 'quick', fee: 50, room: null, item: 'cover' },
+  { id: 'top', name: '倒转陀螺', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'top' },
   // B 架：戴的
-  { id: 'plugs', name: '耳塞', how: 'hand', kind: 'quick', fee: 8, room: null, item: 'plugs' },
-  { id: 'shades', name: '不回放墨镜', how: 'hand', kind: 'quick', fee: 25, room: null, item: 'shades' },
-  { id: 'mask', name: '防绒口罩', how: 'hand', kind: 'quick', fee: 10, room: null, item: 'mask' },
+  { id: 'plugs', name: '耳塞', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'plugs' },
+  { id: 'shades', name: '不回放墨镜', how: 'hand', kind: 'quick', fee: 60, room: null, item: 'shades' },
+  { id: 'mask', name: '防绒口罩', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'mask' },
   // C 架：吃的
-  { id: 'cookie', name: '饼干', how: 'hand', kind: 'quick', fee: 5, room: null, item: 'cookie' },
-  { id: 'banana', name: '闪电香蕉', how: 'hand', kind: 'quick', fee: 12, room: null, item: 'banana' },
+  { id: 'cookie', name: '饼干', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'cookie' },
+  { id: 'banana', name: '闪电香蕉', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'banana' },
   // 冰柜
-  { id: 'icecover', name: '冰镇拍套', how: 'hand', kind: 'quick', fee: 18, room: null, item: 'icecover' },
+  { id: 'icecover', name: '冰镇拍套', how: 'hand', kind: 'quick', fee: 60, room: null, item: 'icecover' },
   // 理疗床
-  { id: 'icepack', name: '理疗床冰敷', how: 'bed', kind: 'quick', fee: 10, room: null },
-  { id: 'pat', name: '倒着拍拍背', how: 'bed', kind: 'quick', fee: 10, room: null },
+  { id: 'icepack', name: '理疗床冰敷', how: 'bed', kind: 'quick', fee: 50, room: null },
+  { id: 'pat', name: '倒着拍拍背', how: 'bed', kind: 'quick', fee: 50, room: null },
   // 后院改动作（疗程：每一次都收）、说一句、手术
-  { id: 'lesson', name: '后院上课', how: 'yard', kind: 'root', fee: 60, room: null },
-  { id: 'bedtime', name: '"抱着拍子睡"', how: 'say', kind: 'root', fee: 0, room: null },
-  { id: 'surgery', name: '手术', how: 'surgery', kind: 'root', fee: 400, room: 'surgery' },
+  { id: 'lesson', name: '后院上课', how: 'yard', kind: 'root', fee: 80, room: null },
+  { id: 'bedtime', name: '"抱着拍子睡"', how: 'say', kind: 'root', fee: 50, room: null },
+  { id: 'surgery', name: '手术', how: 'surgery', kind: 'root', fee: 220, room: 'surgery' },
   // 小厨房（自己做，比货架上的管得久，不用货架上那一样）
-  { id: 'lemonade', name: '冰镇柠檬水', how: 'kitchen', kind: 'quick', fee: 25, room: 'kitchen' },
-  { id: 'homebanana', name: '现做闪电香蕉', how: 'kitchen', kind: 'quick', fee: 25, room: 'kitchen' },
-  { id: 'homecookie', name: '现烤饼干', how: 'kitchen', kind: 'quick', fee: 20, room: 'kitchen' },
+  { id: 'lemonade', name: '冰镇柠檬水', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen' },
+  { id: 'homebanana', name: '现做闪电香蕉', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen' },
+  { id: 'homecookie', name: '现烤饼干', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen' },
   // 安静室（关一会儿：小人睡着了、裁判下班了）
-  { id: 'quiet', name: '安静室', how: 'quiet', kind: 'quick', fee: 60, room: 'quiet' },
+  { id: 'quiet', name: '安静室', how: 'quiet', kind: 'quick', fee: 100, room: 'quiet' },
 ];
 export const CURE_BY_ID: Readonly<Record<CureId, CureDef>> = Object.fromEntries(CURES.map((c) => [c.id, c]));
 /** 货架上的东西 → 给法 */
@@ -265,9 +281,9 @@ export const CASES: readonly CaseDef[] = [
       xray: 'clear',
     },
     quick: 'icecover',
-    alt: { icepack: 1, lemonade: 5 },
+    alt: { icepack: SHORT_DAYS, lemonade: LONG_DAYS },
     root: 'lesson',
-    relapse: 3,
+    relapse: QUICK_DAYS,
     sessions: 2,
     worse: { banana: 'kettle' },
     complex: false,
@@ -290,9 +306,9 @@ export const CASES: readonly CaseDef[] = [
       xray: 'meeting',
     },
     quick: 'plugs',
-    alt: { quiet: 5 },
+    alt: { quiet: LONG_DAYS },
     root: 'surgery',
-    relapse: 2,
+    relapse: QUICK_DAYS,
     worse: { lesson: 'cloud' },
     complex: true,
     draws: ['surgery', 'quiet'],
@@ -307,9 +323,9 @@ export const CASES: readonly CaseDef[] = [
     complaint: 'out',
     facts: { talk: 'out', look: 'listen', zoom: 'ladder', video: 'ears', fit: 'ok', check: 'ok', xray: 'referee' },
     quick: 'cookie',
-    alt: { homecookie: 5, quiet: 6 },
+    alt: { homecookie: LONG_DAYS, quiet: LONG_DAYS },
     root: 'surgery',
-    relapse: 3,
+    relapse: QUICK_DAYS,
     worse: { shades: 'refShades' },
     complex: true,
     draws: ['surgery', 'quiet'],
@@ -331,9 +347,9 @@ export const CASES: readonly CaseDef[] = [
       xray: 'clear',
     },
     quick: 'shades',
-    alt: { quiet: 6 },
+    alt: { quiet: LONG_DAYS },
     root: 'lesson',
-    relapse: 3,
+    relapse: QUICK_DAYS,
     sessions: 2,
     worse: { surgery: 'empty' },
     complex: false,
@@ -378,7 +394,7 @@ export const CASES: readonly CaseDef[] = [
     },
     quick: 'cover',
     root: 'lesson',
-    relapse: 2,
+    relapse: QUICK_DAYS,
     sessions: 3,
     worse: { grip: 'glued' },
     complex: true,
@@ -402,7 +418,7 @@ export const CASES: readonly CaseDef[] = [
     },
     quick: 'top',
     root: 'lesson',
-    relapse: 3,
+    relapse: QUICK_DAYS,
     sessions: 2,
     worse: { pat: 'float' },
     complex: false,
@@ -425,7 +441,7 @@ export const CASES: readonly CaseDef[] = [
     },
     quick: 'pat',
     root: 'surgery',
-    relapse: 3,
+    relapse: QUICK_DAYS,
     worse: { top: 'propeller' },
     complex: true,
     draws: ['surgery'],
@@ -449,7 +465,7 @@ export const CASES: readonly CaseDef[] = [
     },
     quick: 'mask',
     root: 'lesson',
-    relapse: 3,
+    relapse: QUICK_DAYS,
     sessions: 3,
     worse: { banana: 'fluffFloor' },
     complex: false,
@@ -471,9 +487,9 @@ export const CASES: readonly CaseDef[] = [
       xray: 'clear',
     },
     quick: 'banana',
-    alt: { homebanana: 5 },
+    alt: { homebanana: LONG_DAYS },
     root: 'bedtime',
-    relapse: 3,
+    relapse: QUICK_DAYS,
     worse: { mask: 'puddle' },
     complex: false,
     draws: ['kitchen'],

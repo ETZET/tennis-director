@@ -10,14 +10,17 @@
 //   - 来过的人都记得总监：met[who] = 上回在这儿看的（病例、给的、哪天）。事件 return / arrive 带着它（back），演出层用来写他那句话
 //     （"上回那个避震器又掉了"、"又是我，这回是……"）。演员表里来过的人自己又来了，也算 why 'new'。
 //   - 复诊时又给错了的：再也不来（gone）。
+//   - 缺房间的（第 3 轮"缺房间要感觉得到"）：病要靠一间还没开的房才查得清、或者断根要那间房（手术 → 先缺影像室），
+//     保守治好了（或者没给就让他走了）时，他留一句"等你们有机器了我再来"走掉（事件 wait-room，一天最多一位）：
+//     不按"又犯了"回来，那间房开张以后 ROOM_BACK_DAYS（1–2）天他真的回来（why 'room'，同一个病）。
 //
 // 什么时候来：clinic-day.ts 排一天的时候，把今天到期的回来的人先排进去（一天最多 DAY_MAX 位，排不下的往后推一天）。
-import type { CaseCore, CureId, ProbeId } from './clinic-cases';
+import type { CaseCore, CureId, ProbeId, RoomKind } from './clinic-cases';
 import { CURE_BY_ID, relapseOf } from './clinic-cases';
 import type { Game } from './core';
 
-/** 这一位为什么来：第一次 / 同一个毛病又犯了 / 治好了带新毛病来 / 上回给错了回来复诊 / 来上疗程的下一次课 */
-export type Why = 'first' | 'relapse' | 'new' | 'comeback' | 'course';
+/** 这一位为什么来：第一次 / 同一个毛病又犯了 / 治好了带新毛病来 / 上回给错了回来复诊 / 来上疗程的下一次课 / 等的那间房开张了 */
+export type Why = 'first' | 'relapse' | 'new' | 'comeback' | 'course' | 'room';
 
 /** 上回在这儿看的（他记得你） */
 export interface Back {
@@ -37,6 +40,16 @@ export interface Return {
   back: Back;
   /** 复诊：上回那张支票的数、上回查过的（到了才退钱、赔钱；复诊那张纸用） */
   out?: { cheque: number; seen: ProbeId[] };
+  /** why 'room'：他等的那间房 */
+  room?: RoomKind;
+}
+
+/** 留了话、等一间房开张的人 */
+export interface RoomWait {
+  who: string;
+  case: string;
+  room: RoomKind;
+  back: Back;
 }
 
 export interface ReturnState {
@@ -44,6 +57,10 @@ export interface ReturnState {
   met: Record<string, Back>;
   /** 复诊又给错了、说再也不来的人（不再排他） */
   gone: string[];
+  /** 留了话等房间开张的人（开张以后约他回来） */
+  roomWait: RoomWait[];
+  /** 最近一次有人留话走掉的那天（一天最多一位） */
+  roomWaitDay: number;
 }
 
 /** 治好了以后带新毛病来的机会、隔几天 */
@@ -53,15 +70,50 @@ export const NEW_DAYS = [3, 6] as const;
 export const COURSE_GAP = 1;
 /** 手术、改动作没做成：过几天同一个毛病回来 */
 export const BOTCH_DAYS = 2;
+/** 等的那间房开张以后几天回来（开张那天早上算第 0 天） */
+export const ROOM_BACK_DAYS = [1, 2] as const;
 
 /** 记住他（不管给对给错） */
 export function remember(s: ReturnState, who: string, back: Back): void {
   s.met[who] = back;
 }
 
-/** 已经约了要回来的人（同一个人不约两次） */
+/** 已经约了要回来的人（同一个人不约两次；留了话等房间的也算） */
 export function returning(s: ReturnState, who: string): boolean {
-  return s.returns.some((r) => r.who === who);
+  return s.returns.some((r) => r.who === who) || (s.roomWait ?? []).some((r) => r.who === who);
+}
+
+/** 今天还能不能有人留话走掉（一天最多一位；他自己没在等别的房） */
+export function canWaitRoom(s: ReturnState, who: string, day: number): boolean {
+  return s.roomWaitDay !== day && !(s.roomWait ?? []).some((r) => r.who === who);
+}
+
+/** 他留一句"等你们有机器了我再来"走掉：记下他等的房（开张以后 wakeRoomWaits 约他回来）；约好的别的回来作废 */
+export function planRoomWait(s: ReturnState, w: RoomWait, day: number): void {
+  s.returns = s.returns.filter((x) => x.who !== w.who);
+  s.roomWait = [...(s.roomWait ?? []), w];
+  s.roomWaitDay = day;
+}
+
+/** 天亮（房间开张以后）：等这几间房的人，约他 ROOM_BACK_DAYS 天以后回来（why 'room'，同一个病）。返回约好的 */
+export function wakeRoomWaits(g: Game, s: ReturnState, open: readonly RoomKind[]): Return[] {
+  const day = g.s.clock.day;
+  const ready = (s.roomWait ?? []).filter((w) => open.includes(w.room));
+  if (!ready.length) return [];
+  s.roomWait = s.roomWait.filter((w) => !ready.includes(w));
+  const r = g.rng('clinic.room-back');
+  const out = ready.map(
+    (w): Return => ({
+      who: w.who,
+      why: 'room',
+      day: day + ROOM_BACK_DAYS[0] + Math.floor(r() * (ROOM_BACK_DAYS[1] - ROOM_BACK_DAYS[0] + 1)),
+      case: w.case,
+      back: w.back,
+      room: w.room,
+    }),
+  );
+  s.returns.push(...out);
+  return out;
 }
 
 /**
@@ -111,7 +163,7 @@ export function takeDue(s: ReturnState, day: number): Return[] {
   const due = s.returns.filter((r) => r.day <= day);
   s.returns = s.returns.filter((r) => r.day > day);
   // 复诊先（他在等一个说法），再上课的（疗程断不得），再同一个毛病的，最后新毛病的；同一类按约的先后
-  const rank: Record<Return['why'], number> = { comeback: 0, course: 1, relapse: 2, new: 3 };
+  const rank: Record<Return['why'], number> = { comeback: 0, course: 1, room: 2, relapse: 2, new: 3 };
   return due.sort((a, b) => rank[a.why] - rank[b.why] || a.day - b.day);
 }
 

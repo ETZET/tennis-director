@@ -7,7 +7,9 @@ import {
   dayPlan,
   isNeed,
   LESSON_HOLD,
+  LONG_DAYS,
   NEW_DAYS,
+  QUICK_DAYS,
   returns,
   sleep,
   spawnVisit,
@@ -101,7 +103,7 @@ describe('门诊 回来的人', () => {
     expect(news).toBeGreaterThan(5);
     expect(news).toBeLessThan(25);
   });
-  it('别的保守治法各管几天：发球过热的冰镇拍套 3 天、理疗床冰敷 1 天（当场好、管得短）、小厨房的冰镇柠檬水 5 天（管得久）', () => {
+  it('别的保守治法各管几天：发球过热的冰镇拍套 2 天（demo 里保守固定 2 天）、理疗床冰敷 1 天（当场好、管得短）、小厨房的冰镇柠檬水 4 天（管得久）', () => {
     const days = (give: string, rooms: ('kitchen' | 'quiet')[] = []) => {
       const { g, s } = mk();
       for (const [i, k] of rooms.entries()) s().build.slots[i ? 'b' : 'a'] = { show: k, kind: k };
@@ -110,15 +112,17 @@ describe('门诊 回来的人', () => {
       const r = returns(g).find((x) => x.who === 'harold');
       return r?.why === 'relapse' ? r.day - 1 : null;
     };
-    expect(days('icecover')).toBe(3);
+    expect(days('icecover')).toBe(QUICK_DAYS);
     expect(days('icepack')).toBe(1);
-    expect(days('lemonade', ['kitchen'])).toBe(5);
+    expect(days('lemonade', ['kitchen'])).toBe(LONG_DAYS);
     // 安静室：开会、鹰眼、小裁判的保守里最管用的（比耳塞、墨镜、饼干回来得晚）
     const quiet = (cs: string, shelf: string) => {
       const a = mk();
       a.s().build.slots.a = { show: 'quiet', kind: 'quiet' };
       see(a.g, 'harold', cs, 'quiet');
       const b = mk();
+      // 货架上那样（主保守）在没手术室时会让他留话等房（wait-room）；这里只比管几天，今天的名额先占掉
+      b.s().roomWaitDay = 1;
       see(b.g, 'harold', cs, shelf);
       return [returns(a.g)[0].day, returns(b.g)[0].day];
     };

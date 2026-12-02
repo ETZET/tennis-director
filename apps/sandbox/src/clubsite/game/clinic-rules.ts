@@ -22,6 +22,7 @@ import {
   CURES,
   type CureDef,
   type CureId,
+  HOW_NEEDS,
   PROBE_IDS,
   PROBE_ROOM,
   type ProbeId,
@@ -100,6 +101,43 @@ export function plannable<C extends CaseCore>(table: readonly C[], av: Avail, cu
     if (!rightCures(c).some((x) => av.cures.includes(x))) return false;
     return candidatesIn(table, c, av.probes).length === 1;
   });
+}
+
+/**
+ * 要去房间才分得开的陷阱（第 3 轮"第 1 天至少一对必须去房间才分得开"）：在 pool 里，对话 + 看 + 推近（不用走的）还剩不止一种可能，
+ * 而现在能用的某一间房能把它跟剩下的分开
+ */
+export function needsRoom(pool: readonly CaseCore[], c: CaseCore, av: Avail): boolean {
+  const FREE: readonly ProbeId[] = [...WALK_FREE, 'zoom'];
+  if (candidatesIn(pool, c, FREE).length <= 1) return false;
+  return ROOM_TESTS.some((t) => av.probes.includes(t) && candidatesIn(pool, c, [...FREE, t]).length === 1);
+}
+
+/**
+ * 缺的那间房（第 3 轮"缺房间要感觉得到"）：这个病要靠一间还没开的房才查得清、或者断根要那间房（断根之前得先查的那一样也算：
+ * 手术要先拍片 → 先缺影像室）。按先后给第一间缺的；什么都不缺 = null。table = 能来的病例（同一主诉的对手在里面找）
+ */
+export function roomWanted(
+  table: readonly CaseCore[],
+  c: CaseCore,
+  open: readonly RoomKind[],
+  cures: readonly CureDef[] = CURES,
+): RoomKind | null {
+  const av = availWith(open, cures);
+  // 查不清：现在能用的查法分不开，没开的哪一间房能分开
+  if (candidatesIn(table, c, av.probes).length > 1)
+    for (const p of PROBE_IDS) {
+      const room = PROBE_ROOM[p];
+      if (room && !open.includes(room) && candidatesIn(table, c, [...av.probes, p]).length === 1) return room;
+    }
+  // 断根要的房（先得查的那一样要的房在前）
+  const root = c.root ? cures.find((x) => x.id === c.root) : undefined;
+  if (!root) return null;
+  const pre = HOW_NEEDS[root.how];
+  const preRoom = pre ? PROBE_ROOM[pre] : null;
+  if (preRoom && !open.includes(preRoom)) return preRoom;
+  if (root.room && !open.includes(root.room)) return root.room;
+  return null;
 }
 
 /** 检查一张病例表守不守第 4.2 节的规矩。返回问题（空 = 守） */

@@ -42,7 +42,7 @@ import { CLOSE_MIN, createGame } from './index';
  * 给的时候在剩下还说得通的原因里随手挑一个（没学过经验的新手）。急病人关掉（另测）。
  * 治不了（纯层的 need）：没片子 → 先去拍（45 分钟）再开；今天开过一台 / 后院有人 → 改给保守的。
  */
-type Style = 'direct' | 'look' | 'all' | 'smart' | 'root' | 'surgeon' | 'nurture';
+type Style = 'direct' | 'look' | 'all' | 'smart' | 'root' | 'surgeon' | 'nurture' | 'normal';
 const STYLE_NAME: Record<Style, string> = {
   direct: '直接给（只对话）',
   look: '只看（对话 + 看全身）',
@@ -51,6 +51,7 @@ const STYLE_NAME: Record<Style, string> = {
   root: '看情况 + 能断根就断根（不扩建）',
   surgeon: '开刀派：影像室 + 二楼 + 手术室',
   nurture: '养人派：小厨房 + 安静室',
+  normal: '正常玩：看情况 + 算上走路（时间 ×2）+ 攒够就建（影像室 → 二楼 → 手术室）',
 };
 
 const HOW_MIN: Record<GiveHow, number> = {
@@ -74,6 +75,10 @@ function runStyle(style: Style, seed: number, days = 10) {
   let built = 0;
   let ops = 0;
   let lessons = 0;
+  let waits = 0;
+  let chequeSum = 0;
+  let paid = 0;
+  const buildDays: number[] = [];
   const needs: Record<string, number> = { film: 0, bed: 0, yard: 0 };
   g.on('core/dawn', () => {
     s.urgentAt = 0;
@@ -82,7 +87,15 @@ function runStyle(style: Style, seed: number, days = 10) {
     if (e.f !== 'clinic') return;
     const f = e.data?.favor;
     if (typeof f === 'number') favor += f;
-    if (e.type === 'build') built += e.data?.price as number;
+    if (e.type === 'build') {
+      built += e.data?.price as number;
+      buildDays.push(g.s.clock.day);
+    }
+    if (e.type === 'wait-room') waits++;
+    if (e.type === 'give' && (e.data?.cheque as number) > 0) {
+      chequeSum += e.data?.cheque as number;
+      paid++;
+    }
     if (e.type === 'give' && e.data?.give === 'surgery') ops++;
     if (e.type === 'give' && e.data?.give === 'lesson') lessons++;
     if (e.type === 'need') needs[e.data?.need as string]++;
@@ -91,9 +104,11 @@ function runStyle(style: Style, seed: number, days = 10) {
   const cash0 = g.s.cash;
   let job: { until: number; then: () => void } | null = null;
   let now = 0;
+  /** 正常玩：每一步算上走路（judge-r1 量的：走路占 41–61% 的时间 → ×2） */
+  const SLOW = style === 'normal' ? 2 : 1;
   const wait = (min: number, then: () => void) => {
-    busy += min;
-    job = { until: now + min, then };
+    busy += min * SLOW;
+    job = { until: now + min * SLOW, then };
   };
   const rootFirst = style === 'root' || style === 'surgeon';
   /** 给哪一样：quick（保守）/ root（断根）/ 管得最久的保守；except = 刚才治不了的那几样 */
@@ -108,6 +123,8 @@ function runStyle(style: Style, seed: number, days = 10) {
       return best ?? roots[0] ?? '';
     }
     const quick = c.quick && quicks.includes(c.quick) ? c.quick : quicks[0];
+    // 正常玩：平常给保守的，手术室开了"卡了东西"的就开刀
+    if (style === 'normal' && roots.includes('surgery')) return 'surgery';
     return (rootFirst ? (roots[0] ?? quick) : (quick ?? roots[0])) ?? '';
   };
   const cost = (p: ProbeId) =>
@@ -171,6 +188,7 @@ function runStyle(style: Style, seed: number, days = 10) {
     root: [],
     surgeon: ['xray', 'surgery'],
     nurture: ['kitchen', 'quiet'],
+    normal: ['xray', 'surgery'],
   };
   const tryBuild = () => {
     const b = rooms(g);
@@ -209,13 +227,20 @@ function runStyle(style: Style, seed: number, days = 10) {
     sleep(g);
   }
   const st = s.stats;
-  return {
-    came: st.first + st.relapse + st.new + st.comeback + st.course,
+  const out = {
+    came: st.first + st.relapse + st.new + st.comeback + st.course + st.room,
     first: st.first,
     relapse: st.relapse,
     back: st.new,
     comeback: st.comeback,
     course: st.course,
+    room: st.room,
+    waits,
+    /** 一张支票平均多少、一天挣多少（存进来的支票，不算扩建） */
+    perVisit: paid ? Math.round(chequeSum / paid) : 0,
+    perDay: Math.round((g.s.cash - cash0 + built) / days),
+    /** 扩建平均隔几天（两次以上才算） */
+    gap: buildDays.length > 1 ? (buildDays[buildDays.length - 1] - buildDays[0]) / (buildDays.length - 1) : 0,
     lost: st.left,
     right: s.right,
     wrong: s.wrong,
@@ -227,14 +252,18 @@ function runStyle(style: Style, seed: number, days = 10) {
     favor: Math.round(favor * 10) / 10,
     busy,
   };
+  return { out, buildDays };
 }
 
 const SEEDS = [3, 7, 11, 19, 23];
 function avgStyle(style: Style, days = 10) {
   const rs = SEEDS.map((seed) => runStyle(style, seed, days));
-  const keys = Object.keys(rs[0]) as (keyof (typeof rs)[number])[];
-  const out = {} as Record<keyof (typeof rs)[number], number>;
-  for (const k of keys) out[k] = Math.round((rs.reduce((a, r) => a + r[k], 0) / rs.length) * 10) / 10;
+  type Nums = (typeof rs)[number]['out'];
+  const keys = Object.keys(rs[0].out) as (keyof Nums)[];
+  const out = {} as Record<keyof Nums, number> & { buildDays: string };
+  for (const k of keys) out[k] = Math.round((rs.reduce((a, r) => a + r.out[k], 0) / rs.length) * 10) / 10;
+  // 扩建在第几天（每个种子一串：收盘前 18:00 下单的那天）
+  out.buildDays = rs.map((r) => r.buildDays.join('·') || '—').join(' / ');
   return out;
 }
 
@@ -244,14 +273,19 @@ describe('门诊 打法对照：5 个种子 × 10 天', () => {
     for (const st of Object.keys(STYLE_NAME) as Style[]) r[st] = avgStyle(st);
     if (process.env.PLAYTABLE) {
       const head =
-        '| 打法 | 进门 | 其中：第一次 / 又犯了 / 带新毛病 / 复诊 / 上课 | 走掉 | 给对 | 给错 | 手术 / 上课 | 钱（含扩建） | 扩建花的 | 好感合计 | 总监花的分钟 |';
+        '| 打法 | 进门 | 其中：第一次 / 又犯了 / 带新毛病 / 复诊 / 上课 / 等房回来 | 留话走掉 | 走掉 | 给对 | 给错 | 手术 / 上课 | 一张支票 | 一天挣 | 钱（含扩建） | 扩建花的 | 好感合计 | 总监花的分钟 |';
       const rows = (Object.keys(STYLE_NAME) as Style[]).map((k) => {
         const x = r[k];
-        return `| ${STYLE_NAME[k]} | ${x.came} | ${x.first} / ${x.relapse} / ${x.back} / ${x.comeback} / ${x.course} | ${x.lost} | ${x.right} | ${x.wrong} | ${x.ops} / ${x.lessons} | ${x.cash} | ${x.built} | ${x.favor} | ${x.busy} |`;
+        return `| ${STYLE_NAME[k]} | ${x.came} | ${x.first} / ${x.relapse} / ${x.back} / ${x.comeback} / ${x.course} / ${x.room} | ${x.waits} | ${x.lost} | ${x.right} | ${x.wrong} | ${x.ops} / ${x.lessons} | ${x.perVisit} | ${x.perDay} | ${x.cash} | ${x.built} | ${x.favor} | ${x.busy} |`;
       });
-      console.log([head, `|${' --- |'.repeat(11)}`, ...rows].join('\n'));
+      console.log([head, `|${' --- |'.repeat(15)}`, ...rows].join('\n'));
+      console.log(
+        (['surgeon', 'nurture', 'normal'] as Style[])
+          .map((k) => `${STYLE_NAME[k]} 扩建在第几天：${r[k].buildDays}`)
+          .join('\n'),
+      );
     }
-    const { direct, look, all, smart, root, surgeon, nurture } = r;
+    const { direct, look, all, smart, root, surgeon, nurture, normal } = r;
     // 一天 4–6 位：10 天 40–60 位（回来的人也在里面）
     for (const x of Object.values(r)) {
       expect(x.came).toBeGreaterThanOrEqual(40);
@@ -280,5 +314,20 @@ describe('门诊 打法对照：5 个种子 × 10 天', () => {
     expect(nurture.built).toBe(ROOM_DEFS.kitchen.price + ROOM_DEFS.quiet.price);
     expect(nurture.ops).toBe(0);
     expect(nurture.relapse).toBeLessThan(smart.relapse);
+    // 第 3 轮：钱在同一个量级——一张支票 100–300；正常玩（算上走路）2–3 天扩建一次，三次扩建（影像室 → 二楼 → 手术室）都在 10 天里
+    for (const [k, x] of Object.entries(r)) {
+      expect(x.perVisit, k).toBeGreaterThanOrEqual(100);
+      expect(x.perVisit, k).toBeLessThanOrEqual(300);
+      // 缺房间留话走掉：一天最多一位
+      expect(x.waits, k).toBeLessThanOrEqual(10);
+    }
+    expect(normal.built).toBe(ROOM_DEFS.xray.price + FLOOR2_PRICE + ROOM_DEFS.surgery.price);
+    expect(normal.gap).toBeGreaterThanOrEqual(1.8);
+    expect(normal.gap).toBeLessThanOrEqual(3);
+    // 留话走掉的人，房开了真的回来
+    expect(normal.room).toBeGreaterThan(0);
+    expect(surgeon.room).toBeGreaterThan(0);
+    // 不扩建的总有人留话走掉（缺房间感觉得到）；养人派（安静室管得久）留话的少
+    expect(smart.waits).toBeGreaterThan(nurture.waits);
   });
 });

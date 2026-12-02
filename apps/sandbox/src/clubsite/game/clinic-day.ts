@@ -10,6 +10,8 @@
 //   - 来的时刻：9:15–16:30 之间按份量摊开（复杂的后面空得多），每位 ±10 分钟。
 //   - 新人只从"现在能来的病例"里挑（clinic-rules.ts 的 plannable：简单的要分得开、治得了；复杂的有开局的保守治法就能来）。
 //     **第 1 天全是简单的**，复杂的从第 2 天起来（cases.md"病例和设施"第 1 条）。
+//     第 1 天至少一位"对话 + 看 + 推近都分不开、要去一间开局就有的房"的（clinic-rules.ts 的 needsRoom：冒烟 / 粘手那一对里简单的那个），
+//     排在第二位（第 3 轮，judge-r1"谜太浅"）。
 //   - 建了什么房，来什么人（第 4 条）：病例的 draws 里的房间开着一间，挑到它的份量 +DRAW_BONUS（盖了手术室，"卡了东西"的更常来；
 //     有了安静室，脑子吵的更常来；有了小厨房，电量 / 过热的更常来）。
 //   - 病人：演员表里能当病人的大人（有名有姓打网球的会员 + 所有不是员工的常客 / 路人，patientPool），10 天里人够用。
@@ -19,7 +21,7 @@ import type { ClinicState } from './clinic';
 import { available, openRooms } from './clinic-build';
 import { CASE_BY_ID, CASES, type CaseDef, type RoomKind } from './clinic-cases';
 import { type Back, postpone, type Return, returning, takeDue, type Why } from './clinic-return';
-import { plannable } from './clinic-rules';
+import { baseAvail, needsRoom, plannable } from './clinic-rules';
 import type { Game } from './core';
 
 /** 起床（睡一觉跳到第二天的这个时刻） */
@@ -56,6 +58,8 @@ export interface Arrival {
   back?: Back;
   /** 复诊：上回那张支票、上回查过的 */
   out?: Return['out'];
+  /** why 'room'：他等的那间房 */
+  room?: RoomKind;
   /** 约好的（回来的人、复诊）：今天没来成推到明天；新人没来成就不来了 */
   booked: boolean;
   /** 进门了 */
@@ -130,16 +134,21 @@ export function buildPlan(g: Game, s: ClinicState): Plan {
   if (s.plan && s.plan.day < day)
     for (const a of s.plan.arrivals)
       if (!a.done && a.booked && a.why !== 'first' && a.back)
-        s.returns.push({ who: a.who, why: a.why, day, case: a.case, back: a.back, out: a.out });
+        s.returns.push({ who: a.who, why: a.why, day, case: a.case, back: a.back, out: a.out, room: a.room });
   // 第 1 天（门诊开张那天）只来简单的；复杂的从第 2 天起
   const first = day <= (s.firstDay ?? 1);
-  const pool = plannable(CASES, available(g)).filter((c) => !first || !c.complex);
+  const av = available(g);
+  const can = plannable(CASES, av);
+  const pool = can.filter((c) => !first || !c.complex);
+  // 第 1 天至少一位"对话 + 看 + 推近都分不开、要去一间开局就有的房"的（第 3 轮：冒烟 / 粘手那一对里简单的那个）
+  const trap = (c: CaseDef) => needsRoom(can, c, baseAvail()) && needsRoom(can, c, av);
+  let wantTrap = first && pool.some(trap);
   const open = openRooms(g);
   const taken = busyIds(s);
   const used = new Set<string>();
   const list: Omit<Arrival, 'at' | 'done'>[] = [];
-  const pickCase = (complex: boolean | null, not?: string): CaseDef | undefined => {
-    const fit = pool.filter((c) => c.id !== not && (complex === null || c.complex === complex));
+  const pickCase = (complex: boolean | null, not?: string, only?: (c: CaseDef) => boolean): CaseDef | undefined => {
+    const fit = pool.filter((c) => c.id !== not && (complex === null || c.complex === complex) && (!only || only(c)));
     const fresh = fit.filter((c) => !used.has(c.id));
     const from = fresh.length ? fresh : fit;
     return from.length ? pickWeighted(r, from, (c) => drawWeight(c, open)) : undefined;
@@ -155,7 +164,16 @@ export function buildPlan(g: Game, s: ClinicState): Plan {
     if (!c) continue;
     used.add(c.id);
     taken.add(x.who);
-    list.push({ who: x.who, case: c.id, why: x.why, complex: c.complex, back: x.back, out: x.out, booked: true });
+    list.push({
+      who: x.who,
+      case: c.id,
+      why: x.why,
+      complex: c.complex,
+      back: x.back,
+      out: x.out,
+      room: x.room,
+      booked: true,
+    });
   }
 
   // 今天几位、几位复杂的（第 1 天 0 位复杂的）
@@ -194,11 +212,22 @@ export function buildPlan(g: Game, s: ClinicState): Plan {
       s.returns = s.returns.filter((q) => q !== x);
       used.add(c.id);
       taken.add(x.who);
-      list.push({ who: x.who, case: c.id, why: x.why, complex: c.complex, back: x.back, booked: true });
+      list.push({
+        who: x.who,
+        case: c.id,
+        why: x.why,
+        complex: c.complex,
+        back: x.back,
+        out: x.out,
+        room: x.room,
+        booked: true,
+      });
       continue;
     }
-    const c = pickCase(complex) ?? pickCase(null);
+    const c =
+      (wantTrap && !complex ? pickCase(false, undefined, trap) : undefined) ?? pickCase(complex) ?? pickCase(null);
     if (!c) continue;
+    if (trap(c)) wantTrap = false;
     used.add(c.id);
     taken.add(w.who);
     list.push({
@@ -217,6 +246,11 @@ export function buildPlan(g: Game, s: ClinicState): Plan {
     [list[i], list[j]] = [list[j], list[i]];
   }
   list.sort((a, b) => Number(b.why === 'comeback') - Number(a.why === 'comeback'));
+  // 第 1 天：要去房间的那位排第二（第一位先学会对话 + 看，第二位就碰上"光看分不开"）
+  if (first && list.length > 1) {
+    const i = list.findIndex((a) => trap(CASE_BY_ID[a.case]));
+    if (i >= 0 && i !== 1) list.splice(1, 0, ...list.splice(i, 1));
+  }
   const w = (a: { complex: boolean }) => (a.complex ? WEIGHT.complex : WEIGHT.simple);
   const total = list.reduce((t, a) => t + w(a), 0) || 1;
   let cum = 0;

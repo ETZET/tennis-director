@@ -5,6 +5,7 @@ import {
   available,
   buildFloor2,
   buildRoom,
+  CASE_BY_ID,
   CLINIC,
   type ClinicState,
   canBuild,
@@ -33,6 +34,8 @@ const mk = (seed = 5) => {
   s().urgentAt = 0;
   s().next = 1e12;
   g.setClock(1, 19 * 60);
+  // 这里测楼的规矩，钱给够（开局的钱另测）
+  g.s.cash = 5000;
   return { g, evs, s };
 };
 /** 盖好二楼和手术室（第 3 天早上开张）；cash 补足 */
@@ -69,7 +72,12 @@ describe('门诊 楼', () => {
     expect(g.s.cash).toBe(cash0 - ROOM_DEFS.xray.price);
     expect(g.s.today.some((l) => l.key === 'build.xray' && l.amount === -ROOM_DEFS.xray.price)).toBe(true);
     expect(rooms(g).slots.a).toEqual({ show: 'building', kind: 'xray', opens: 2 });
-    expect(evs.find((e) => e.type === 'build')?.data).toEqual({ slot: 'a', kind: 'xray', price: 1500, opens: 2 });
+    expect(evs.find((e) => e.type === 'build')?.data).toEqual({
+      slot: 'a',
+      kind: 'xray',
+      price: ROOM_DEFS.xray.price,
+      opens: 2,
+    });
     expect(available(g).probes).not.toContain('xray');
     sleep(g);
     expect(g.s.clock).toEqual({ day: 2, minute: WAKE });
@@ -144,7 +152,7 @@ describe('门诊 楼', () => {
     probe(g, 'xray');
     const t = treat(g, 'surgery');
     expect(!isNeed(t) && t?.right).toBe(true);
-    expect(!isNeed(t) && t?.cheque).toBe(chequeOf('surgery', 0));
+    expect(!isNeed(t) && t?.cheque).toBe(chequeOf('surgery', 0, CASE_BY_ID.elbowball));
     expect(evs.find((e) => e.type === 'give')?.data?.kind).toBe('root');
     // 根治：不会同一个毛病回来
     expect(returns(g).some((x) => x.who === 'harold' && x.why === 'relapse')).toBe(false);
