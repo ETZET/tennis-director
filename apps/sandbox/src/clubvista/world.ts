@@ -572,7 +572,13 @@ export function mountVista(hooks: VistaHooks = {}) {
   /** 室内的光：门诊楼（CLINIC_LIT）跟着时刻走（map-clinic-light.ts），别的室内图是固定的 INDOOR */
   const indoorLook = () => (CLINIC_LIT.has(cur.def.id) ? clinicIndoorLook(((day.total % 24) + 24) % 24) : INDOOR);
   let indoorT = 0;
+  /**
+   * 投影毛边（uFur，build.ts 默认 0.35）：门诊楼里的地是塑胶砖、木地板、胶垫，椅子是塑料 —— 影子边该是干净的台阶，
+   * 不是草地那种竖向毛刺 + 散点（美术评审 2026-12-01，《Pixel Logic》p.23–29、118–126：光滑材质的档位交界不加噪声）。出了门诊楼换回来。
+   */
+  const furOut = kit.mats.globals.uFur.value;
   function applyBackdrop() {
+    kit.mats.globals.uFur.value = CLINIC_LIT.has(cur.def.id) ? 0 : furOut;
     scene.background = cur.def.interior ? voidBackdrop : skyBackdrop;
     // 室内图（light 代理）：不跟着时刻和天气走 —— 固定的室内光（正午偏高、偏暖一点，影子短；没有雨、沙、星星、云影）
     day.override = cur.def.interior ? indoorLook() : null;

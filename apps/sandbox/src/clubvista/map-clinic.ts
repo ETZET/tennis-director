@@ -20,7 +20,10 @@
 // ════════════════════════════════════════════════════════════════════════════════════════
 import { FOOT_H, flight, floor, T, TI, WALL_H, wall, wallX, wallZ } from './house-kit';
 import {
+  CLINIC_CHECK,
   CLINIC_CUT,
+  CLINIC_FLOOR,
+  checker,
   clinicWalls,
   PLAQUE,
   plaque,
@@ -60,7 +63,13 @@ const EXAM_DOOR = 8.0;
 const FIT_DOOR = 15.2;
 const PHYSIO_DOOR = 17.2;
 /** 楼梯：沿东墙往北上（脚在南、平台在北），楼梯厅 x 23…30 南北都敞着 */
-const UP = flight('stair-up', 27.9, 29.7, 14.6, 17.9, 'up');
+const UP0 = flight('stair-up', 27.9, 29.7, 14.6, 17.9, 'up');
+/** 平台、踏步换成公共区的地砖（house-kit 默认的赤陶砖是一大块饱和橙，和草帽抢"最鲜的暖色"——美术评审 2026-12-01） */
+const UP = {
+  ...UP0,
+  plates: UP0.plates.map((p) => (p.top === 'floorTile' ? { ...p, top: CLINIC_FLOOR, el: 'none' as const } : p)),
+  stair: { ...UP0.stair, tread: CLINIC_CHECK },
+};
 /** 楼梯口（脚下）、封着时的路障 */
 const STAIR_FOOT: [number, number] = [28.8, 18.7];
 
@@ -209,7 +218,7 @@ const lamps: Prop[] = [
 ];
 
 /** 走廊 + 大堂 + 楼梯厅：一整片很浅的奶白大块水磨石（最安静的大面；比奶油色的 lobbyLime 大石板干净、像医院） */
-const FLOOR_MAIN = 'floorLine' as const;
+const FLOOR_MAIN = CLINIC_FLOOR;
 
 export const clinic: MapDef = {
   id: 'clinic',
@@ -251,6 +260,10 @@ export const clinic: MapDef = {
     floor('f-fit', rect(XS[1], ZM, XS[2], ZL), 'steel'),
     floor('f-fit-mat', rect(10.2, 13.6, 14.0, 16.4), 'gymMat', 0.02),
     floor('f-physio', rect(XS[2], ZM, XS[3], ZL), 'floorOak'),
+    // 公共区的棋盘格（走廊、大堂、楼梯厅；格子按世界坐标对齐，三块拼起来是连着的）
+    ...checker('chk-hall', X0, ZC0, XE, ZM),
+    ...checker('chk-lobby', X0, ZL0, XE, ZS),
+    ...checker('chk-stair', XS[3] + TI / 2, ZM + TI, UP.stair.x0 - 0.3, ZL0),
     // 门垫：正门里、后门里；后门外露一角后院球场的硬地（亮的，室外）
     floor('mat-front', rect(FRONT_X - 0.8, ZS - 0.9, FRONT_X + 0.8, ZS - 0.1), 'rubber', 0.02),
     floor('mat-back', rect(XE - 1.0, BACK_Z - 0.7, XE, BACK_Z + 0.7), 'rubber', 0.02),
@@ -287,12 +300,8 @@ export const clinic: MapDef = {
     wall('m2', XS[2] - TI / 2, ZM, XS[2] + TI / 2, ZL),
     wall('m3', XS[3] - TI / 2, ZM, XS[3] + TI / 2, ZL + TI),
   ]),
-  // 地砖的缝：走廊 + 大堂 + 楼梯厅 1.8 米一格；器材库水泥板 1.5 米；诊室浅蓝砖 1.2 米（每间地各一种，一眼分开）
+  // 地砖的缝：器材库水泥板 1.5 米；诊室浅蓝砖 1.2 米（每间地各一种，一眼分开）；走廊 + 大堂 + 楼梯厅是棋盘格（plates 里），不再画缝
   strips: [
-    ...tileSeams('seam-hall', X0, ZC0, XE, ZM, 1.8, 'kerb'),
-    ...tileSeams('seam-lobby', X0, ZL0, XE, ZS, 1.8, 'kerb'),
-    // 楼梯厅：楼梯（平台、栏墙）西边那一条
-    ...tileSeams('seam-stair', XS[3] + TI / 2, ZM + TI, UP.stair.x0 - 0.3, ZL0, 1.8, 'kerb'),
     ...tileSeams('seam-store', X0, Z0, XS[1] - TI / 2, ZN, 1.5, 'lotPaint'),
     ...tileSeams('seam-exam', X0, ZM + TI, XS[1] - TI / 2, ZL, 1.2, 'steel'),
   ],
