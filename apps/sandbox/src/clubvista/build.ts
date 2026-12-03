@@ -38,6 +38,11 @@ export interface Kit {
   makeAsset(asset: string, variant: number): { obj: THREE.Object3D; kind: Kind };
   /** 原始的材质库（没过配色方案的）：人物换装（clubsite/people/dress.ts）要它 */
   mats: ReturnType<typeof createMats>;
+  /**
+   * 接下来建的东西属于哪张图（'' = 默认）：在 indoor.maps 里的图换用 indoor.scheme 调色（门诊楼的中性室内光，2026-12-02）。
+   * buildMap 开头设、结尾清；运行时换摆件（rooms.ts）也要先设。
+   */
+  useFor(mapId: string): void;
 }
 
 export function createKit(o: {
@@ -46,8 +51,11 @@ export function createKit(o: {
   texelMeters: () => number;
   designTexel: number;
   scheme: Scheme | null;
+  /** 这几张图用另一套配色方案（不给 = 全部用 scheme） */
+  indoor?: { maps: ReadonlySet<string>; scheme: Scheme };
 }): Kit {
-  const { params, scheme } = o;
+  const { params } = o;
+  let scheme = o.scheme;
   const rng = rngFactory(Number(params.get('seed') ?? 23));
   const mats = createMats(o.uniforms, o.texelMeters);
   // 投影的毛边（草一样的抖动）在沙地、球场上读成锯齿：这个场景收到 0.35（每个 createMats 自己一份，不影响别的场景）
@@ -69,8 +77,10 @@ export function createKit(o: {
     const k = SUN_SKIP[key];
     return k ? unSun(g, scheme.sun, k) : g;
   }
+  const outMats = scheme ? schemeMats(scheme, mats) : mats;
+  const inMats = o.indoor ? schemeMats(o.indoor.scheme, mats) : outMats;
   const ctxBase = {
-    mats: scheme ? schemeMats(scheme, mats) : mats,
+    mats: outMats,
     pal: PAL,
     mat(key: keyof Pal, extra?: ToonOpts) {
       return mats.toon(0xffffff, palOpts(key, extra));
@@ -91,7 +101,12 @@ export function createKit(o: {
     ctxBase.mats.prepare(obj);
     return { obj, kind: 'placeholder' };
   }
-  return { ctxFor, makeAsset, mats };
+  function useFor(mapId: string) {
+    const inside = !!o.indoor && o.scheme !== null && o.indoor.maps.has(mapId);
+    scheme = inside && o.indoor ? o.indoor.scheme : o.scheme;
+    ctxBase.mats = inside ? inMats : outMats;
+  }
+  return { ctxFor, makeAsset, mats, useFor };
 }
 
 /** 亮档除掉太阳色的 k 份（同 clubpool/scene.ts 的 unSun：水面亮处是天光，不该被午后的太阳染成薄荷绿） */
@@ -146,6 +161,7 @@ interface SPlate extends Plate {
 const LIP_T = 1.2; // 亮唇（设计纹素）
 
 export function buildMap(def: MapDef, ox: number, kit: Kit, params: URLSearchParams): BuiltMap {
+  kit.useFor(def.id);
   const ctx = kit.ctxFor(0);
   const rnd = ctx.rng(`vista:${def.id}`);
   const root = new THREE.Group();
@@ -403,6 +419,7 @@ export function buildMap(def: MapDef, ox: number, kit: Kit, params: URLSearchPar
     to: s.h1,
     axis: s.axis,
   }));
+  kit.useFor('');
   return { def, ox, root, groundAt, surface, blocked, ramps, updaters, counts, placed };
 }
 

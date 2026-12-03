@@ -38,7 +38,7 @@ import { CLOUD_N } from '../clubsite/render/toon';
 import { type BuiltMap, buildMap, createKit } from './build';
 import { exitIn, interiorView, type Rect } from './cover';
 import type { SharedUniforms } from './ctx';
-import { vista } from './grade';
+import { clinicIndoor, vista } from './grade';
 import { mountVistaLife, prepareLife, type VistaLife } from './life';
 import { CLINIC_LIT, clinicIndoorLook } from './map-clinic-light';
 import type { Exit } from './mapdef';
@@ -163,7 +163,16 @@ export function mountVista(hooks: VistaHooks = {}) {
   aimSun(sunDir.clone());
 
   // ── 四张图 ──
-  const kit = createKit({ uniforms, params, texelMeters: () => pipe.rig.metersPerTexel, designTexel, scheme });
+  // 门诊楼里换中性室内的配色（grade.ts 的 clinicIndoor）；?clinicpal=old = 原来的午后金光（对比用）
+  const CLINIC_NEUTRAL = scheme === vista && params.get('clinicpal') !== 'old';
+  const kit = createKit({
+    uniforms,
+    params,
+    texelMeters: () => pipe.rig.metersPerTexel,
+    designTexel,
+    scheme,
+    indoor: CLINIC_NEUTRAL ? { maps: CLINIC_LIT, scheme: clinicIndoor } : undefined,
+  });
   const built: BuiltMap[] = MAPS.map((def, i) => {
     const b = buildMap(def, i * MAP_GAP, kit, params);
     b.root.visible = false;
@@ -591,7 +600,10 @@ export function mountVista(hooks: VistaHooks = {}) {
   const skyBackdrop = scene.background;
   const voidBackdrop = new THREE.Color(0x0b0a12);
   /** 室内的光：门诊楼（CLINIC_LIT）跟着时刻走（map-clinic-light.ts），别的室内图是固定的 INDOOR */
-  const indoorLook = () => (CLINIC_LIT.has(cur.def.id) ? clinicIndoorLook(((day.total % 24) + 24) % 24) : INDOOR);
+  const indoorLook = () =>
+    CLINIC_LIT.has(cur.def.id)
+      ? clinicIndoorLook(((day.total % 24) + 24) % 24, CLINIC_NEUTRAL ? scheme?.sun : undefined)
+      : INDOOR;
   let indoorT = 0;
   /**
    * 投影毛边（uFur，build.ts 默认 0.35）：门诊楼里的地是塑胶砖、木地板、胶垫，椅子是塑料 —— 影子边该是干净的台阶，
@@ -600,6 +612,10 @@ export function mountVista(hooks: VistaHooks = {}) {
   const furOut = kit.mats.globals.uFur.value;
   function applyBackdrop() {
     kit.mats.globals.uFur.value = CLINIC_LIT.has(cur.def.id) ? 0 : furOut;
+    // 门诊楼里是顶灯的投影（2026-12-02，用户："要有室内光投影"）：光几乎从正上方来（map-clinic-light 的 el），
+    // 影子是家具、人脚下一小块，只降到中档（软）；?indoorshadow=0 不画、=sun 是原来斜长的深影子
+    const castQ = params.get('indoorshadow');
+    kit.mats.globals.uCastMode.value = CLINIC_LIT.has(cur.def.id) ? (castQ === '0' ? 1 : castQ === 'sun' ? 0 : 2) : 0;
     scene.background = cur.def.interior ? voidBackdrop : skyBackdrop;
     // 室内图（light 代理）：不跟着时刻和天气走 —— 固定的室内光（正午偏高、偏暖一点，影子短；没有雨、沙、星星、云影）
     day.override = cur.def.interior ? indoorLook() : null;

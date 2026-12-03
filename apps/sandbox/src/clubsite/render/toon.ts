@@ -196,6 +196,8 @@ export interface Mats {
   globals: {
     uFur: { value: number };
     uShadowHard: { value: number };
+    /** 投影方式：0 照旧；1 不画投影；2 软投影 —— 投影里只降到中档（室内顶灯：影子是一块浅的，不是深色剪影） */
+    uCastMode: { value: number };
     uNoiseK: { value: number };
     uLightModel: { value: number };
   };
@@ -336,6 +338,7 @@ uniform float uTexel;
 uniform float uFur;
 uniform float uFurK;
 uniform float uShadowHard;
+uniform float uCastMode;
 uniform float uNoiseK;
 uniform float uLightModel;
 uniform float uNoRecv;
@@ -814,7 +817,7 @@ const RAMP_OUT = /* glsl */ `
   // 投影：PCF 后取阈值，阈值按竖向笔触抖（影子边缘带"毛"）
   float sh = 1.0;
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
-    if (receiveShadow && uNoRecv < 0.5) {
+    if (receiveShadow && uNoRecv < 0.5 && abs(uCastMode - 1.0) > 0.5) {
       DirectionalLightShadow s0 = directionalLightShadows[0];
       float v = getShadow(directionalShadowMap[0], s0.shadowMapSize, 1.0, s0.shadowBias, s0.shadowRadius, vDirectionalShadowCoord[0]);
       float fur = rhash12(vec2(floor(vWorldP.x / uTexel), floor(vWorldP.z / uTexel / 2.0)) + 5.0) - 0.5;
@@ -830,7 +833,8 @@ const RAMP_OUT = /* glsl */ `
   // 第三轮：直射光弱的时候（太阳换月亮、晴转阴）投影不再按 4×4 网点稀掉（傍晚橙地上一片深紫的网点，强边缘很高），
   // 而是分三段整片换档：直射 > 0.6 暗档（照旧）、0.25～0.6 整片中档（像云影，亮 → 中只差一档）、< 0.25 没有投影。
   if (sh < 0.5) {
-    if (uSunK > 0.6) band = 0.0;
+    if (uCastMode > 1.5) band = min(band, 1.0);
+    else if (uSunK > 0.6) band = 0.0;
     else if (uSunK > 0.25) band = min(band, 1.0);
   }
   // 云影（池塘的教训：手摆、硬边、纹理在里面接着走）：亮档整档换成中档那套颜色（元素、缝、亮边照画），
@@ -1056,6 +1060,7 @@ export function createMats(u: SharedUniforms, texelMeters: () => number): Mats {
   const globals: Mats['globals'] = {
     uFur: { value: 0.8 },
     uShadowHard: { value: 1 },
+    uCastMode: { value: 0 },
     uNoiseK: { value: 1 },
     uLightModel: { value: 0 },
   };

@@ -164,6 +164,8 @@ function swap(
   }
   // 3. 新的摆件（同 build.ts 的摆件循环：位置贴地、朝向、缩放、updaters、挡路）
   b.root.updateMatrixWorld(true);
+  // 门诊楼的摆件跟着楼里的配色方案（build.ts 的 useFor）；建完换回默认
+  h.kit.useFor(b.def.id);
   for (const pr of next) {
     const { obj, kind } = h.kit.makeAsset(pr.a, pr.v ?? 0);
     obj.position.set(pr.x, pr.y ?? b.groundAt(pr.x, pr.z), pr.z);
@@ -184,6 +186,7 @@ function swap(
       if (sh) b.blocked.push(sh);
     }
   }
+  h.kit.useFor('');
   // 4. 正在台上的图：重建房间附近的导航
   if (h.play && h.curMap() === b)
     h.play.nav.setBlocked(b.blocked, {
