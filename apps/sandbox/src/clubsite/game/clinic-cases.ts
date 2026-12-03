@@ -1,130 +1,293 @@
-// 球员门诊的病例表（纯数据）。CLINIC-PLAY，取代穿线台 S6（docs/lab/2026-11-26-stier/clinic-play.md）。
-// 照《大脚怪》医生的一天（docs/design/research-sneaky-sasquatch-interaction.md 丙篇）：病人来说一句原话 → 你看（正面全身像）、
-// 带他去房间测（录像分析 / 体能 / 穿线间查拍子）→ 拿对东西给他（器材库的货架、穿线机、理疗床、一句话）→ 他当面一句 → 一张支票。
+// 球员门诊的病例表（纯数据）。
 //
-// 从 S6 的 13 个病例扩出来（手肘疼、出底线、震手、线老断 —— 原来的线索照旧，只是"问"变成"对话"、"看拍子"变成去穿线间"查拍子"、
-// "看挥拍"变成去录像室"录像"），加一组"打两局就喘"（体能室测心率才分得开）。"看"是新的：病人的正面全身像上看得出的东西
-// （揉手肘、指节发白、线起毛、断线、没有避震器、大汗、脸通红……）。
+// 分三段：
+//   一、**结构**（引擎只认这一段，换病例表不用动引擎）：查法 ProbeId（一样查法 = 一间房 + 一台机器）、治法 CureDef（保守 / 根治、诊费、要哪间房）、
+//       一个病例 CaseCore = 主诉、每样查法给的事实、对的治法（保守 / 根治 / 别的保守）、给错了的样子、简单 / 复杂、会不会回来、疗程、建了什么房更常来。
+//       谜的规矩（docs/design/clinic.md 第 4.2 节）写成对**任何病例表**都成立的检查：clinic-rules.ts 的 checkTable。
+//   二、**内容**：用户 2026-12-01 定的十个病例（五对长得像的）+ 急的"纸片人"（docs/lab/2026-12-01-clinic-demo/cases.md）。
+//       假医学（clinic.md 第 4.5 节）：不用真实的医学常识，搞怪、自洽，只靠四条门诊常识串起来（保守的会回来、改动作和手术断根；
+//       拍子有点像主人；X 光看得见多出来的东西；给错了不伤人、只会更怪）。
+//   三、**旧演出的词**（stages.ts、clubgame/portrait.ts、index.ts 还在用；INTEG 换成 looks.ts 以后删）。
 //
-// 设计（单测守着，clinic.test.ts）：
-//   - 每一样查法在每个症状里都至少有两个病例看着一样（单查一样永远分不全）；
-//   - 对话 + 看（不用走）在手肘疼、震手、线老断、喘各剩一对分不开的陷阱；出底线不用走就分得开；
-//   - 每组陷阱要去的房间不一样：手肘疼 = 穿线间查拍子（录像看着一样：都指节发白）、震手 = 录像室、喘 = 体能室、线老断 = 查拍子或录像都行；
-//   - 全测一遍一定分得出来。
-// 每个病例带一条经验（lesson）：见分晓以后老教练说的一句，写在理疗室的小黑板上（S6 的小黑板），玩家下次凭它判断。
+// 谜的形状（单测守着，clinic-rules.ts）：主诉 = 一对长得像的（头顶冒烟 / 老听见出界 / 拍子放不下来 / 胳膊画圈 / 打两局就瘫）。
+//   - 看（全身像）只看全身读得出的；推近那一处（耳朵、脸、胸口、手肘……）才看得清的是另一样查法 zoom（不用走，但得知道往哪看）。
+//   - 第 2 轮（用户定"混着来"）：**简单的病读得出就分得开**——瘫那一对（新球过敏 / 电量不足，两个都简单）原话一样，全身像一眼分得开。
+//     **复杂的病（开会、小裁判、肘里的球、拍子认主）和它那一对里的简单邻居是陷阱**：原话一样、全身像一样（只画这一对共有的样子）。
+//       出界、画圈：推近一处就分得开（耳朵的梯子 / 脸上的格子眼；手肘的网球 / 脸上转的眼睛），也可以去房间；
+//       冒烟、粘手：推近也没用，**要去房间**（冒烟：查拍子 / 后院 / X 光；粘手：查拍子 / 后院）。
+//     四组陷阱要去的房间不一样：没有哪一间房能把四组都分开。
+//   - X 光只看得见多出来的东西（开会的小人、耳朵里的小裁判、肘里的球），别的片子都是空的。
 
-/** 症状（病人的原话说的是哪一种） */
-export type Symptom = 'elbow' | 'long' | 'buzz' | 'snap' | 'gas';
-export const SYMPTOMS: readonly Symptom[] = ['elbow', 'long', 'buzz', 'snap', 'gas'];
-/** 带他去房间测：录像分析室（挥拍）/ 体能室（跑步机 + 心率）/ 穿线间（拍子放台上查） */
-export type Test = 'video' | 'fit' | 'check';
-export const TESTS: readonly Test[] = ['video', 'fit', 'check'];
-/** 查法：对话、看（正面全身像），加三个房间 */
-export type Probe = 'talk' | 'look' | Test;
-export const PROBES: readonly Probe[] = ['talk', 'look', 'video', 'fit', 'check'];
+// ═══ 一、结构（引擎认的） ═══════════════════════════════════════════════════════
 
-/** 器材库货架上的东西（器材手册上一行一样：东西、架子号、规格） */
-export type Item = 'string' | 'damp' | 'grip' | 'sleeve' | 'tape' | 'wrap' | 'ice' | 'salts' | 'towel';
-export const ITEMS: readonly Item[] = ['string', 'damp', 'grip', 'sleeve', 'tape', 'wrap', 'ice', 'salts', 'towel'];
-/** 架子号（同 clubvista/map-lobby.ts 的 SHELF：A 线 / 避震器 / 手胶，B 护肘 / 肌贴 / 护腕，C 冰袋 / 电解质 / 毛巾；1 = 上层） */
-export const SHELF: Record<Item, string> = {
-  string: 'A1',
-  damp: 'A2',
-  grip: 'A3',
-  sleeve: 'B1',
-  tape: 'B2',
-  wrap: 'B3',
-  ice: 'C1',
-  salts: 'C2',
-  towel: 'C3',
-};
-/** 手册上的规格（明码：东西本身的事实，不写治什么） */
-export const SPEC: Record<Item, string> = {
-  string: '12 米',
-  damp: '6 个',
-  grip: '0.6 毫米',
-  sleeve: 'M 号',
-  tape: '5 厘米',
-  wrap: '7 厘米',
-  ice: '2 袋',
-  salts: '500 毫升',
-  towel: '1 条',
+/**
+ * 能建的房间（clinic-build.ts 管价钱和楼层）：1F 两间空房三选二（影像室 / 小厨房 / 安静室），二楼手术室。
+ *   xray 影像室（X 光，手术的前一步）· kitchen 小厨房（自己做吃的保守药，比货架上的管得久）· quiet 安静室（开会 / 鹰眼 / 小裁判最管用的保守）· surgery 手术室
+ */
+export type RoomKind = 'xray' | 'surgery' | 'kitchen' | 'quiet';
+export const ROOM_KINDS: readonly RoomKind[] = ['xray', 'kitchen', 'quiet', 'surgery'];
+
+/**
+ * 查法（引擎认得的全部）：对话、看（正面全身像）、推近（全身像里点一处推近看）不用走；看他打球（后院）、跑步机（体能室）、查拍子（穿线间）开局就有；
+ * X 光要影像室。每样查法给一条事实（病例表里的键，演出层按键画 / 写字）
+ */
+export type ProbeId = 'talk' | 'look' | 'zoom' | 'video' | 'fit' | 'check' | 'xray';
+export const PROBE_IDS: readonly ProbeId[] = ['talk', 'look', 'zoom', 'video', 'fit', 'check', 'xray'];
+/** 不用走路、不用推近的两样（对话、看全身）："不走路能猜个大概" */
+export const WALK_FREE: readonly ProbeId[] = ['talk', 'look'];
+/** 再查一样（推近 + 几个房间）：平板说下一步时在这里面挑 */
+export type TestId = Exclude<ProbeId, 'talk' | 'look'>;
+export const TEST_IDS: readonly TestId[] = ['zoom', 'video', 'fit', 'check', 'xray'];
+/** 要带他去房间的几样（谜的规矩 3 只数房间：推近不算一间房） */
+export type RoomTest = Exclude<TestId, 'zoom'>;
+export const ROOM_TESTS: readonly RoomTest[] = ['video', 'fit', 'check', 'xray'];
+/** 查法要的房间：null = 开局就有 */
+export const PROBE_ROOM: Readonly<Record<ProbeId, RoomKind | null>> = {
+  talk: null,
+  look: null,
+  zoom: null,
+  video: null,
+  fit: null,
+  check: null,
+  xray: 'xray',
 };
 
-/** 给法：穿线机上改（降磅 / 加磅 / 换软线 / 换硬线）、装到拍子上（避震器、手胶）、交到他手上（货架上的东西）、去理疗床、说一句 */
-export type Give =
-  | 'lower'
-  | 'raise'
-  | 'soft'
-  | 'poly'
-  | 'damp'
+/** 治法的 id 由病例表的治法表（CURES）定 */
+export type CureId = string;
+/** 保守（当场好，便宜；病根还在的过几天回来）/ 根治（贵、要时间，不再犯同一个毛病） */
+export type CureKind = 'quick' | 'root';
+/**
+ * 怎么给：穿线机 / 装到拍子上 / 交到他手上 / 理疗床 / 说一句 / 后院改技术动作 / 手术台 /
+ * 小厨房做了递给他 / 带他进安静室关一会儿
+ */
+export type GiveHow = 'stringer' | 'racket' | 'hand' | 'bed' | 'say' | 'yard' | 'surgery' | 'kitchen' | 'quiet';
+/** 这样给之前这一位得先查过哪一样（外科医生不看片子不开刀："片子呢？"） */
+export const HOW_NEEDS: Readonly<Partial<Record<GiveHow, ProbeId>>> = { surgery: 'xray' };
+export interface CureDef {
+  id: CureId;
+  /** 名字（日志、复诊纸；不上按钮） */
+  name: string;
+  how: GiveHow;
+  kind: CureKind;
+  /** 东西 / 手艺的钱（加在诊费上；疗程的每一次都收） */
+  fee: number;
+  /** 要的房间（没建 = 圆环里不出这一格）；null = 开局就有 */
+  room: RoomKind | null;
+  /** 货架上的哪一样（递东西的那几样） */
+  item?: ShelfItem;
+  /** 给错了一定伤人，不管病例表里写没写（假医学：现在没有这样的，门诊常识 4"给错了不伤人"） */
+  risky?: boolean;
+  /**
+   * 用坏了的样子（第 4 轮，judge-r2"规则是读出来的"）：这一样管完了、他同一个毛病又犯了回来时，身上带着的那样用坏的东西
+   * （键；ART-3 照它在全身像上画，looks.ts 的 worn）。又犯了的人不再说"撑了几天"，让玩家看他身上的东西自己推。
+   * 每一样治法都有（根治没做成又回来的也有：松了的绷带、皱了的动作纸条……）。键的意思见 wornOf
+   */
+  worn: string;
+}
+
+/** 一个病例（引擎只读这些字段） */
+export interface CaseCore {
+  id: string;
+  /** 主诉：他来是因为哪一种毛病（一对长得像的共用一个）。同一主诉的病例互相是对手（谜就在这几个里猜） */
+  complaint: string;
+  /** 每样查法给的事实（键；一样的键 = 查着一样）。对话 = 原话，看 = 全身像，推近 = 推近才看清的，X 光 = 片子上的东西 */
+  facts: Readonly<Record<ProbeId, string>>;
+  /** 对的治法：保守的一样、根治的一样，至少有一样 */
+  quick?: CureId;
+  root?: CureId;
+  /** 别的保守治法（要别的房间 / 别的东西）→ 管几天（过几天同一个毛病回来） */
+  alt?: Readonly<Record<CureId, number>>;
+  /** 给错了的后果：给了这几样会把人弄伤（假医学里没有：门诊常识 4） */
+  harm?: readonly CureId[];
+  /** 给错了某一样以后他回来时的样子（键；looks.ts 画复诊的样子、复诊纸）。不填 = 只是"没好" */
+  worse?: Readonly<Record<CureId, string>>;
+  /** 简单（对话 + 看，或者再去一间房就分得开；保守 / 根治都便宜）/ 复杂（要 X 光或两三间房；根治要改动作 / 手术；一位顶两位的时间） */
+  complex: boolean;
+  /** 主保守治法（quick）治好以后过几天同一个毛病回来（不填 = 不回来） */
+  relapse?: number;
+  /** 根治是后院改动作时要来几次（疗程，2–3）；不填 = 1 次 */
+  sessions?: number;
+  /** 建了这几间房以后来得更常（"听说你们能开刀"） */
+  draws?: readonly RoomKind[];
+  /** 真正的原因（一句：复诊揭晓、日志） */
+  cause: string;
+  /** 经验（≤ 14 字，见分晓以后记在小黑板上） */
+  lesson: string;
+}
+
+/** 病例对不对：给的是它的保守、根治或别的保守里的一样 */
+export const isRight = (c: CaseCore, cure: CureId) => cure === c.quick || cure === c.root || (!!c.alt && cure in c.alt);
+/** 病例对的治法（主保守在前，根治，再别的保守） */
+export const rightCures = (c: CaseCore): CureId[] =>
+  [c.quick, c.root, ...Object.keys(c.alt ?? {})].filter((x): x is CureId => !!x);
+/** 这一样（对的保守）管几天：过几天同一个毛病回来；根治、不会回来的 = undefined */
+export function relapseOf(c: CaseCore, cure: CureId): number | undefined {
+  if (c.alt && cure in c.alt) return c.alt[cure];
+  if (cure === c.quick) return c.relapse;
+  return undefined;
+}
+
+// ═══ 二、内容（用户 2026-12-01 定的十个病例） ═══════════════════════════════════════
+
+/** 器材库里的东西：A 拍子用的、B 戴的、C 吃的、冰柜、墙上（急的才用） */
+export type ShelfItem =
   | 'grip'
-  | 'sleeve'
-  | 'tape'
-  | 'wrap'
-  | 'ice'
-  | 'salts'
-  | 'towel'
-  | 'physio'
-  | 'lesson'
-  | 'rest';
-export const GIVES: readonly Give[] = [
-  'lower',
-  'raise',
-  'soft',
-  'poly',
-  'damp',
+  | 'cover'
+  | 'top'
+  | 'plugs'
+  | 'shades'
+  | 'mask'
+  | 'cookie'
+  | 'banana'
+  | 'icecover'
+  | 'pump';
+export const SHELF_ITEMS: readonly ShelfItem[] = [
   'grip',
-  'sleeve',
-  'tape',
-  'wrap',
-  'ice',
-  'salts',
-  'towel',
-  'physio',
-  'lesson',
-  'rest',
+  'cover',
+  'top',
+  'plugs',
+  'shades',
+  'mask',
+  'cookie',
+  'banana',
+  'icecover',
+  'pump',
 ];
-export type GiveHow = 'stringer' | 'racket' | 'hand' | 'bed' | 'say';
-export const GIVE_HOW: Record<Give, GiveHow> = {
-  lower: 'stringer',
-  raise: 'stringer',
-  soft: 'stringer',
-  poly: 'stringer',
-  damp: 'racket',
-  grip: 'racket',
-  sleeve: 'hand',
-  tape: 'hand',
-  wrap: 'hand',
-  ice: 'hand',
-  salts: 'hand',
-  towel: 'hand',
-  physio: 'bed',
-  lesson: 'say',
-  rest: 'say',
+/** 器材手册上一行一样：东西、在哪、规格（明码：东西本身的事实，不写治什么） */
+export const SHELF: Record<ShelfItem, string> = {
+  grip: 'A1',
+  cover: 'A2',
+  top: 'A3',
+  plugs: 'B1',
+  shades: 'B2',
+  mask: 'B3',
+  cookie: 'C1',
+  banana: 'C2',
+  icecover: '冰柜',
+  pump: '墙上',
 };
-/** 货架上的东西 → 给法（线卷不是一种给法：线在穿线间的线架上换） */
-export const GIVE_OF_ITEM: Partial<Record<Item, Give>> = {
-  damp: 'damp',
-  grip: 'grip',
-  sleeve: 'sleeve',
-  tape: 'tape',
-  wrap: 'wrap',
-  ice: 'ice',
-  salts: 'salts',
-  towel: 'towel',
+export const SPEC: Record<ShelfItem, string> = {
+  grip: '0.6 毫米',
+  cover: '均码',
+  top: '逆时针',
+  plugs: '一对',
+  shades: '不回放',
+  mask: '防绒',
+  cookie: '网球纹',
+  banana: '220 伏',
+  icecover: '−18 ℃',
+  pump: '8 个气压',
 };
 
-/** 对话：他的原话里说的时间（演出层按 id 挑字） */
-export type TalkClue = 'week' | 'month' | 'recent' | 'sudden' | 'while' | 'practice' | 'fresh' | 'today';
-/** 看（正面全身像）：看得出的样子 */
-export type LookTell = 'rub' | 'knuckle' | 'fray' | 'none' | 'nodamp' | 'snapped' | 'sweat' | 'red';
-/** 录像：慢放看到的挥拍 */
-export type SwingClue = 'shake' | 'clench' | 'float' | 'brush' | 'ok' | 'frame';
-/** 体能：跑步机 + 心率线 */
-export type FitClue = 'steady' | 'drift' | 'spike';
+/**
+ * 诊费（看了就收，理疗、说一句也收）：简单的 50、复杂的 80（复杂的一位顶两位的时间）。支票 = 诊费 + 东西 / 手艺的钱（CureDef.fee）。
+ * 第 3 轮（judge-r1 的修改单"钱放进同一个量级"）：一位 100–300——简单 + 货架上的 / 理疗床 / 一句话 100–120，复杂 + 保守 130–140，
+ * 小厨房 / 安静室 130–180，换手胶 120，后院一次课 130–160（疗程每次都收），手术 300；房间 800–1200、二楼 1500（clinic-build.ts）。熟练第 2 档诊费 ×1.5。
+ */
+export const BASE_FEE = 50;
+export const COMPLEX_FEE = 80;
+/** 这一位的诊费 */
+export const visitFee = (c: { complex: boolean }) => (c.complex ? COMPLEX_FEE : BASE_FEE);
+/**
+ * demo 里保守治疗管几天（第 3 轮：固定 2 天回来"又犯"，3 天的 demo 里碰得到）；小厨房 / 安静室的"管得久"= 4 天；
+ * 理疗床冰敷当场好、管得短 = 1 天
+ */
+export const QUICK_DAYS = 2;
+export const LONG_DAYS = 4;
+export const SHORT_DAYS = 1;
 
-/** 拍子上查得到的（穿线间：磅数、线、线的样子、握把、避震器、拍框） */
+/** 治法表（CURES 的 id 就是给法） */
+export const CURES: readonly CureDef[] = [
+  // A 架：拍子用的
+  { id: 'grip', name: '换新手胶', how: 'stringer', kind: 'root', fee: 70, room: null, item: 'grip', worn: 'grip-peel' },
+  { id: 'cover', name: '新拍套', how: 'racket', kind: 'quick', fee: 50, room: null, item: 'cover', worn: 'cover-flat' },
+  { id: 'top', name: '倒转陀螺', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'top', worn: 'top-stuck' },
+  // B 架：戴的
+  { id: 'plugs', name: '耳塞', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'plugs', worn: 'plugs-wet' },
+  {
+    id: 'shades',
+    name: '不回放墨镜',
+    how: 'hand',
+    kind: 'quick',
+    fee: 60,
+    room: null,
+    item: 'shades',
+    worn: 'shades-cracked',
+  },
+  { id: 'mask', name: '防绒口罩', how: 'hand', kind: 'quick', fee: 50, room: null, item: 'mask', worn: 'mask-fuzzed' },
+  // C 架：吃的
+  {
+    id: 'cookie',
+    name: '饼干',
+    how: 'hand',
+    kind: 'quick',
+    fee: 50,
+    room: null,
+    item: 'cookie',
+    worn: 'cookie-crumbs',
+  },
+  {
+    id: 'banana',
+    name: '闪电香蕉',
+    how: 'hand',
+    kind: 'quick',
+    fee: 50,
+    room: null,
+    item: 'banana',
+    worn: 'banana-peel',
+  },
+  // 冰柜
+  {
+    id: 'icecover',
+    name: '冰镇拍套',
+    how: 'hand',
+    kind: 'quick',
+    fee: 60,
+    room: null,
+    item: 'icecover',
+    worn: 'icecover-puddle',
+  },
+  // 理疗床
+  { id: 'icepack', name: '理疗床冰敷', how: 'bed', kind: 'quick', fee: 50, room: null, worn: 'icepack-soft' },
+  { id: 'pat', name: '倒着拍拍背', how: 'bed', kind: 'quick', fee: 50, room: null, worn: 'pat-handprint' },
+  // 后院改动作（疗程：每一次都收）、说一句、手术
+  { id: 'lesson', name: '后院上课', how: 'yard', kind: 'root', fee: 80, room: null, worn: 'lesson-note' },
+  { id: 'bedtime', name: '"抱着拍子睡"', how: 'say', kind: 'root', fee: 50, room: null, worn: 'phone-cheek' },
+  { id: 'surgery', name: '手术', how: 'surgery', kind: 'root', fee: 220, room: 'surgery', worn: 'bandage-loose' },
+  // 小厨房（自己做，比货架上的管得久，不用货架上那一样）
+  { id: 'lemonade', name: '冰镇柠檬水', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen', worn: 'lemon-cup' },
+  {
+    id: 'homebanana',
+    name: '现做闪电香蕉',
+    how: 'kitchen',
+    kind: 'quick',
+    fee: 80,
+    room: 'kitchen',
+    worn: 'foil-peel',
+  },
+  { id: 'homecookie', name: '现烤饼干', how: 'kitchen', kind: 'quick', fee: 80, room: 'kitchen', worn: 'cookie-bag' },
+  // 安静室（关一会儿：小人睡着了、裁判下班了）
+  { id: 'quiet', name: '安静室', how: 'quiet', kind: 'quick', fee: 100, room: 'quiet', worn: 'quiet-tag' },
+];
+export const CURE_BY_ID: Readonly<Record<CureId, CureDef>> = Object.fromEntries(CURES.map((c) => [c.id, c]));
+/**
+ * 又犯了回来时他身上那样用坏的东西（键，见 CureDef.worn；ART-3 画、PLAY-3 接 return / arrive 事件的 worn）：
+ *   cover-flat 瘪了的拍套 · top-stuck 倒着转不动的陀螺 · plugs-wet 湿了的耳塞 · shades-cracked 裂了的不回放墨镜 ·
+ *   mask-fuzzed 绒毛钻透、起了球的口罩 · cookie-crumbs 掉了一半的饼干渣 · banana-peel 口袋上挂的香蕉皮 ·
+ *   icecover-puddle 化成一滩水的冰镇拍套 · icepack-soft 化软了的冰袋 · pat-handprint 背上淡了的倒着的手印 ·
+ *   lemon-cup 喝空了、吸管咬扁的柠檬水杯 · foil-peel 锡纸包着的香蕉皮 · cookie-bag 空了的饼干纸袋 · quiet-tag 歪了的安静室"嘘"挂牌；
+ *   根治没做成又回来的：grip-peel 翘起来的新手胶 · lesson-note 皱了的动作纸条 · phone-cheek 脸上压出的手机印 · bandage-loose 松了的绷带
+ */
+export const wornOf = (cure: CureId): string | undefined => CURE_BY_ID[cure]?.worn;
+/** 货架上的东西 → 给法 */
+export const CURE_OF_ITEM: Partial<Record<ShelfItem, CureId>> = Object.fromEntries(
+  CURES.filter((c) => c.item).map((c) => [c.item, c.id]),
+);
+
+/** 拍子的怪样子（拍子有点像主人：门诊常识 2）：拍线烤焦卷着 / 手胶滴蜂蜜 + 一只蜜蜂 / 拍子在哭 / 全是新球绒毛 */
+export type RacketOdd = 'burnt' | 'honey' | 'cry' | 'fluff';
+
+/** 拍子上查得到的（穿线间：磅数、线、线的样子、握把、避震器、拍框、怪样子） */
 export interface RacketFacts {
   lbs: number;
   str: 'poly' | 'multi';
@@ -132,297 +295,329 @@ export interface RacketFacts {
   grip: 'ok' | 'small';
   damp: boolean;
   frame: 'ok' | 'scuffed';
+  /** 拍子跟着主人怪（没有 = 正常的拍子） */
+  odd?: RacketOdd;
 }
 
-/** 磅数的读法：≥ 58 偏紧，≤ 47 偏松（只用来比较两把拍子"查着一不一样"，不写在任何界面上） */
-export const LBS_HIGH = 58;
-export const LBS_LOW = 47;
-const lbsMark = (lbs: number) => (lbs >= LBS_HIGH ? 'high' : lbs <= LBS_LOW ? 'low' : 'ok');
-export function racketLook(r: RacketFacts): string {
-  return [lbsMark(r.lbs), r.str, r.wear, r.grip, r.damp ? 'd' : 'nd', r.frame].join('|');
-}
-
-export interface CaseDef {
-  id: string;
-  symptom: Symptom;
-  /** 对的给法 */
-  cure: Give;
-  talk: TalkClue;
-  look: LookTell;
-  video: SwingClue;
-  fit: FitClue;
+/** 一个病例：结构那一段 + 名字和他的拍子 */
+export interface CaseDef extends CaseCore {
+  /** 病名（日志、cases-art.md；不上界面：第 0 条） */
+  name: string;
+  /** 他的拍子（查拍子那一幕、全身像手里那把） */
   racket: RacketFacts;
-  /** 真正的原因（一句：复诊揭晓、老教练第二天的回话、日志、平板最后说的） */
-  cause: string;
-  /** 经验（≤ 14 字，见分晓以后记在小黑板上）：看到的事实 → 该怎么给 */
-  lesson: string;
-  /** 给了会把人弄伤的给法（他回来更糟、俱乐部赔一笔）——按钮上不写，吃过一次就记住 */
-  harm?: readonly Give[];
 }
 
-const R = (
-  lbs: number,
-  str: RacketFacts['str'],
-  wear: RacketFacts['wear'],
-  o: Partial<RacketFacts> = {},
-): RacketFacts => ({ lbs, str, wear, grip: 'ok', damp: true, frame: 'ok', ...o });
-/** 喘的那几位：拍子、挥拍都正常 */
-const FINE = R(55, 'multi', 'new');
+/** 拍子都差不多（门诊的病不在磅数上），怪不怪看 odd */
+const R = (odd?: RacketOdd, o: Partial<RacketFacts> = {}): RacketFacts => ({
+  lbs: 54,
+  str: 'multi',
+  wear: 'new',
+  grip: 'ok',
+  damp: true,
+  frame: 'ok',
+  ...(odd ? { odd } : {}),
+  ...o,
+});
 
+/**
+ * 十个病例（五对）。facts 的键（演出层按键画 / 写字，looks.ts 和 text.ts 有对照）：
+ *   talk 原话 · look 全身像读得出的 · zoom 推近才看清的（none = 推近也没多看出什么）· video 后院看他打球 ·
+ *   fit 跑步机 · check 查拍子 · xray 片子（clear = 没东西）
+ */
 export const CASES: readonly CaseDef[] = [
-  // ── 手肘疼（四种）：对话 = 一礼拜 {紧, 握把, 伤} / 快一月 {手腕}；看 = 揉手肘 {紧, 手腕} / 指节发白 {握把, 伤}；
-  //    陷阱 {握把, 伤}：录像都是指节发白 → 分不开；查拍子 = 2 号把 / 61 磅 → 分开 ──
+  // ── 第一对：头顶冒烟（陷阱：原话一样、全身一样、推近也一样；查拍子 / 后院 / X 光分得开） ──
   {
-    id: 'elbow-tight',
-    symptom: 'elbow',
-    cure: 'lower',
-    talk: 'week',
-    look: 'rub',
-    video: 'shake',
-    fit: 'steady',
-    racket: R(63, 'poly', 'new'),
-    cause: '线穿得太紧，震到手肘',
-    lesson: '60 磅往上又揉手肘：降磅',
+    id: 'overheat',
+    name: '发球过热',
+    complaint: 'smoke',
+    facts: {
+      talk: 'smoke',
+      look: 'smoke',
+      zoom: 'none',
+      video: 'sparks',
+      fit: 'ok',
+      check: 'burnt',
+      xray: 'clear',
+    },
+    quick: 'icecover',
+    alt: { icepack: SHORT_DAYS, lemonade: LONG_DAYS },
+    root: 'lesson',
+    relapse: QUICK_DAYS,
+    sessions: 2,
+    worse: { banana: 'kettle' },
+    complex: false,
+    draws: ['kitchen'],
+    racket: R('burnt', { str: 'poly' }),
+    cause: '发球的劲儿刹不住，把手烧热了',
+    lesson: '冒烟、手发红：先冰一冰',
   },
   {
-    id: 'elbow-grip',
-    symptom: 'elbow',
-    cure: 'grip',
-    talk: 'week',
-    look: 'knuckle',
-    video: 'clench',
-    fit: 'steady',
-    racket: R(54, 'multi', 'new', { grip: 'small' }),
-    cause: '握把小了一号，越握越紧',
-    lesson: '指节发白、2 号把：缠手胶',
+    id: 'meeting',
+    name: '脑子里在开会',
+    complaint: 'smoke',
+    facts: {
+      talk: 'smoke',
+      look: 'smoke',
+      zoom: 'none',
+      video: 'freeze',
+      fit: 'ok',
+      check: 'ok',
+      xray: 'meeting',
+    },
+    quick: 'plugs',
+    alt: { quiet: LONG_DAYS },
+    root: 'surgery',
+    relapse: QUICK_DAYS,
+    worse: { lesson: 'cloud' },
+    complex: true,
+    draws: ['surgery', 'quiet'],
+    racket: R(),
+    cause: '脑袋里坐了三个小人在开会',
+    lesson: '冒烟、耳朵里吵：塞耳塞',
+  },
+  // ── 第二对：老听见"出界！"（陷阱：原话一样、全身一样；推近耳朵 / 脸、后院、X 光分得开） ──
+  {
+    id: 'referee',
+    name: '耳朵里住了个小裁判',
+    complaint: 'out',
+    facts: { talk: 'out', look: 'listen', zoom: 'ladder', video: 'ears', fit: 'ok', check: 'ok', xray: 'referee' },
+    quick: 'cookie',
+    alt: { homecookie: LONG_DAYS, quiet: LONG_DAYS },
+    root: 'surgery',
+    relapse: QUICK_DAYS,
+    worse: { shades: 'refShades' },
+    complex: true,
+    draws: ['surgery', 'quiet'],
+    racket: R(),
+    cause: '耳道里搭了把裁判椅，住了个小裁判',
+    lesson: '耳朵口有梯子：饼干引出来',
   },
   {
-    id: 'elbow-wrist',
-    symptom: 'elbow',
-    cure: 'lesson',
-    talk: 'month',
-    look: 'rub',
-    video: 'shake',
-    fit: 'steady',
-    racket: R(55, 'poly', 'old'),
-    cause: '单反全靠手腕甩，动作的毛病',
-    lesson: '疼了快一个月：去上课',
+    id: 'hawkeye',
+    name: '鹰眼焦虑',
+    complaint: 'out',
+    facts: {
+      talk: 'out',
+      look: 'listen',
+      zoom: 'checker',
+      video: 'replay',
+      fit: 'ok',
+      check: 'ok',
+      xray: 'clear',
+    },
+    quick: 'shades',
+    alt: { quiet: LONG_DAYS },
+    root: 'lesson',
+    relapse: QUICK_DAYS,
+    sessions: 2,
+    worse: { surgery: 'empty' },
+    complex: false,
+    draws: ['quiet'],
+    racket: R(),
+    cause: '回放看多了，眼睛自己在回放',
+    lesson: '格子眼：不回放墨镜',
   },
-  // 陷阱：真伤了的人也指节发白、拍子也偏紧；对的是理疗（不收器材钱），开成上课、加磅、硬线会伤得更重
+  // ── 第三对：拍子放不下来（陷阱：原话一样、全身一样、推近也一样；查拍子 / 后院分得开：拍子有点像主人） ──
   {
-    id: 'elbow-hurt',
-    symptom: 'elbow',
-    cure: 'physio',
-    talk: 'week',
-    look: 'knuckle',
-    video: 'clench',
-    fit: 'steady',
-    racket: R(61, 'poly', 'new'),
-    cause: '肌腱伤了，拍子帮不上',
-    lesson: '指节发白、3 号把：去理疗床',
-    harm: ['lesson', 'raise', 'poly'],
-  },
-  // ── 球老出底线（三种）：对话 + 看就分得开（不用走） ──
-  {
-    id: 'long-dead',
-    symptom: 'long',
-    cure: 'raise',
-    talk: 'while',
-    look: 'fray',
-    video: 'float',
-    fit: 'steady',
-    racket: R(44, 'multi', 'fray'),
-    cause: '线松了、起毛，球弹出去没准',
-    lesson: '线起毛、四十几磅：加磅',
-  },
-  {
-    id: 'long-soft',
-    symptom: 'long',
-    cure: 'poly',
-    talk: 'recent',
-    look: 'none',
-    video: 'brush',
-    fit: 'steady',
-    racket: R(52, 'multi', 'new'),
-    cause: '挥得猛还用软线，球压不住',
-    lesson: '最近才出底线：换硬线',
+    id: 'honey',
+    name: '蜂蜜手胶',
+    complaint: 'stuck',
+    facts: {
+      talk: 'morning',
+      look: 'stuck',
+      zoom: 'none',
+      video: 'shakeoff',
+      fit: 'ok',
+      check: 'honey',
+      xray: 'clear',
+    },
+    root: 'grip',
+    worse: { icecover: 'frozen' },
+    complex: false,
+    racket: R('honey'),
+    cause: '手胶在往外冒蜂蜜',
+    lesson: '手指缝亮晶晶：换手胶',
   },
   {
-    id: 'long-open',
-    symptom: 'long',
-    cure: 'lesson',
-    talk: 'while',
-    look: 'none',
-    video: 'float',
-    fit: 'steady',
-    racket: R(53, 'multi', 'new'),
-    cause: '拍面打开托着打，动作的毛病',
-    lesson: '线是新的球还飘：去上课',
+    id: 'clingy',
+    name: '拍子认主',
+    complaint: 'stuck',
+    facts: {
+      talk: 'morning',
+      look: 'stuck',
+      zoom: 'none',
+      video: 'dragged',
+      fit: 'ok',
+      check: 'crying',
+      xray: 'clear',
+    },
+    quick: 'cover',
+    root: 'lesson',
+    relapse: QUICK_DAYS,
+    sessions: 3,
+    worse: { grip: 'glued' },
+    complex: true,
+    racket: R('cry'),
+    cause: '拍子舍不得他',
+    lesson: '拍框上有脸：给它个拍套',
   },
-  // ── 拍子震手（三种）：陷阱 {避震器掉了, 老擦框}：对话、看、查拍子都一样（都没有避震器）；录像 = 挥得顺 / 擦框 → 分开 ──
+  // ── 第四对：右胳膊停不下来地画圈（陷阱：原话一样、全身一样；推近手肘 / 脸、跑步机、X 光分得开） ──
   {
-    id: 'buzz-damp',
-    symptom: 'buzz',
-    cure: 'damp',
-    talk: 'sudden',
-    look: 'nodamp',
-    video: 'ok',
-    fit: 'steady',
-    racket: R(55, 'multi', 'new', { damp: false }),
-    cause: '避震器掉了',
-    lesson: '挥得顺、没避震器：补一个',
-  },
-  {
-    id: 'buzz-dead',
-    symptom: 'buzz',
-    cure: 'soft',
-    talk: 'while',
-    look: 'none',
-    video: 'ok',
-    fit: 'steady',
-    racket: R(49, 'poly', 'old'),
-    cause: '硬线打死了，又硬又震',
-    lesson: '硬线发灰了：换软线',
-  },
-  {
-    id: 'buzz-frame',
-    symptom: 'buzz',
-    cure: 'lesson',
-    talk: 'sudden',
-    look: 'nodamp',
-    video: 'frame',
-    fit: 'steady',
-    racket: R(55, 'multi', 'new', { damp: false }),
-    cause: '老打在拍框上，不是拍子的事',
-    lesson: '录像里老擦框：去上课',
-  },
-  // ── 线老断（三种）：看都是断线；陷阱 {软线磨断, 擦框}：查拍子（断在中间 / 断在边上）、录像（拍头快 / 擦框）都分得开 ──
-  {
-    id: 'snap-spin',
-    symptom: 'snap',
-    cure: 'poly',
-    talk: 'practice',
-    look: 'snapped',
-    video: 'brush',
-    fit: 'steady',
-    racket: R(53, 'multi', 'snapMid'),
-    cause: '刷上旋太猛，软线磨断了',
-    lesson: '软线断在中间：换硬线',
+    id: 'topspin',
+    name: '上旋过量',
+    complaint: 'circle',
+    facts: {
+      talk: 'circle',
+      look: 'circle',
+      zoom: 'spin',
+      video: 'orbit',
+      fit: 'spinrun',
+      check: 'ok',
+      xray: 'clear',
+    },
+    quick: 'top',
+    root: 'lesson',
+    relapse: QUICK_DAYS,
+    sessions: 2,
+    worse: { pat: 'float' },
+    complex: false,
+    racket: R(undefined, { str: 'poly' }),
+    cause: '上旋拉得太多，胳膊自己转起来了',
+    lesson: '眼睛跟着转：倒转陀螺',
   },
   {
-    id: 'snap-tight',
-    symptom: 'snap',
-    cure: 'lower',
-    talk: 'fresh',
-    look: 'snapped',
-    video: 'brush',
-    fit: 'steady',
-    racket: R(64, 'poly', 'snapEdge'),
-    cause: '穿得太紧，线在边上崩了',
-    lesson: '刚穿就断：降磅',
+    id: 'elbowball',
+    name: '肘里卡了颗球',
+    complaint: 'circle',
+    facts: {
+      talk: 'circle',
+      look: 'circle',
+      zoom: 'ball',
+      video: 'orbit',
+      fit: 'ok',
+      check: 'ok',
+      xray: 'ball',
+    },
+    quick: 'pat',
+    root: 'surgery',
+    relapse: QUICK_DAYS,
+    worse: { top: 'propeller' },
+    complex: true,
+    draws: ['surgery'],
+    racket: R(),
+    cause: '一颗网球钻进手肘里还在弹',
+    lesson: '手肘一跳一跳：倒着拍背',
+  },
+  // ── 第五对：打两局就瘫（两个都简单：原话一样，全身像一眼分得开——红鼻头 + 绒疹 / 胸口的电池） ──
+  {
+    id: 'fuzz',
+    name: '新球过敏',
+    complaint: 'drain',
+    facts: {
+      talk: 'drain',
+      look: 'nose-fuzz',
+      zoom: 'none',
+      video: 'droop',
+      fit: 'sneeze',
+      check: 'fluff',
+      xray: 'clear',
+    },
+    quick: 'mask',
+    root: 'lesson',
+    relapse: QUICK_DAYS,
+    sessions: 3,
+    worse: { banana: 'fluffFloor' },
+    complex: false,
+    racket: R('fluff'),
+    cause: '一闻新球的绒毛就没劲',
+    lesson: '鼻子红、起黄疹：戴口罩',
   },
   {
-    id: 'snap-frame',
-    symptom: 'snap',
-    cure: 'lesson',
-    talk: 'practice',
-    look: 'snapped',
-    video: 'frame',
-    fit: 'steady',
-    racket: R(61, 'poly', 'snapEdge'),
-    cause: '老打在拍框边上，线磨断的',
-    lesson: '擦框的断在边上：去上课',
-  },
-  // ── 打两局就喘（三种）：陷阱 {脱水, 体能差}：对话（一直这样）、看（大汗）一样；体能室的心率线 = 一直往上漂 / 一跑就蹿上去 → 分开 ──
-  {
-    id: 'gas-dry',
-    symptom: 'gas',
-    cure: 'salts',
-    talk: 'while',
-    look: 'sweat',
-    video: 'ok',
-    fit: 'drift',
-    racket: FINE,
-    cause: '出汗太多，光喝水补不回来',
-    lesson: '大汗、心率一直往上漂：电解质',
-  },
-  {
-    id: 'gas-heat',
-    symptom: 'gas',
-    cure: 'ice',
-    talk: 'today',
-    look: 'red',
-    video: 'ok',
-    fit: 'drift',
-    racket: FINE,
-    cause: '今天热着了，身上散不出热',
-    lesson: '脸通红：先冰袋',
-    harm: ['lesson'],
-  },
-  {
-    id: 'gas-unfit',
-    symptom: 'gas',
-    cure: 'lesson',
-    talk: 'while',
-    look: 'sweat',
-    video: 'ok',
-    fit: 'spike',
-    racket: FINE,
-    cause: '底子薄，一跑心率就顶上去',
-    lesson: '一跑心率就冲上去：去上体能课',
+    id: 'battery',
+    name: '电量不足',
+    complaint: 'drain',
+    facts: {
+      talk: 'drain',
+      look: 'battery',
+      zoom: 'none',
+      video: 'droop',
+      fit: 'lowbatt',
+      check: 'ok',
+      xray: 'clear',
+    },
+    quick: 'banana',
+    alt: { homebanana: LONG_DAYS },
+    root: 'bedtime',
+    relapse: QUICK_DAYS,
+    worse: { mask: 'puddle' },
+    complex: false,
+    draws: ['kitchen'],
+    racket: R(),
+    cause: '晚上抱着手机睡，没充上电',
+    lesson: '胸口闪红灯：闪电香蕉',
   },
 ];
 
 export const CASE_BY_ID: Readonly<Record<string, CaseDef>> = Object.fromEntries(CASES.map((c) => [c.id, c]));
+/** 主诉（一对长得像的）的 id，按表里的先后 */
+export const COMPLAINTS: readonly string[] = [...new Set(CASES.map((c) => c.complaint))];
 
 /** 一个病例某一样查法看到的（比较用的键） */
-export function probeKey(c: CaseDef, p: Probe): string {
-  switch (p) {
-    case 'talk':
-      return c.talk;
-    case 'look':
-      return c.look;
-    case 'video':
-      return c.video;
-    case 'fit':
-      return c.fit;
-    case 'check':
-      return racketLook(c.racket);
-  }
+export function probeKey(c: CaseCore, p: ProbeId): string {
+  return c.facts[p];
 }
 
-// ── 急的：场边有人中暑 / 抽筋（头上一条在掉的体力条）：拿冰袋 + 电解质，赶在条掉光以前 ──
-export type UrgentKind = 'heat' | 'cramp';
+/** 这一次来查得到的拍子（磅数有 ±1 的出入）。演出层画拍子用 */
+export function racketFor(c: CaseDef, r: () => number): RacketFacts {
+  return { ...c.racket, lbs: c.racket.lbs + Math.floor(r() * 3) - 1 };
+}
+
+// ── 急的：被一记大力发球砸成纸片人，卷成一卷扛进来（头上一条在掉的条）：拿打气筒打回来 + 理疗床上拍一拍抖平 ──
+/** 急的那几步：货架上的东西或者理疗床 */
+export type AidStep = Item | 'bed';
 export interface UrgentDef {
   kind: UrgentKind;
-  /** 要给的两样（都给到才算） */
-  needs: readonly Item[];
+  /** 要做的几步（都做到才算；flat 按先后：先打气再拍平） */
+  needs: readonly AidStep[];
   /** 条从满到空多少游戏分钟（≈ 真实秒） */
   minutes: number;
+  /** 要按先后做 */
+  ordered?: boolean;
 }
 export const URGENT: Record<UrgentKind, UrgentDef> = {
+  flat: { kind: 'flat', needs: ['pump', 'bed'], minutes: 150, ordered: true },
+  // 旧的两种（INTEG 换掉旧演出以后删）：现在不会来
   heat: { kind: 'heat', needs: ['ice', 'salts'], minutes: 150 },
   cramp: { kind: 'cramp', needs: ['salts', 'ice'], minutes: 150 },
 };
 
-// ── 钱：每一位一张支票（诊费 + 东西的钱），要拿去存了才变成俱乐部的钱 ──
-/** 诊费（看了就收，理疗、回家歇着也收） */
-export const BASE_FEE = 20;
-/** 东西 / 手艺的钱（上课最贵：开贵的是个诱惑） */
-export const GIVE_FEE: Record<Give, number> = {
-  lower: 45,
-  raise: 45,
-  soft: 45,
-  poly: 45,
-  damp: 8,
-  grip: 20,
-  sleeve: 25,
-  tape: 15,
-  wrap: 12,
-  ice: 10,
-  salts: 12,
-  towel: 5,
-  physio: 0,
-  lesson: 60,
-  rest: 0,
-};
+// ═══ 三、旧演出的词（stages.ts、clubgame/portrait.ts、clubgame/clinic/index.ts 还在用；INTEG 换成 looks.ts 以后删） ═══
+
+/** @deprecated 急的种类：现在只来 flat（纸片人）；heat / cramp 是旧演出认得的 */
+export type UrgentKind = 'flat' | 'heat' | 'cramp';
+/** @deprecated 旧货架上的九样（旧的货架那一幕还摆着它们） */
+export type OldItem = 'string' | 'damp' | 'grip' | 'sleeve' | 'tape' | 'wrap' | 'ice' | 'salts' | 'towel';
+/** 东西：新货架上的（ShelfItem）+ 旧演出认得的 */
+export type Item = ShelfItem | OldItem;
+/** 器材手册上列的（新货架上的；打气筒在墙上） */
+export const ITEMS: readonly ShelfItem[] = SHELF_ITEMS;
+/** @deprecated 同 CURE_OF_ITEM（旧演出的名字） */
+export const GIVE_OF_ITEM: Partial<Record<Item, CureId>> = CURE_OF_ITEM;
+/** @deprecated 给法 = 治法 id */
+export type Give = CureId;
+export const GIVES: readonly CureId[] = CURES.map((c) => c.id);
+export const isGive = (x: string): x is Give => x in CURE_BY_ID;
+export const GIVE_HOW: Readonly<Record<CureId, GiveHow>> = Object.fromEntries(CURES.map((c) => [c.id, c.how]));
+export const GIVE_FEE: Readonly<Record<CureId, number>> = Object.fromEntries(CURES.map((c) => [c.id, c.fee]));
+/** @deprecated 旧演出认得的三个房间（录像 / 体能 / 查拍子）。新代码用 RoomTest */
+export type Test = 'video' | 'fit' | 'check';
+export const TESTS: readonly Test[] = ['video', 'fit', 'check'];
+/** @deprecated 旧演出认得的五样查法。新代码用 ProbeId */
+export type Probe = 'talk' | 'look' | Test;
+export const PROBES: readonly Probe[] = ['talk', 'look', 'video', 'fit', 'check'];
+/** @deprecated 旧全身像的线索（clubgame/portrait.ts 的 clinicClues 认得的）；新的看 looks.ts */
+export type LookTell = 'rub' | 'knuckle' | 'fray' | 'none' | 'nodamp' | 'snapped' | 'sweat' | 'red';
+/** @deprecated 旧录像那一幕认得的挥拍 */
+export type SwingClue = 'shake' | 'clench' | 'float' | 'brush' | 'ok' | 'frame';
+/** @deprecated 旧跑步机那一幕认得的心率线 */
+export type FitClue = 'steady' | 'drift' | 'spike';

@@ -41,7 +41,7 @@ const TEETH = 0xfffaf2;
 const SWEAT: Ramp3 = [0xd8f6ff, 0x9ad4f4, 0x5a8ac0];
 
 /** 椭球表面上 (x, y)（相对头中心）那一点、法线朝外的摆放矩阵；lift = 沿法线往外 */
-function onHead(x: number, y: number, lift = 0): THREE.Matrix4 {
+export function onHead(x: number, y: number, lift = 0): THREE.Matrix4 {
   const [rx, ry, rz] = HR;
   const k = Math.max(0.02, 1 - (x / rx) ** 2 - (y / ry) ** 2);
   const z = rz * Math.sqrt(k);
@@ -106,7 +106,17 @@ export interface Head {
   wetHair(on: boolean): void;
   /** 头发的材质（湿了换）、皮肤材质 */
   mats: { skin: Mat; hair: Mat };
+  /** 藏起表情的眼睛（换成线索自己画的眼睛：格子眼、转圈的眼） */
+  hideEyes(on: boolean): void;
 }
+
+/** 眼睛的位置（相对头中心）：x = ±EYE_X，y = EYE_Y */
+export const EYE_X = 0.085;
+export const EYE_Y = -0.015;
+/** 鼻头（头组坐标） */
+export const NOSE = V(0, HC.y - 0.055, HR[2] * 0.95);
+/** 右耳（头组坐标；人物的右 = −x） */
+export const EAR_R = V(-0.205, HC.y - 0.02, -0.005);
 
 export function buildHead(k: PKit, look: CastLook, o: { kid?: boolean } = {}): Head {
   const group = new THREE.Group();
@@ -553,8 +563,12 @@ export function buildHead(k: PKit, look: CastLook, o: { kid?: boolean } = {}): H
   group.add(flushG);
 
   let now: Expr = 'calm';
+  let eyesOff = false;
   const set = (e: Expr) => {
-    for (const [k2, s] of sets) s.g.visible = k2 === e;
+    for (const [k2, s] of sets) {
+      s.g.visible = k2 === e;
+      for (const eg of s.eyes) eg.visible = !eyesOff;
+    }
     now = e;
   };
   set('calm');
@@ -584,6 +598,10 @@ export function buildHead(k: PKit, look: CastLook, o: { kid?: boolean } = {}): H
       for (const m of hairMeshes) m.material = wet ? wetHairM : hairM;
     },
     mats: { skin, hair: hairM },
+    hideEyes(on) {
+      eyesOff = on;
+      set(now);
+    },
   };
   void o;
   return head;

@@ -30,7 +30,7 @@ import { MAPS } from '../clubvista/maps';
 import { mapName } from '../clubvista/text';
 import { mountVista } from '../clubvista/world';
 import type { ValleyApi } from '../valley/town';
-import { createVistaGame } from './host-vista';
+import { CLINIC_MAPS, createVistaGame } from './host-vista';
 import { createTownMap } from './townmap';
 import { createTravel } from './travel';
 import { createWorldMap } from './worldmap';
@@ -59,6 +59,8 @@ function mountGame() {
   const params = new URLSearchParams(location.search);
   // 一份存档：新开一局（?gamereset=1）连演员表一起清
   if (params.get('gamereset') === '1') params.set('castreset', '1');
+  // 游戏只在门诊三张图里玩（clinic.md"游戏流程 demo 的范围"）：开局、读档都站在门诊楼 1F 的 start（?map= 照旧能看别的图）
+  if (!params.has('map')) params.set('map', 'clinic');
   const store = createCastStore(params);
   let active: World = 'vista';
   ensureTownExits();
@@ -143,6 +145,8 @@ function mountGame() {
   /** 右下的地图键：在哪个世界就开哪张 */
   const mapOf = () => (active === 'town' ? townMap : clubMap);
   const mapButton = { onTap: () => mapOf().toggle(), pressed: () => mapOf().isOpen() };
+  // 门诊的 demo 先不出地图键（门诊第 2 轮：俱乐部那张还是旧的 12 格分图，和门诊楼对不上；?map= 别的图照旧有）
+  const clinicDemo = CLINIC_MAPS.includes(params.get('map') ?? '');
 
   // ── 游戏层（大脚怪 S 档）：挂在分图上，小镇借它的钟、账、存档 ──
   let townMod: typeof import('../valley/town') | null = null;
@@ -159,9 +163,11 @@ function mountGame() {
       params,
       active: () => active === 'vista',
       castStore: store,
-      mapButton,
+      ...(clinicDemo ? {} : { mapButton }),
       outer: (to, entry) => {
         if (to === 'town') void toTown(entry === 'car' ? 'car' : 'bus');
+        // 门诊正门出去 = 回家睡觉（clinic/index.ts 接）
+        else if (to === 'home') vg.outer(to, entry);
       },
       ...vg.hooks,
     }),
@@ -350,4 +356,8 @@ function mountGame() {
 
 // 不用 URLSearchParams：单文件打包（single-file.sh）把第一个 URLSearchParams(location.search) 换成带默认查询串的
 if (/[?&]asset=/.test(location.search)) void import('../clubvista/gallery');
-else mountGame();
+else {
+  mountGame();
+  // 门诊新几幕的调试入口（?stagedemo=xray|surgery|build|lesson|tablet，clinic/stage-demo.ts）
+  if (/[?&]stagedemo=/.test(location.search)) void import('./clinic/stage-demo').then((m) => m.mountStageDemo());
+}

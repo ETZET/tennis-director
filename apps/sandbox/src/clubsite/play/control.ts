@@ -80,6 +80,11 @@ export interface Interactable {
    */
   onTap?(play: Play): boolean | undefined;
   /**
+   * 只认短按（门诊第 3 轮，judge-r2：平板、待建牌、楼梯口的牌子）：手指按下到抬起超过 SHORT_TAP_MS 的那一下不算点到它
+   * （按住走路时手指常停在路上的它身上，松得快一点就成了"点"，开了一整幕）。点击照旧落到地面 = 走过去
+   */
+  shortTap?: boolean;
+  /**
    * 手里拿着别的东西时点它 = 放下手里的、拿起它（onPickUp 自己负责换手，比如 play.give）。不给 = 拿着东西时点它不算点到
    * （JOBS-A：红土的水管喷头；地上的东西（Item）拿着别的时点它本来就换手）
    */
@@ -325,6 +330,11 @@ export interface Play {
   setUse(down: boolean): void;
   pick(): void;
   tapScreen(cssX: number, cssY: number, cssW: number, cssH: number): void;
+  /**
+   * 这一下点是怎么按的（hud 在调 tapScreen 之前设、之后清）：ms = 按下到抬起多久。shortTap 的互动点只认 ms ≤ SHORT_TAP_MS；
+   * null = 不是手指点的（脚本、测试直接调 tapScreen）= 当短按
+   */
+  setTapPress(p: { ms: number } | null): void;
   tapWorld(x: number, z: number): void;
   pathLeft(): number;
   /** 导航变了（大世界建好了新区域）：正在走的路按原来的目标、从现在的位置重新规划；走不到就停。没在走 = false */
@@ -396,6 +406,9 @@ export interface PlayUi {
   goal: THREE.Vector3 | null;
 }
 
+/** shortTap 的互动点只认这么短的点（毫秒）：人的轻点多在 80–180 ms；按住走路松得快也有 200 多 ms */
+export const SHORT_TAP_MS = 190;
+
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const turnTo = (a: number, b: number, k: number) => {
   let d = b - a;
@@ -460,6 +473,8 @@ export function createPlay(opts: PlayOpts): Play {
 
   // ── 动作 ──
   let busy: (BusySpec & { t: number; half: boolean }) | null = null;
+  /** 这一下点是怎么按的（hud 设，见 Play.setTapPress） */
+  let tapPress: { ms: number } | null = null;
   let hold: {
     id: string;
     spec: Interactable | NonNullable<ItemSpec['use']>;
@@ -1326,13 +1341,17 @@ export function createPlay(opts: PlayOpts): Play {
     },
     setUse: doUse,
     pick: doPick,
+    setTapPress(p) {
+      tapPress = p;
+    },
     tapScreen(cssX, cssY, W, Hh) {
       if (busy) return;
+      const long = !!tapPress && tapPress.ms > SHORT_TAP_MS;
       // 先看点到的是不是互动点 / 地上的东西（投影 40 像素以内）
       let best: { d: number; inter: Interactable | null; item: Item | null } | null = null;
       const s = state();
       for (const it of inters.values()) {
-        if (it.tapToUse === false) continue;
+        if (it.tapToUse === false || (long && it.shortTap)) continue;
         const usable =
           (it.label && (it.onUse || it.onHold) && (it.canUse?.(s) ?? true)) ||
           ((!held || it.swap) && it.onPickUp && (it.canPickUp?.(s) ?? true)) ||

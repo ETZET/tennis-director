@@ -18,6 +18,7 @@ import { VISTA_FEATURES } from '../clubsite/game';
 import type { ChoreKind } from '../clubsite/game/types';
 import { createDresser } from '../clubsite/people/dress';
 import type { AssetCtx } from '../clubsite/render/ctx';
+import { attachRooms } from '../clubvista/rooms';
 import type { VistaApi, VistaHooks } from '../clubvista/world';
 import { type GameMount, mountGame } from '../clubwalk/game/mount';
 import { presentClinic } from './clinic';
@@ -92,6 +93,12 @@ const LINE_OF: Record<string, string> = {
 type V2 = [number, number];
 type World = 'vista' | 'town';
 
+/** 好感的图标（门诊楼里不飘） */
+const FAVOR_ICONS: ReadonlySet<string> = new Set(['heart', 'heartOff', 'heartHalf']);
+
+/** 门诊楼的三张图（游戏流程 demo 只在这三张里玩） */
+export const CLINIC_MAPS: readonly string[] = ['clinic', 'clinic2f', 'yard'];
+
 export interface VistaGame {
   /** 交给 mountVista 的口子（mountVista 之前拿） */
   hooks: Pick<VistaHooks, 'step' | 'frame' | 'money' | 'earn' | 'seekBubbles' | 'lifeClosed' | 'luggage'>;
@@ -104,6 +111,8 @@ export interface VistaGame {
   worldChanged(w: World): void;
   /** 俱乐部的账（右上的钱）；游戏层没挂 = null */
   cash(): number | null;
+  /** 分图的出口通到图外（hooks.outer）：门诊正门 { to: 'home' } = 回家睡觉；接上了返回 true */
+  outer(to: string, entry: string): boolean;
 }
 
 export function createVistaGame(o: {
@@ -123,6 +132,13 @@ export function createVistaGame(o: {
   const seekVisits = new Map<string, string>();
   /** 玩法要 life 让开的（前台一班：柜台前的队、拎行李）；玩法挂上时填 */
   let lifeGate: LifeGate = {};
+  /** 门诊正门出去 = 回家睡觉（clinic/index.ts 挂上时登记） */
+  const homeFns = new Set<(entry: string) => void>();
+  /**
+   * 门诊的 demo（开局在门诊楼，main 没给别的 ?map= 时就是）：不挂前台一班的演出（门诊第 2 轮：前台玩法的台词
+   * "算了，我自己签"串进门诊的说话框）；纯层的 FRONT 照跑，没人演就没人说
+   */
+  const clinicDemo = CLINIC_MAPS.includes(params.get('map') ?? '');
 
   /** 锚点 → 在哪张图、本图坐标（世界坐标 = 本图 + ox） */
   function resolve(name: string): { map: string; at: V2 | null } | null {
@@ -156,11 +172,13 @@ export function createVistaGame(o: {
 
   const hooks: VistaGame['hooks'] = {
     seekBubbles: false,
-    lifeClosed: (m, k) => lifeGate.closed?.(m, k) ?? false,
+    // 门诊楼：候诊椅（wait-1…6，rest）归游戏层的病人坐，闲人不坐上去
+    lifeClosed: (m, k) => (m === 'clinic' && k === 'sit') || (lifeGate.closed?.(m, k) ?? false),
     luggage: (m) => lifeGate.luggage?.(m) ?? true,
     money: () => (gm ? gm.game.s.cash : null),
     earn(key, money) {
-      if (!gm) return;
+      // 门诊的 demo：钱只从门诊来（SIM-2 的价钱表按"开局 300、一位 100–300"算的）。分图 life 的杂活（拎行李、收杯子……）不进账
+      if (!gm || clinicDemo) return;
       gm.game.earn('core', `chore.${key}`, LINE_OF[key] ?? key, money);
       const kind = CHORE_OF[key];
       if (kind) gm.host.chore(kind);
@@ -183,7 +201,8 @@ export function createVistaGame(o: {
   function syncSeekers() {
     const v = vista;
     const g = gm;
-    if (!v?.life || !g) return;
+    // 门诊的 demo：没有"找你的人"（他们给小费、订金，钱的节奏会乱；"!" 也只给门诊里的人）
+    if (!v?.life || !g || clinicDemo) return;
     const now = v.life.seekers();
     const ids = new Set(now.map((k) => k.id));
     for (const [cid, vid] of seekVisits)
@@ -215,6 +234,11 @@ export function createVistaGame(o: {
     hooks,
     gm: () => gm,
     cash: () => (gm ? gm.game.s.cash : null),
+    outer(to, entry) {
+      if (to !== 'home' || !homeFns.size) return false;
+      for (const fn of homeFns) fn(entry);
+      return true;
+    },
     worldChanged(w) {
       const id = w === 'town' ? 'town' : (vista?.cur() ?? 'arrive');
       for (const fn of mapFns) fn(id);
@@ -229,6 +253,24 @@ export function createVistaGame(o: {
       const hud = v.hud;
       if (!v.play || !hud || params.get('game') === '0') return null;
       const canvas = document.getElementById('c') as HTMLCanvasElement;
+      // 门诊楼里不飘好感数（第 0 条 / 门诊第 3 轮 judge-r2："♥ −0.3"、钱下面"小人头 + 心 + −0.3"那一串）：好感照旧在演员表里记，
+      // 靠脸和话演。别的数（金币、小钟）照旧；一行里只剩没有数的图标 = 整行不出
+      const rawGain = hud.gain.bind(hud);
+      // 调试（场景脚本）：真画出来的那几行（图标 + 字），最近 200 行
+      const gainLog: { icon: string; text: string }[][] = [];
+      (window as unknown as Record<string, unknown>).__gainLog = gainLog;
+      const show: typeof rawGain = (items, who, at) => {
+        gainLog.push(items.map((it) => ({ icon: String(it.icon), text: it.text })));
+        if (gainLog.length > 200) gainLog.shift();
+        rawGain(items, who, at);
+      };
+      hud.gain = (items, who, at) => {
+        if (!clinicDemo && !CLINIC_MAPS.includes(here())) return show(items, who, at);
+        const keep = items.filter((it) => !FAVOR_ICONS.has(String(it.icon)));
+        if (keep.length === items.length) return show(items, who, at);
+        if (!keep.some((it) => it.text)) return;
+        show(keep, who, at);
+      };
       rawOpen = v.cast ? v.cast.open.bind(v.cast) : null;
       const dresser = (() => {
         try {
@@ -243,6 +285,8 @@ export function createVistaGame(o: {
       v.onMap((id) => {
         for (const fn of mapFns) fn(id);
       });
+      // 门诊楼的房间切换（clubvista/rooms.ts）：接上建好的分图，之后 setRoom / setFloor2 换摆件
+      attachRooms(v);
       gm = mountGame({
         play: v.play,
         hud,
@@ -257,6 +301,12 @@ export function createVistaGame(o: {
           const obj = v.kit.makeAsset(kind === 'kid' ? 'kid' : 'player', 0).obj;
           const p = id ? v.cast?.person(id) : undefined;
           if (p && dresser) dresser.dress(obj, p.look);
+          // 记上他是谁：演员表扫场景时见到没有 castId 的人会把他绑成一个随机客人、再换一身衣服
+          // （门诊的病人名字牌、人物卡就成了别人）。记上了 = 演员表认得他是这个人，不换装
+          if (p) {
+            obj.userData.castId = p.id;
+            obj.userData.castDressed = p.id;
+          }
           return obj;
         },
         // 分图上还没有台面模块（第 3 波：clubgame/stage/）
@@ -265,11 +315,17 @@ export function createVistaGame(o: {
         hasTown: true,
         // 第 3 波起逐条挂玩法：球员门诊（取代 S6 穿线台，CLINIC-PLAY）、前台一班（到达图的露天前台，DESK-VISTA）
         presenters: [
-          presentClinic(v),
-          presentFront(v, (gt) => {
-            lifeGate = gt;
-          }),
+          presentClinic(v, { onHome: (fn) => homeFns.add(fn) }),
+          ...(clinicDemo
+            ? []
+            : [
+                presentFront(v, (gt) => {
+                  lifeGate = gt;
+                }),
+              ]),
         ],
+        // 门诊楼里收盘不弹满屏发票（clinic.md 第 3 节：前台一句话 + 支票那一叠的厚度，clinic/index.ts 演）
+        settleCard: () => !CLINIC_MAPS.includes(here()),
         anchor(name) {
           const r = resolve(name);
           return r?.at && r.map === here() ? r.at : null;

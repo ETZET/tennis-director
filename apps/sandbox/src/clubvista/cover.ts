@@ -78,6 +78,10 @@ export function interiorView(def: MapDef): Rect | null {
     x1 = Math.max(x1, b.x1);
   }
   if (!(x1 > x0)) return null;
+  // viewPad（门诊楼）：东西两边各往外放，南北照样按"整行都画得到"扫（楼外一圈室外的地盖着，自然就放出去了）
+  const pad = def.viewPad ?? 0;
+  x0 -= pad;
+  x1 += pad;
   const row = (z: number) => {
     for (let x = x0 + 0.01; x <= x1 - 0.01; x += STEP) if (!covered(bs, x, z)) return false;
     return covered(bs, x1 - 0.01, z);

@@ -273,25 +273,25 @@ describe('对照：每个都看一眼 vs 看得到就办（4 个游戏日、每�
     expect({ look, quick, lookBig, quickBig }).toMatchInlineSnapshot(`
       {
         "look": {
-          "coins": 1237,
+          "coins": 1248,
           "left": 0,
           "met": 40,
           "wrong": 0,
         },
         "lookBig": {
-          "coins": 984,
+          "coins": 992,
           "left": 12,
           "met": 43,
           "wrong": 0,
         },
         "quick": {
-          "coins": 1048,
+          "coins": 1056,
           "left": 0,
           "met": 32,
           "wrong": 5,
         },
         "quickBig": {
-          "coins": 1142,
+          "coins": 1152,
           "left": 0,
           "met": 44,
           "wrong": 13,

@@ -7,7 +7,7 @@
 // - 键盘（桌面）：WASD/方向键走，空格/E 按住干活，F/回车 拿放。
 // - 动作搬到世界里（INTEG-3，docs/lab/2026-11-26-stier/integ3.md）：手指按下以后谁说了算——
 //   1. 第二根手指 = 缩放（手势、拖东西都当被打断）；
-//   2. 轻点（< 300 ms、挪 < 12 px）= 点：点人 / 点东西（够得着就做，够不着走过去再做）/ 点地面走过去（play.tapScreen，点击路由在它外面包着）；
+//   2. 轻点（≤ 250 ms、挪 ≤ 10 px；门诊第 3 轮：按住走路松手不算点）= 点：点人 / 点东西（够得着就做，够不着走过去再做）/ 点地面走过去（play.tapScreen，点击路由在它外面包着）；
 //   3. 过了轻点的门槛（按满 140 ms 或挪过 12 px）那一刻：
 //      a. 按下的地方是一个能拖的起点（play.handoff.source 的 at）→ 拖东西，松手在人身上 = 递过去；
 //      b. 手里的工具登记了手势（play.toolGesture）→ 问它 down：不是 false 就归它（按 / 滑 / 画）；
@@ -23,9 +23,12 @@ export interface Hud {
   readonly root: HTMLElement;
 }
 
-/** 轻点：多短、挪多少以内 */
-const TAP_MS = 300;
-const TAP_PX = 12;
+/**
+ * 轻点：多短、挪多少以内（门诊第 3 轮 judge-r2：按住 > 250 ms 或手指挪了 > 10 px 的那一下是在走路，松手不算点——
+ * 以前 300 ms / 12 px，按住走 150–300 ms 松手 = 又走又点了松手处的平板、待建牌）
+ */
+const TAP_MS = 250;
+const TAP_PX = 10;
 /** 按着不动多久算"按住"（开始往手指走） */
 const HOLD_MS = 140;
 
@@ -74,7 +77,7 @@ export function createHud(
   // ── 画面上的指针：按住走 / 轻点 / 两指缩放 ──
   // 没有虚拟摇杆（同《Sneaky Sasquatch》）：手指按住画面，总监往手指下面走、车往手指那边开（play.setPointer）。
   // 按下以后挪过 TAP_PX 或按满 HOLD_MS 才算"按住"（不然轻点也会先蹭一步）；第二根手指落下 = 缩放，不走了。
-  type P = { x0: number; y0: number; x: number; y: number; t0: number };
+  type P = { x0: number; y0: number; x: number; y: number; t0: number; far: number };
   const ptrs = new Map<number, P>();
   /** 正在按住的那根手指 */
   let steerId: number | null = null;
@@ -176,7 +179,7 @@ export function createHud(
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {}
-    const p: P = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now() };
+    const p: P = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), far: 0 };
     ptrs.set(e.pointerId, p);
     if (ptrs.size >= 2) {
       // 第二根手指：缩放（手势、拖东西都当被打断）
@@ -193,6 +196,7 @@ export function createHud(
     if (!p) return;
     p.x = e.clientX;
     p.y = e.clientY;
+    p.far = Math.max(p.far, Math.hypot(p.x - p.x0, p.y - p.y0));
     if (e.pointerId === steerId) {
       if (mode === 'steer') steerTo(p);
       else if (mode === 'gesture') gestMove(p);
@@ -210,7 +214,9 @@ export function createHud(
     const p = ptrs.get(e.pointerId);
     ptrs.delete(e.pointerId);
     if (!p) return;
-    const tap = performance.now() - p.t0 < TAP_MS && Math.hypot(p.x - p.x0, p.y - p.y0) < TAP_PX;
+    const ms = performance.now() - p.t0;
+    // 挪的距离按整根手指走过的最远处算（挪出去又挪回来也是在走路）
+    const tap = ms <= TAP_MS && p.far <= TAP_PX;
     // 手势接过去、可手指没挪、很快就抬了（按满 HOLD_MS 才接，人的轻点常常 100–250 ms）：还是轻点 —— 手势当被打断收掉，
     // 照常点（拿着扫线刷点卷盘下的喷头 = 换手，不是"在那儿画了一个点"）。JOBS-A 第 4 轮
     const quickTool = tap && e.pointerId === steerId && mode === 'gesture';
@@ -219,7 +225,13 @@ export function createHud(
     if (e.pointerId === steerId) release(e.type !== 'pointerup' || quickTool, p);
     if (ptrs.size < 2) pinch0 = 0;
     if (tap && !owned && e.type === 'pointerup' && ptrs.size === 0 && pinchDist() === 0) {
-      play.tapScreen(p.x, p.y, W(), Hh());
+      // 这一下按了多久交给 play：平板、待建牌这种只认短按的，按得久一点（按住走路松得快）不算点到它
+      play.setTapPress({ ms });
+      try {
+        play.tapScreen(p.x, p.y, W(), Hh());
+      } finally {
+        play.setTapPress(null);
+      }
       hideHint();
     }
   };

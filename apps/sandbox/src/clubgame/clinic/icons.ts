@@ -1,6 +1,8 @@
 // 球员门诊的像素图标（registerIcons，画法同 clubsite/hud/icons.ts：大写亮档、小写中 / 暗档，描边和投影自动加）。
 // 病人的圆环五个（对话 / 看 / 测 / 给 / 让他走，照医生的五个）、测的三个房间（录像 / 体能 / 查拍子）、给的四种办法（穿线 / 理疗床 / 上课 / 回家歇着）、
 // 货架上的九样东西（器材手册、手里拿着的、拖到人身上的）、查到的东西（原话、看到的、录像、心率单、检查单：输进平板的卡）、支票、秒表、工牌、✓ ✗。
+// 假医学（CASES，2026-12-01）：货架上的新东西（拍套、陀螺、耳塞、墨镜、口罩、饼干、闪电香蕉、冰镇拍套、打气筒）、推近 / X 光两张卡、
+// 安静室、小厨房、手术、后院、说一句、拍背、冰敷几种治法。
 // S6 的图标（s6-*：症状、方子、表盘、眼睛……）照旧登记、照旧用（clubwalk/game/clinic-icons.ts）。
 import { registerIcons, iconRows as S } from '../../clubsite/hud';
 import { registerClinicIcons } from '../../clubwalk/game/clinic-icons';
@@ -68,6 +70,28 @@ export function registerClinicPlayIcons(): void {
       '..FFFFFFFFFFFF..',
       '...ffffffffff...',
       '....ffffffff....',
+    ),
+    /**
+     * 他转身走了（门诊第 3 轮：没收钱的"看完了"卡上代替"支票 0"）：侧身往右走的一个人，后脑勺朝着你、跨开一大步，
+     * 脚后跟带起两小团土；没有字、没有数
+     */
+    'cl-away': S(
+      '.......tttt.....',
+      '......ttttFF....',
+      '......tttFFF....',
+      '.......tFFF.....',
+      '........ff......',
+      '.......AAAA.....',
+      '......AAAAAa....',
+      '.....FAAAAAa....',
+      '....F.AAAAAaF...',
+      '.......AAAa..F..',
+      '.......ssss.....',
+      '......ss..ss....',
+      '.....ss....ss...',
+      '....ss......ss..',
+      '..zKKK.....KKK..',
+      '.z.z............',
     ),
     /** 让他走：一座小房子 */
     'cl-home': S(
@@ -362,6 +386,237 @@ export function registerClinicPlayIcons(): void {
       'SAAAAAAAAAAAAS..',
       'SSSSSSSSSSSSSS..',
     ),
+    // ── 假医学的新东西（CASES，2026-12-01）：货架 A 拍子用的、B 戴的、C 吃的、冰柜、墙上 ──
+    /** 拍套：拍头形的软套 + 一圈拉链 */
+    'cl-item-cover': S(
+      '....BBBBBB......',
+      '..BBnSSSSnBB....',
+      '.BBnBBBBBBnBB...',
+      '.BnBBBBBBBBnB...',
+      '.BSBBBWWBBBSB...',
+      '.BnBBBWWBBBnB...',
+      '.BBnBBBBBBnBB...',
+      '..BBnSSSSnBB....',
+      '....BBbbBB......',
+      '.....bbbb.......',
+      '.....nnnn.......',
+    ),
+    /** 陀螺：倒着转（上面一道反方向的箭头） */
+    'cl-item-top': S(
+      '...WWWWWWW......',
+      '..W.......W.....',
+      '.WW........W....',
+      '.......S........',
+      '...RRRRRRRRR....',
+      '..RWRRWRRWRRm...',
+      '..mmmmmmmmmmm...',
+      '...YYYYYYYYY....',
+      '....yyyyyyy.....',
+      '.....ooooo......',
+      '.......S........',
+    ),
+    /** 耳塞：一对泡沫耳塞连一根绳 */
+    'cl-item-plugs': S(
+      '..RR........GG..',
+      '.RRRr......GGGg.',
+      '.RRRr......GGGg.',
+      '.rRRr......gGGg.',
+      '..mm........hh..',
+      '...B........B...',
+      '....B......B....',
+      '.....BBBBBB.....',
+    ),
+    /** 墨镜：黑镜片，一角一个划掉的回放箭头 */
+    'cl-item-shades': S(
+      '.KKKKKK..KKKKKK.',
+      'KkkkkkkKKkkkRkkK',
+      'KkWkkkkKKkkRWRkK',
+      'KkkWkkk..kRWWkRK',
+      '.KkkkkK..KkRWRkK',
+      '..KKKK....KKRKK.',
+    ),
+    /** 防绒口罩：白口罩，一颗划掉的绒球 */
+    'cl-item-mask': S(
+      'z..ZZZZZZZZZZ..z',
+      '.zZZZZZZZZZZZZz.',
+      '.ZZZZZGGRZZZZZZ.',
+      '.ZzzzzGRGzzzzzZ.',
+      '.ZZZZZRGGZZZZZZ.',
+      '.ZzzzzzzzzzzzzZ.',
+      '..ZZZZZZZZZZZZ..',
+      '....zzzzzzzz....',
+    ),
+    /** 饼干：圆的，巧克力豆排成一道网球的缝 */
+    'cl-item-cookie': S(
+      '....TTTTTT......',
+      '..TTTTTTTTTT....',
+      '.TTkTTTTTTTTT...',
+      '.TTTkTTTTTTTT...',
+      'TTTTTkkTTTTTTt..',
+      'TTTTTTTkkTTTTt..',
+      'TTTTTTTTTkTTTt..',
+      '.TTTTTTTTTkTt...',
+      '.tTTTTTTTTkTt...',
+      '..ttTTTTTTtt....',
+      '....tttttt......',
+    ),
+    /** 闪电香蕉：黄香蕉 + 一道蓝白闪电 + 两颗火花 */
+    'cl-item-banana': S(
+      '............uu..',
+      '.W.........YY...',
+      'WWW.......YYY...',
+      '.W.......YYYy...',
+      '........YYYy....',
+      '......YYAYYy....',
+      '...YYYYAAYy.....',
+      '.YYYYYAYYyy..W..',
+      'uyYyyyyyyy..WWW.',
+      '..yyyyyy.....W..',
+    ),
+    /** 冰镇拍套：浅蓝结霜的拍套 + 冷气 */
+    'cl-item-icecover': S(
+      '....AAAAAA..W...',
+      '..AAWAAAAWAA..W.',
+      '.AAaAAWAAAaAA...',
+      '.AaAAAAAAWAaA...',
+      '.AWAAAWAAAAWA.W.',
+      '.AaAAAAAAAAaA...',
+      '.AAaAWAAAWaAA...',
+      '..AAaWWWWaAA....',
+      '....AAaaAA......',
+      '.....aaaa.......',
+      '.....cccc.......',
+    ),
+    /** 打气筒：红色立筒、T 字把手、一根管子 */
+    'cl-item-pump': S(
+      '..KKKKKKK.......',
+      '.....S..........',
+      '....RRR.........',
+      '....RWr.........',
+      '....RRr...KK....',
+      '....RWr..K..K...',
+      '....RRr..K...S..',
+      '....RWr.K.......',
+      '....RRrK........',
+      '..ddddddd.......',
+    ),
+    /** 查到的：推近看（放大镜里一只眼睛） */
+    'cl-d-zoom': S(
+      '...SSSSSS.......',
+      '..SAAAAAAS......',
+      '.SAWWWWWWAS.....',
+      '.SWWKKKWWWS.....',
+      '.SWKKWKKWWS.....',
+      '.SWWKKKWWWS.....',
+      '.SAWWWWWWAS.....',
+      '..SAAAAAAS......',
+      '...SSSSSSt......',
+      '.........tt.....',
+      '..........tt....',
+      '...........tu...',
+    ),
+    /** 查到的：X 光片（黑底白骨） */
+    'cl-d-xray': S(
+      'SSSSSSSSSSSSSS..',
+      'SkkkkkkkkkkkkS..',
+      'SkkkkkZZkkkkkS..',
+      'SkkkkZZZZkkkkS..',
+      'SkkkkkZZkkkkkS..',
+      'SkkZZZZZZZZkkS..',
+      'SkkkkkZZkkkkkS..',
+      'SkkkkkZZkkkkkS..',
+      'SkkkkZkkZkkkkS..',
+      'SkkkZkkkkZkkkS..',
+      'SkkkkkkkkkkkkS..',
+      'SSSSSSSSSSSSSS..',
+    ),
+    /** 安静室：一弯月亮 + Z */
+    'cl-quiet': S(
+      '...........WWW..',
+      '....YYY......W..',
+      '..YYYy......W...',
+      '.YYYy.......WWW.',
+      '.YYY............',
+      '.YYY.....WW.....',
+      '.YYYy......W....',
+      '..YYYYy...WW....',
+      '...yyyyy........',
+    ),
+    /** 小厨房：一口锅 + 热气 */
+    'cl-kitchen': S(
+      '....W...W.......',
+      '...W...W...W....',
+      '....W...W.W.....',
+      '...W...W...W....',
+      '..SSSSSSSSSS....',
+      'SSSssssssssSSS..',
+      '..SSSSSSSSSS....',
+      '..SSSSSSSSSS....',
+      '..sSSSSSSSSs....',
+      '...dddddddd.....',
+    ),
+    /** 手术：手术刀 + 镊子 */
+    'cl-surgery': S(
+      '..S.........S...',
+      '..SS.......S.S..',
+      '..SS.......S.S..',
+      '...S.......S.S..',
+      '...T.......S.S..',
+      '...T........S...',
+      '...T........S...',
+      '...T........S...',
+      '...t........s...',
+      '...u............',
+    ),
+    /** 后院改动作：球场一角 + 网 */
+    'cl-yard': S(
+      'S..............S',
+      'SWsWsWsWsWsWsWsS',
+      'SsWsWsWsWsWsWsWS',
+      'SWWWWWWWWWWWWWWS',
+      'BBBBBBBBBBBBBBBB',
+      'BBBWBBBBBBBBWBBB',
+      'BBBWBBBGBBBBWBBB',
+      'BBBWWWWWWWWWWBBB',
+      'bbbbbbbbbbbbbbbb',
+    ),
+    /** 说一句：小对话泡里一颗心 */
+    'cl-say': S(
+      '..WWWWWWWWWWWW..',
+      '.WWWWWWWWWWWWWW.',
+      'WWWWRRWWWRRWWWWw',
+      'WWWRRRRWRRRRWWWw',
+      'WWWRRRRRRRRRWWWw',
+      'WWWWRRRRRRRWWWWw',
+      '.WWWWWRRRWWWWWw.',
+      '..wwWWWRwwwwww..',
+      '....WWw.........',
+      '....Ww..........',
+    ),
+    /** 理疗床拍背：一只手掌 + 两道弧线 */
+    'cl-pat': S(
+      '..W.............',
+      '.W...FF.FF......',
+      'W...FFF.FFF.....',
+      'W...FFFFFFF.FF..',
+      'W...FFFFFFFFFF..',
+      '.W..FFFFFFFFF...',
+      '..W.fFFFFFFF....',
+      '.....fFFFFf.....',
+      'BBBBBBBBBBBBBBBB',
+      'bbbbbbbbbbbbbbbb',
+    ),
+    /** 冰敷：理疗床上一个冰袋 */
+    'cl-icepack': S(
+      '...AAAAAAAAA....',
+      '..AWAAAAAAAAA...',
+      '..AAWAAAAWAAA...',
+      '..aAAAAAAAWAa...',
+      '...aaaaaaaaa....',
+      '.WWWWWWWWWWWWWW.',
+      'BBBBBBBBBBBBBBBB',
+      'bbbbbbbbbbbbbbbb',
+    ),
     'cl-yes': S(
       '.............PP.',
       '............PPP.',
@@ -398,6 +653,15 @@ export const ITEM_ICON: Record<string, string> = {
   ice: 'cl-item-ice',
   salts: 'cl-item-salts',
   towel: 'cl-item-towel',
+  cover: 'cl-item-cover',
+  top: 'cl-item-top',
+  plugs: 'cl-item-plugs',
+  shades: 'cl-item-shades',
+  mask: 'cl-item-mask',
+  cookie: 'cl-item-cookie',
+  banana: 'cl-item-banana',
+  icecover: 'cl-item-icecover',
+  pump: 'cl-item-pump',
 };
 /** 查到的东西 → 卡的图标 */
 export const DATA_ICON: Record<string, string> = {
@@ -406,6 +670,8 @@ export const DATA_ICON: Record<string, string> = {
   video: 'cl-d-video',
   fit: 'cl-d-fit',
   check: 'cl-d-check',
+  zoom: 'cl-d-zoom',
+  xray: 'cl-d-xray',
 };
 /** 给法 → 图标 */
 export const GIVE_ICON: Record<string, string> = {
@@ -422,6 +688,24 @@ export const GIVE_ICON: Record<string, string> = {
   salts: 'cl-item-salts',
   towel: 'cl-item-towel',
   physio: 'cl-bed',
-  lesson: 'cl-lesson',
+  lesson: 'cl-yard',
   rest: 'cl-rest',
+  // 假医学的治法（CASES）：货架 / 冰柜上的东西、理疗床、小厨房、安静室、手术、说一句
+  cover: 'cl-item-cover',
+  top: 'cl-item-top',
+  plugs: 'cl-item-plugs',
+  shades: 'cl-item-shades',
+  mask: 'cl-item-mask',
+  cookie: 'cl-item-cookie',
+  banana: 'cl-item-banana',
+  icecover: 'cl-item-icecover',
+  pump: 'cl-item-pump',
+  pat: 'cl-pat',
+  icepack: 'cl-icepack',
+  lemonade: 'cl-kitchen',
+  homebanana: 'cl-kitchen',
+  homecookie: 'cl-kitchen',
+  quiet: 'cl-quiet',
+  surgery: 'cl-surgery',
+  bedtime: 'cl-say',
 };

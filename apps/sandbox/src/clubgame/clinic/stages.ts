@@ -6,15 +6,26 @@
 //   器材库 = 货架正面（点哪一层，那一层的东西拿到手上）
 // 都不写结论：屏上、纸上只写看到的事实（"62 磅 · 硬线 · 新的"、"慢放：手腕一甩一甩"），哪个事实指向哪种给法要玩家自己攒。
 import * as THREE from 'three';
-import type { Item, LookTell, RacketFacts, SwingClue, UrgentKind } from '../../clubsite/game/clinic';
+import {
+  type Item,
+  type LookTell,
+  type RacketFacts,
+  SHELF,
+  SHELF_ITEMS,
+  type SwingClue,
+  type UrgentKind,
+} from '../../clubsite/game/clinic';
+import { roundBtn } from '../../clubsite/hud/closeup';
+import type { Clue, Expr, RacketLook } from '../../clubsite/portrait';
 import type { StageScene, StageSpec } from '../../clubsite/stage/stage';
 import type { AssetCtx } from '../../clubvista/ctx';
 import type { GameHost } from '../../clubwalk/game/host';
 import { clinicClues, portraitOf, portraitView, portraitZoom, racketOf } from '../portrait';
 import { clinicRoom } from '../sets';
 import { flatRacket, flatStringsMat, reelMesh } from './flat-racket';
+import { mountHand, mountTray } from './hands';
 import { ballMesh, boxIn, itemMesh } from './props';
-import { FIT_CURVE, racketFacts, SWING_FACT, TXT } from './text';
+import { FIT_CURVE, racketFacts, SWING_FACT, YOU } from './text';
 
 export interface StageDeps {
   host: GameHost;
@@ -79,6 +90,7 @@ const CSS = `
 .cl-knob .dial{width:64px;height:64px;border-radius:32px;background:#d0cadc;border:4px solid #171230;position:relative}
 .cl-knob .dial b{position:absolute;left:26px;top:4px;width:6px;height:22px;background:#d8404e;transform-origin:3px 26px}
 .cl-knob .v{font:400 22px/24px "TD Pixel 12",system-ui;color:#fff6e6}
+.stg .cl-say-ok{position:absolute;left:auto;top:auto;right:max(78px,calc(env(safe-area-inset-right) + 68px));bottom:max(12px,env(safe-area-inset-bottom))}
 `;
 let cssDone = false;
 function css() {
@@ -118,88 +130,229 @@ function press(b: HTMLElement, fn: () => void) {
   });
 }
 
-// ── 看 / 递东西：正面全身像 ──────────────────────────────────────────────────────
+// ── 看 / 递东西 / 说一句：正面全身像 ────────────────────────────────────────────────
+
+/**
+ * 给完以后他身上怎么变（门诊第 2 轮：反馈靠身体不靠字，第 0 条）：
+ *   ease   线索当场消退一点（冒烟变小、画圈慢下来、身上那几样缩一圈），表情松下来
+ *   same   线索不动，表情犹豫
+ *   odd    线索不动，再冒出一点"给错了"那一栏的怪样子（复诊时的样子，先冒出来一小半），身子抖一下
+ * 照纯层（SIM-2）treat 结果的 react：ease / same / odd（odd 的样子 = 病例 worse 那一栏）
+ */
+export type React = 'ease' | 'same' | 'odd';
+export interface ReactOut {
+  /** 他当面那一句（两池里挑的：对的安心、错的犹豫） */
+  line: string;
+  react: React;
+}
+/** 换成另一身样子（急的打完气鼓回来 / 给错了冒出来的样子） */
+export interface LookSwap {
+  clues: readonly Clue[];
+  expr?: Expr;
+}
 
 export interface PortraitOpts {
   who: string;
   name: string;
-  look: LookTell | null;
+  /** 旧的线索（占位病例）；给了 clues 就不看它 */
+  look?: LookTell | null;
   facts: RacketFacts;
   hurt: boolean;
+  /** 线索（looks.ts 的 portraitFor：病例 → 线索、拍子、表情）；给了就用它 */
+  clues?: readonly Clue[];
+  /** 他手里那把（portraitFor 给的；null = 空手）；不给 = 按 facts */
+  racket?: RacketLook | null;
+  expr?: Expr;
+  /** 推近了某一处（门诊：CL.probe(g, 'zoom')） */
+  onZoom?(id: string): void;
   /** 底下那句（他刚说过的话） */
   line?: string | null;
   /** 急的：中暑 / 抽筋（看得出的样子换成那一种） */
   urgent?: UrgentKind;
-  /** 递东西：手里那样东西摆在他面前，拖到他身上 / 拍子上 = give() → 他说一句（返回那句），一会儿自己收 */
-  give?: { item: Item; give(): string };
+  /**
+   * 递东西：手里那样东西放在画面下方的托盘上（hands.ts 的 mountTray），拖到他身上（落点算他整个身体）= give() → 他身上的反应 + 一句；
+   * 递出去以后不管怎样 1.8 秒后收场（第 1 轮有一遍一直不关，钟走过半夜）
+   */
+  give?: { item: Item; give(): ReactOut };
+  /** 说一句：先切到当面，底下是你要说的那句（他在听）；按 ✓ 才算说了 = commit() → 他的反应 + 一句，收场 */
+  say?: { line: string; commit(): ReactOut };
+  /** 反应要换的样子：ease（急的鼓回来）、odd（给错了冒出来的样子）；不给 = ease 缩线索、odd 只换表情 */
+  swap?: { ease?: LookSwap | null; odd?: LookSwap | null };
 }
 
+/** 递出去 / 说完以后多久收场（秒） */
+export const REACT_HOLD = 1.8;
+
 export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
-  const clues = clinicClues(o.look, o.hurt, o.urgent);
+  css();
+  const clues = o.clues ? [...o.clues] : clinicClues(o.look ?? null, o.hurt, o.urgent);
+  // 拿着东西 / 要说一句时不转人（‹ › 和空白处横拖都关掉：评判 A 小东西没抓住，一拖变成转人）
+  const acting = !!o.give || !!o.say;
   return {
     f: 'clinic',
     title: o.name,
-    arrows: !o.give,
-    spinDrag: true,
+    arrows: !acting,
+    spinDrag: !acting,
     view: portraitView(clues),
     bg: 0x2c2848,
     build(s) {
       // 背景：门诊走廊的一角（sets.ts，按人像镜头摆：门牌、钟、告示板在人头两边）
       s.root.add(clinicRoom(d, 'hall'));
       // 近景人像（clubsite/portrait）：同一个人的长相，身上 / 手里看得出的样子
-      const p = portraitOf(d.ctx, o.who, { clues, racket: racketOf(o.facts) });
-      const fig = p.root;
+      const racket = o.racket !== undefined ? o.racket : racketOf(o.facts);
+      let p = portraitOf(d.ctx, o.who, { clues, racket, expr: o.expr });
+      let fig = p.root;
       s.spin.add(fig);
       if (o.line) s.line(o.name, o.line);
-      // 看：点他身上那一处（手、肘、膝、脚、口袋、拍面、背）推近看；递东西那一幕不推（拖东西用手指）
-      if (!o.give) portraitZoom(s, p);
+      // 总监的手（stages.md 第 6 条）：点哪儿手伸食指到哪儿；递东西时捏着那样东西
+      const rig = mountHand(s, d.ctx);
+      // 看：点他身上那一处（手、肘、耳朵、脸、胸口、拍面、背……）推近看；递东西 / 说一句那一幕不推
+      if (!acting) portraitZoom(s, p, o.onZoom);
+
+      // ── 反应（给完 / 说完）：身上的线索怎么变 ──
+      const rx = { slow: 1, slowTo: 1, shrink: 1, shrinkTo: 1, wob: 0 };
+      /** 身上的线索（odd.ts 里名字 tell-* 的那几组，只要最外层的） */
+      const tells = (root: THREE.Object3D) => {
+        const out: THREE.Object3D[] = [];
+        root.traverse((q) => {
+          if (q.name.startsWith('tell-') && !out.some((t) => isUnder(q, t))) out.push(q);
+        });
+        return out;
+      };
+      let shrinkSet: THREE.Object3D[] = [];
+      const base = new Map<THREE.Object3D, number>();
+      /** 人像每帧自己走的那个钟：包一层，反应时放慢（画圈慢下来、烟冒得慢） */
+      const wrapClock = (f: THREE.Object3D) => {
+        const u0 = f.userData.update as ((dt: number, t: number) => void) | undefined;
+        if (!u0) return;
+        f.userData.update = (dt: number, t: number) => u0(dt * rx.slow, t);
+      };
+      wrapClock(fig);
+      const swapTo = (L: LookSwap, small: boolean) => {
+        const old = fig;
+        const keep = new Set<string>();
+        old.traverse((q) => {
+          if (q.name.startsWith('tell-')) keep.add(q.name);
+        });
+        const np = portraitOf(d.ctx, o.who, { clues: L.clues, racket, expr: L.expr });
+        np.root.rotation.copy(old.rotation);
+        np.root.position.copy(old.position);
+        old.removeFromParent();
+        s.spin.add(np.root);
+        p = np;
+        fig = np.root;
+        wrapClock(fig);
+        // 新冒出来的那几样先只冒一小半
+        if (small) {
+          shrinkSet = tells(fig).filter((t) => !keep.has(t.name));
+          for (const t of shrinkSet) base.set(t, t.scale.x);
+          rx.shrink = 0.2;
+          rx.shrinkTo = 0.6;
+        }
+      };
+      const react = (r: React) => {
+        if (r === 'ease') {
+          const sw = o.swap?.ease;
+          if (sw) swapTo(sw, false);
+          else {
+            shrinkSet = tells(fig);
+            for (const t of shrinkSet) base.set(t, t.scale.x);
+            rx.shrinkTo = 0.45;
+            rx.slowTo = 0.35;
+          }
+          p.expr('happy');
+        } else if (r === 'odd') {
+          const sw = o.swap?.odd;
+          if (sw) swapTo(sw, true);
+          rx.wob = 1;
+          p.expr('blank');
+        } else p.expr('blank');
+        s.root.userData.reacted = r;
+      };
+      /** 收场：不管 give / commit 里出了什么事，REACT_HOLD 秒后一定关 */
+      let closing = false;
+      const finish = (fn: () => ReactOut | null) => {
+        if (closing) return;
+        closing = true;
+        try {
+          const out = fn();
+          if (out) {
+            react(out.react);
+            s.line(o.name, out.line);
+          }
+        } catch (e) {
+          console.error('[clinic] give', e);
+        } finally {
+          setTimeout(() => s.close(true, 'given'), REACT_HOLD * 1000);
+        }
+      };
+      // 脚本读：反应到哪了（放慢多少、线索缩到多少、是哪一种）
+      s.root.userData.react = {
+        slow: () => rx.slow,
+        shrink: () => rx.shrink,
+        kind: () => (s.root.userData.reacted as React | undefined) ?? null,
+        tells: () => tells(fig).map((t) => t.name),
+      };
+      if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__react = s.root.userData.react;
+
       if (o.give) {
         const g = o.give;
-        const it = itemMesh(d.ctx, g.item);
-        it.scale.setScalar(1.6);
-        it.position.set(0, 0.28, 0.95);
-        it.name = 'stage-item';
-        s.root.add(it);
-        // 能拖的：底下一块浅色的亮斑（"这个能拿起来"），东西轻轻浮着；递出去以后亮斑收掉
-        const pad = new THREE.Mesh(
-          new THREE.CircleGeometry(0.2, 18).rotateX(-Math.PI / 2),
-          d.ctx.mat('clothWhite', { ramp: [0xfffaf0, 0xfff4dc, 0xd8d0c8], lightUp: 1, bands: [-2, -1.5], edge: 0 }),
-        );
-        d.ctx.mats.prepare(pad, { cast: false });
-        pad.position.set(0, 0.006, 0.95);
-        s.root.add(pad);
-        let bobT = 0;
-        s.root.userData.tick = (dt: number) => {
-          bobT += dt;
-          const live = it.parent === s.root;
-          pad.visible = live;
-          // 只在原地浮（拖着走的时候不动它）
-          const home = Math.abs(it.position.x) < 1e-3 && Math.abs(it.position.z - 0.95) < 1e-3;
-          if (live && home) it.position.y = 0.3 + Math.sin(bobT * 2.6) * 0.012;
-        };
-        let gone = false;
-        s.drag(it, {
-          onto: p.racket ? [fig, p.racket] : [fig],
-          drop: (_x, _y, over) => {
-            if (gone || !over) return;
-            gone = true;
-            // 东西到他身上：装到拍子上（避震器、手胶）/ 戴上（护肘、肌贴、绷带、冰袋、毛巾）/ 拿在左手
-            it.removeFromParent();
-            if ((g.item === 'damp' || g.item === 'grip') && p.racket) {
-              it.scale.setScalar(0.5);
-              it.position.set(0, g.item === 'damp' ? 0.33 : 0.02, 0.03);
-              p.racket.add(it);
-            } else if (!p.wear(g.item)) {
-              it.scale.setScalar(1);
-              p.wear('hand', it);
-            }
-            const said = g.give();
-            p.expr(said === TXT.wrongItem ? 'blank' : 'happy');
-            s.line(o.name, said);
-            setTimeout(() => s.close(true, 'given'), 1500);
+        // 递东西（STAGES-2 的托盘，hands.ts 的 mountTray）：东西放在画面下方托盘的一格里（一格一个按区，按住拖不会转人），
+        // 拖出来松手落在他整个身体的框里（包围盒投到屏上 + 28 px）就算给；落在别处滑回托盘
+        const tray = mountTray(s, rig, d.ctx, {
+          items: [{ id: g.item, obj: itemMesh(d.ctx, g.item) }],
+          onto: p.racket ? [fig, p.racket] : fig,
+          give(id, obj) {
+            finish(() => {
+              // 东西到他身上：装到拍子上（手胶、拍套）/ 戴上 / 拿在手里
+              try {
+                if ((id === 'damp' || id === 'grip' || id === 'cover') && p.racket) {
+                  obj.scale.setScalar(0.5);
+                  obj.position.set(0, id === 'damp' ? 0.33 : 0.02, 0.03);
+                  p.racket.add(obj);
+                } else if (!p.wear(id)) p.wear('hand', obj);
+              } catch (e) {
+                console.error('[clinic] wear', e);
+              }
+              return g.give();
+            });
+            return true;
           },
         });
+        // 脚本读：那样东西在屏幕上哪、落点框
+        (window as unknown as Record<string, unknown>).__tray = {
+          slot: (id: string) => tray.where(id),
+          target: () => tray.target(),
+          ids: () => tray.ids(),
+        };
       }
+
+      if (o.say) {
+        const sy = o.say;
+        // 你要说的那句在底下；他在听
+        s.line(YOU, sy.line);
+        p.expr('blank');
+        const ok = roundBtn('ok', () => {
+          ok.remove();
+          finish(() => sy.commit());
+        });
+        ok.classList.add('cl-say-ok');
+        s.el.appendChild(ok);
+      }
+
+      // 每帧：缩线索、放慢、抖一下
+      let wobT = 0;
+      s.root.userData.tick = (dt: number) => {
+        const k = 1 - Math.exp(-dt / 0.35);
+        rx.slow += (rx.slowTo - rx.slow) * k;
+        rx.shrink += (rx.shrinkTo - rx.shrink) * k;
+        for (const t of shrinkSet) t.scale.setScalar((base.get(t) ?? 1) * rx.shrink);
+        if (rx.wob > 0) {
+          wobT += dt;
+          rx.wob = Math.max(0, 1 - wobT / 0.9);
+          fig.rotation.z = Math.sin(wobT * 38) * 0.04 * rx.wob;
+        }
+      };
       return () => fig.removeFromParent();
     },
     frame(dt, s) {
@@ -208,12 +361,25 @@ export function portraitStage(d: StageDeps, o: PortraitOpts): StageSpec {
   };
 }
 
+/** q 在 t 底下（t 是 q 的祖先） */
+function isUnder(q: THREE.Object3D, t: THREE.Object3D): boolean {
+  let x = q.parent;
+  while (x) {
+    if (x === t) return true;
+    x = x.parent;
+  }
+  return false;
+}
+
 // ── 录像室：摄像机取景 ──────────────────────────────────────────────────────────
 
 /** 录像室、体能室里他手里那把（挥拍看的是动作，不看拍子） */
 const SWING_RACKET = { str: 'poly', wear: 'new', grip: 'ok', damp: true, frame: 'ok' } as const;
 
-export function videoStage(d: StageDeps, o: { who: string; name: string; swing: SwingClue; done(): void }): StageSpec {
+export function videoStage(
+  d: StageDeps,
+  o: { who: string; name: string; swing: SwingClue; done(): void; fact?: string },
+): StageSpec {
   css();
   const SWING_POSE = 'forehand';
   return {
@@ -223,6 +389,7 @@ export function videoStage(d: StageDeps, o: { who: string; name: string; swing: 
     bg: 0x1e1a38,
     build(s) {
       s.root.add(clinicRoom(d, 'video'));
+      mountHand(s, d.ctx, { rest: [0.84, 0.94] });
       // 发球区的白线
       const line = d.asset('clinic-serve-mat', 0);
       if (line) {
@@ -330,7 +497,7 @@ export function videoStage(d: StageDeps, o: { who: string; name: string; swing: 
           vf.classList.remove('on');
           vf.classList.add('play');
           o.done();
-          s.line(null, SWING_FACT[o.swing]);
+          s.line(null, o.fact ?? SWING_FACT[o.swing]);
         }
         if (phase === 'play') {
           // 红框：手腕、指节 = 拍柄那儿；拍头快、拍面朝天 = 拍头；擦框 = 球；挥得顺 = 不框
@@ -373,6 +540,7 @@ export function fitStage(
     bg: 0x1e1a38,
     build(s) {
       s.root.add(clinicRoom(d, 'fit'));
+      mountHand(s, d.ctx, { rest: [0.84, 0.94] });
       // 跑步机侧过来、略朝里转（控制台斜着朝镜头，看得见屏和按钮），人在跑带上朝右跑；旁边立着世界里那台心率监视器
       const TURN = 1.95;
       const rig = new THREE.Group();
@@ -499,6 +667,7 @@ export function fitStage(
 
 function machineScene(d: StageDeps, s: StageScene, facts: RacketFacts) {
   s.root.add(clinicRoom(d, 'string'));
+  mountHand(s, d.ctx, { rest: [0.84, 0.94] });
   const m = d.asset('stage-stringer', 0) ?? d.asset('lobby:stringing-machine', 0);
   let top = 0.95;
   if (m) {
@@ -642,18 +811,22 @@ export function stringerStage(
 
 // ── 器材库：货架正面 ──────────────────────────────────────────────────────────────
 
-const SHELF_ITEMS: Record<string, Item[]> = {
-  A: ['string', 'damp', 'grip'],
-  B: ['sleeve', 'tape', 'wrap'],
-  C: ['ice', 'salts', 'towel'],
-};
+/** 一架三层放什么（纯层的 SHELF：A1…C2；C3 空着） */
+function shelfRow(letter: 'A' | 'B' | 'C'): (Item | null)[] {
+  return [1, 2, 3].map((i) => SHELF_ITEMS.find((it) => SHELF[it] === `${letter}${i}`) ?? null);
+}
 
 export function shelfStage(d: StageDeps, o: { letter: 'A' | 'B' | 'C'; take(it: Item): void }): StageSpec {
   css();
+  const row = shelfRow(o.letter);
   return {
     f: 'clinic',
     title: `${o.letter} 架`,
-    view: { target: [0, 1.12, 0], meters: 2.05, pitch: 0.12 },
+    // 横屏（短边 = 高）：一屏高 2.05 米切掉货架顶，拉远到 2.45 米、往下看一点（STAGES-2 记的）
+    view:
+      innerWidth > innerHeight
+        ? { target: [0, 1.02, 0], meters: 2.45, pitch: 0.12 }
+        : { target: [0, 1.12, 0], meters: 2.05, pitch: 0.12 },
     bg: 0x2c2848,
     build(s) {
       s.root.add(clinicRoom(d, 'store'));
@@ -663,38 +836,42 @@ export function shelfStage(d: StageDeps, o: { letter: 'A' | 'B' | 'C'; take(it: 
       // 三层（底面高度，米）：1 上 1.40、2 中 0.76、3 下 0.13；每层 0.6 米高
       const T = 0.09 * Math.SQRT2;
       const lv = [11 * T, 6 * T, 1 * T];
-      // 每层前沿正中一个空的点（脚本 / 调试按名字找它在屏幕上哪）
+      // 那一层上摆着的东西（新的十样：手胶、拍套、陀螺 / 耳塞、墨镜、口罩 / 饼干、闪电香蕉）
+      lv.forEach((y, i) => {
+        const it = row[i];
+        if (!it) return;
+        const m = itemMesh(d.ctx, it);
+        m.scale.setScalar(1.3);
+        m.position.set(0.05, y + 0.05, 0.12);
+        m.name = `on-${it}`;
+        s.root.add(m);
+      });
+      // 总监的手伸进那一层拿（stages.md 第 6 条：三个按区，握拳）
+      const rig = mountHand(s, d.ctx, { rest: [0.84, 0.95] });
+      let taken = false;
       lv.forEach((y, i) => {
         const mk = new THREE.Object3D();
         mk.name = `level-${i + 1}`;
         mk.position.set(0.2, y + 0.25, 0.25);
         s.root.add(mk);
-      });
-      const hit = el('', s.el);
-      Object.assign(hit.style, { position: 'absolute', inset: '0', pointerEvents: 'auto', touchAction: 'none' });
-      let taken = false;
-      let t0: { x: number; y: number; t: number } | null = null;
-      hit.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        t0 = { x: e.clientX, y: e.clientY, t: performance.now() };
-      });
-      hit.addEventListener('pointerup', (e) => {
-        e.stopPropagation();
-        if (!t0 || taken || Math.hypot(e.clientX - t0.x, e.clientY - t0.y) > 14) return;
-        const l = s.project(new THREE.Vector3(-0.9, 0, 0.2)).x;
-        const r = s.project(new THREE.Vector3(0.9, 0, 0.2)).x;
-        if (e.clientX < l || e.clientX > r) return;
-        for (let i = 0; i < 3; i++) {
-          const y0 = s.project(new THREE.Vector3(0, lv[i], 0.2)).y;
-          const y1 = s.project(new THREE.Vector3(0, lv[i] + 5 * T, 0.2)).y;
-          if (e.clientY <= y0 && e.clientY >= y1) {
+        rig.zone({
+          name: `level-${i + 1}`,
+          at: mk,
+          size: [260, 90],
+          pose: 'grab',
+          enabled: () => !taken,
+          tap: () => {
+            const it = row[i];
+            if (!it || taken) return;
             taken = true;
-            const it = SHELF_ITEMS[o.letter][i];
+            s.root.getObjectByName(`on-${it}`)?.removeFromParent();
             const m = itemMesh(d.ctx, it);
             m.scale.setScalar(1.6);
             m.position.set(0, lv[i] + 0.1, 0.45);
             m.name = 'taken';
             s.root.add(m);
+            const v3 = new THREE.Vector3();
+            rig.lock(() => ({ ...s.project(m.getWorldPosition(v3)), pose: 'grab' }));
             let k = 0;
             s.root.userData.tick = (dt: number) => {
               k = Math.min(1, k + dt * 2.2);
@@ -706,9 +883,8 @@ export function shelfStage(d: StageDeps, o: { letter: 'A' | 'B' | 'C'; take(it: 
                 setTimeout(() => s.close(true, it), 350);
               }
             };
-            return;
-          }
-        }
+          },
+        });
       });
       return undefined;
     },

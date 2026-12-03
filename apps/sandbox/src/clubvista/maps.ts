@@ -10,6 +10,8 @@
 // 第五轮（2026-11-28）：加餐车院子（map-food.ts，中心球场和会所 1F 之间），连法照 clubplan 批准的拼接（clubgame/plan/atlas.ts）。
 import { academy } from './map-academy';
 import { arrive } from './map-arrive';
+import { clinic } from './map-clinic';
+import { clinic2f } from './map-clinic2f';
 import { court } from './map-court';
 import { food } from './map-food';
 import { golf } from './map-golf';
@@ -20,6 +22,7 @@ import { plaza } from './map-plaza';
 import { practice } from './map-practice';
 import { rest } from './map-rest';
 import { street } from './map-street';
+import { yard } from './map-yard';
 import type { MapDef, Prop } from './mapdef';
 
 // 第五轮：餐车院子（food）；会所三层（lobby = 1F 大堂 + 商店街、house2f 会员层、houseb1 健身房），楼梯 / 电梯换层
@@ -36,6 +39,10 @@ export const MAPS: MapDef[] = [
   golf,
   house2f,
   houseb1,
+  // 球员门诊 demo（MAP，2026-12-01）：门诊楼 1F、2F、后院球场。游戏从哪张图开局归 INTEG（第 2 波）；先看新图用 ?map=clinic / clinic2f / yard
+  clinic,
+  clinic2f,
+  yard,
 ];
 /**
  * 图和图在世界里的间距（米）。0 = 所有图叠在同一块地方，只显示当前那张（藏起来的不画、不投影）：

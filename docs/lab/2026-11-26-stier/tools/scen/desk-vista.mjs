@@ -105,10 +105,12 @@ export default async ({ page, shot, game, log, sleep }) => {
   // 推近（ZOOM-CLUES）：全身像里点放大镜点推近、✕ 拉回、点在点旁边落到最近那一处、点空白拉回
   const zoomed = () => page.evaluate(() => document.querySelector('.stg')?.dataset.zoom ?? '');
   const zoomCheck = async () => {
-    await until(async () => (await rects('.stg-spot:not(.off)')).length >= 5, 3000);
-    const n = (await rects('.stg-spot:not(.off)')).length;
-    check(n >= 5, '全身像里有放大镜点（≥ 5 处）', n);
-    const hand = await rect('.stg-spot[data-spot=hand]');
+    // 2026-12-01 UI 去掉了放大镜点（点到哪推近哪）：每一处在屏幕上哪从 __portrait.spots() 读（玩家看不见这些点）
+    const spots = () => page.evaluate(() => window.__portrait?.spots() ?? []);
+    await until(async () => (await spots()).length >= 5, 3000);
+    const n = (await spots()).length;
+    check(n >= 5, '全身像里能推近的几处（≥ 5 处，看不见）', n);
+    const hand = (await spots()).find((q) => q.id === 'hand');
     if (hand) await tap(hand.x, hand.y, '推近：手', 'probe');
     await sleep(700);
     check((await zoomed()) === 'hand', '点手上的点 = 推到手', await zoomed());
@@ -117,8 +119,8 @@ export default async ({ page, shot, game, log, sleep }) => {
     if (xb) await tap(xb.x, xb.y, '✕ 拉回', 'probe');
     await sleep(600);
     check((await zoomed()) === '' && (await stageOpen()), '推近时 ✕ = 拉回全身，这一幕还开着');
-    await until(async () => !!(await rect('.stg-spot[data-spot=feet]:not(.off)')), 2000);
-    const ft = await rect('.stg-spot[data-spot=feet]');
+    await sleep(500);
+    const ft = (await spots()).find((q) => q.id === 'feet');
     if (ft) await tap(ft.x + 30, ft.y + 8, '推近：脚（点在旁边）', 'probe');
     await sleep(700);
     check((await zoomed()) === 'feet', '点在点旁边 = 推到最近的那一处', await zoomed());

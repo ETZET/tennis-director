@@ -34,12 +34,14 @@ import {
   wetGeo,
   wrapGeo,
 } from './gear';
-import { type Expr, HC, onHeadPos } from './head';
+import { EAR_R, type Expr, HC, NOSE, onHeadPos } from './head';
 import { CLOTH_O, capsule, ellipsoid, pkit, rbox, SKIN_O, SMALL_O, tintRamp, V } from './kit';
+import { clinicOdd, type OddClue } from './odd';
 
 export type { RacketLook } from './gear';
 export type { Expr } from './head';
 export { EXPRS } from './head';
+export { ODD_CLUES, type OddClue } from './odd';
 
 /**
  * 线索（玩法要读的样子）：
@@ -69,7 +71,9 @@ export type Clue =
   | 'kid'
   | 'pal'
   | 'search'
-  | 'shoes';
+  | 'shoes'
+  // 门诊假医学（odd.ts，cases.md）：冒烟、发红的手、耳朵里的小人、格子眼、粘手的拍子、画圈的胳膊、瘫着、电池……和给错了以后的样子
+  | OddClue;
 
 export interface PortraitOpts {
   clues?: readonly Clue[];
@@ -83,7 +87,7 @@ export interface PortraitOpts {
 }
 
 /** 推近能看的几处（ZOOM-CLUES）：每个人都一样有（拍子只给拿着拍子的人，背上那一处转过去才看得见） */
-export type SpotId = 'hand' | 'elbow' | 'knee' | 'feet' | 'pocket' | 'racket' | 'back';
+export type SpotId = 'hand' | 'elbow' | 'knee' | 'feet' | 'pocket' | 'racket' | 'back' | 'ear' | 'face' | 'chest';
 export interface PortraitSpot {
   id: SpotId;
   /** 那一处现在在哪（人像坐标；每帧跟着姿势走） */
@@ -116,6 +120,12 @@ export interface Portrait {
 /** 线索没说表情时：疼的 pain、热 / 汗 / 渴 tired、找东西 / 东西坏了 blank、背包来打球 happy */
 function exprFor(clues: readonly Clue[]): Expr {
   const has = (c: Clue) => clues.includes(c);
+  // 门诊假医学（先看，给错了的样子优先）
+  if (has('fluffFloor') || has('kettle') || has('propeller')) return 'pain';
+  if (has('slump') || has('fuzzRash') || has('battery')) return 'tired';
+  if (has('earChat') || has('listen') || has('stuck') || has('flat') || has('frozen') || has('float') || has('circle'))
+    return 'blank';
+  if (has('smoke') || has('hotHand') || has('cloud') || has('refShades') || has('checker')) return 'cross';
   if (has('rub') || has('limp') || has('cramp')) return 'pain';
   if (has('knuckle') || has('shake')) return 'cross';
   if (has('red') || has('sweat') || has('wet') || has('bottle')) return 'tired';
@@ -132,7 +142,7 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
   const clues = o.clues ?? [];
   const has = (c: Clue) => clues.includes(c);
   // 胳膊上的线索：袖子卷起来（长袖的人也露出前臂和肘）
-  const armClue = (['rub', 'sleeve', 'tape', 'wrap', 'knuckle'] as Clue[]).some(has);
+  const armClue = (['rub', 'sleeve', 'tape', 'wrap', 'knuckle', 'bump', 'fuzzRash', 'hotHand'] as Clue[]).some(has);
   const rig = buildFigure(k, armClue ? { ...look, longSleeves: false } : look, { swapShoes: has('shoes') });
   const { root, arm, leg, spine, head } = rig;
   const stout = THREE.MathUtils.clamp(look.stout ?? 1, 0.9, 1.32);
@@ -204,10 +214,14 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
   // ── 拍子 ──
   let racket: THREE.Group | null = null;
   /** 拍子在哪只手：揉手肘、抽筋 = 靠在右腿边；跛 = 左手 */
-  const racketSide: Side | null = o.racket ? (has('limp') ? 'L' : has('rub') || has('cramp') ? null : 'R') : null;
-  if (o.racket) {
+  // 粘在掌心的（stuck）由 odd.ts 贴到张开的手上；纸片人不拿拍子
+  const racketSide: Side | null =
+    o.racket && !has('stuck') ? (has('limp') ? 'L' : has('rub') || has('cramp') ? null : 'R') : null;
+  if (o.racket && !has('flat')) {
     racket = racketGeo(k, o.racket);
-    if (racketSide) {
+    if (has('stuck')) {
+      // odd.ts 摆
+    } else if (racketSide) {
       // 拳头里：拍柄沿手的 z 穿过去，拍面朝手背那一面
       const s = SX[racketSide];
       // 攥得指节发白的那位：拳面（指节）朝你，拍面也朝你
@@ -776,6 +790,9 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
     spine.add(strapsGeo(k, color, stout));
   }
 
+  // 门诊假医学的线索（odd.ts）：姿势、动画排在老线索后面
+  clinicOdd({ k, look, rig, head, stout, zs, has, sp, orient, orientZ, billboard, poseFns, anims, racket });
+
   head.expr(o.expr ?? exprFor(clues));
 
   // ── 每帧：静止姿势 → 线索的姿势 → 呼吸、眨眼、动画 ──
@@ -831,6 +848,12 @@ export function makePortrait(ctx: AssetCtx, look: CastLook, o: PortraitOpts = {}
     const rk = racket;
     spots.push({ id: 'racket', at: () => rig.toFig(rk, rk.userData.head as THREE.Vector3), meters: 0.46 });
   }
+  // 门诊假医学要推近的三处：右耳（耳朵里的小人 / 梯子）、脸（眼睛 + 鼻子）、胸口（电池）
+  spots.push(
+    { id: 'ear', at: () => rig.toFig(head.group, EAR_R.clone().add(V(-0.03, -0.02, 0.03))), meters: 0.26 },
+    { id: 'face', at: () => rig.toFig(head.group, NOSE.clone().add(V(0, 0.03, 0))), meters: 0.34 },
+    { id: 'chest', at: () => rig.toFig(spine, V(0.03, 0.29, 0.12)), meters: 0.42 },
+  );
   spots.push({
     id: 'back',
     at: () => rig.toFig(spine, V(0, 0.24, -0.16)),

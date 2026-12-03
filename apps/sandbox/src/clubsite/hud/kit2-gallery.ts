@@ -2,14 +2,25 @@
 // 特写那几格是真的能玩的（勾、签、拖、拧），评判和截图用。
 import { buildCloseup, type CloseupSpec } from './closeup';
 import { miniSpriteOf } from './icons';
-import { buildDone, buildSay, buildStrip, k2view, ringDisc, ringRadius, type StripSpec } from './kit2';
+import {
+  buildCheer,
+  buildDone,
+  buildSay,
+  buildStrip,
+  buildTag,
+  fillTalk,
+  k2view,
+  ringDisc,
+  ringRadius,
+  type StripSpec,
+} from './kit2';
 import { circleLine, signCanvas } from './kit2-draw';
 import { ringAngles } from './kit2-logic';
 import { hudScale } from './scale';
 import { spriteCanvas } from './sprite';
 
 const CSS = `
-.kit-gal .k2g .k2-strip,.kit-gal .k2g .k2-done,.kit-gal .k2g .k2-say{position:relative!important;left:auto!important;top:auto!important;transform:none!important;animation:none!important}
+.kit-gal .k2g .k2-strip,.kit-gal .k2g .k2-done,.kit-gal .k2g .k2-say,.kit-gal .k2g .k2-talk,.kit-gal .k2g .k2-cheer{position:relative!important;left:auto!important;top:auto!important;transform:none!important;animation:none!important}
 .kit-gal .k2g .k2-say .tail{position:absolute}
 .kit-gal .k2g .rst{position:relative;height:210px;flex:1 1 100%}
 .kit-gal .k2g .rst .k2-ring{left:50%;top:55%}
@@ -106,6 +117,88 @@ export function showKit2Gallery(): void {
         ],
         1,
       ),
+    ),
+  );
+
+  // 圆环的单色图标（ring-glyphs.ts）：画好的 + 门诊别名 + 自动压成单色的（一样大、只有墨）；最后一个是按着的样子
+  const glyphIds = [
+    'talk',
+    'look',
+    'test',
+    'give',
+    'leave',
+    'card',
+    '!',
+    'camera',
+    'pulse',
+    'restring',
+    'rest',
+    'yes',
+    'no',
+    'cl-cam',
+    'cl-fit',
+    'cl-check',
+    'cl-string',
+    'cl-bed',
+    'cl-lesson',
+    'cl-rest',
+    'cl-item-ice',
+    's6-dale',
+  ];
+  const glyphCell = (id: string, down = false) => {
+    const b = div('opt');
+    b.style.cssText = 'position:relative;width:56px;height:56px;display:grid;place-items:center';
+    for (const n of ringDisc(id, down)) {
+      (n as HTMLElement).style.gridArea = '1/1';
+      b.appendChild(n);
+    }
+    return cell(b, down ? `${id}（按着）` : id);
+  };
+  sec(
+    'ringglyph',
+    '圆环的单色图标（一样大，白盘 + 墨色；按着反过来）',
+    div('stage', ...glyphIds.map((id) => glyphCell(id)), glyphCell('give', true)),
+  );
+
+  // 说话框、完成那一下（clinic.md 第 8 节第 6、7 条）
+  const talkBox = (who: string | null, text: string) => {
+    const el = div('k2-talk');
+    el.style.cssText = 'position:relative;left:auto;bottom:auto;transform:none;margin-top:16px';
+    fillTalk(el, who, text);
+    return el;
+  };
+  const cheerBox = (c: Parameters<typeof buildCheer>[0]) => {
+    const b = buildCheer(c);
+    b.setAmount(c.amount ?? 0);
+    b.el.classList.remove('in');
+    b.el.style.cssText = 'position:relative;left:auto;top:auto;transform:none';
+    return b.el;
+  };
+  sec(
+    'talk',
+    '说话框 host.say（底部，左上写谁说的，一次一句）+ 头上的表情小泡',
+    div(
+      'stage col',
+      cell(talkBox('哈罗德', '拍子震手，前天*突然*的'), '有名字'),
+      cell(talkBox(null, '拿到了*避震器*'), '没有名字（总监、牌子）'),
+      cell(buildTag('sad'), '头上的小泡'),
+    ),
+  );
+  sec(
+    'cheer',
+    '完成时画面中间弹一下 kit2.cheer',
+    div(
+      'stage',
+      cell(
+        cheerBox({
+          title: '哈罗德 好了',
+          amount: 28,
+          unit: 'clinic-cheque',
+          line: '手*不麻*了，谢谢！',
+        }),
+        '支票 + 数 + 他一句',
+      ),
+      cell(cheerBox({ title: '救下来了', amount: 40, unit: 'clinic-cheque' }), '没有那一句'),
     ),
   );
 

@@ -50,7 +50,10 @@ const api = {
   async shot(name) {
     n++;
     const f = `${String(n).padStart(2, '0')}-${name}.png`;
-    await page.screenshot({ path: `${out}/${f}` });
+    // 偶尔一帧出不来（GPU 那边卡住）截图会一直等：最多等 20 秒，等不到记一笔接着跑
+    await page.screenshot({ path: `${out}/${f}`, timeout: 20000 }).catch((e) => {
+      notes.push(`shot ${name} 超时：${e.message.split('\n')[0]}`);
+    });
     shots.push(f);
     return f;
   },

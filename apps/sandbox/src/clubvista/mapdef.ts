@@ -143,6 +143,13 @@ export interface Exit {
   entry: string;
   at: V2;
   r: number;
+  /**
+   * 出口小箭头旁边的剪影（clubsite/hud/places.ts 的 id）；不给 = 目的地图的 id。
+   * 同一张目的地图从不同的口走有不同的读法时用（门诊楼：上楼 = 台阶往上、下楼 = 台阶往下）
+   */
+  icon?: string;
+  /** 出口在画面里时箭头朝哪（走进去的方向：楼梯往北上 = 'up'）；不给 = 按出口相对屏幕中心算。出口在画面外照旧按方位算 */
+  way?: 'up' | 'down' | 'left' | 'right';
 }
 
 export interface Entry {
@@ -198,6 +205,11 @@ export interface MapDef {
    * 台面只画房间的地板和墙；镜头照常跟着人。
    */
   interior?: boolean;
+  /**
+   * 室内图的镜头范围四边各往外放多少米（cover.ts 的 interiorView）：贴着外墙的东西（货架、正门）不被四个角的界面压住。
+   * 放出去的地方要有东西画（门诊楼：楼外一圈室外的地），不然露黑。不给 = 0（会所三层照旧）
+   */
+  viewPad?: number;
 }
 
 export interface Spot {

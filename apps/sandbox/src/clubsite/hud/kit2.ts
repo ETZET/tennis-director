@@ -1,8 +1,10 @@
 // 游戏界面第二批小组件（INTEG-2，review-3 第四节；说明：docs/lab/2026-11-26-stier/integ2.md）。和 kit.ts 一家：像素图 + 墨描边 + 奶油纸。
 //   kit2.strip(key, spec | null, priority)   顶部窄条：岗位图标 + 步骤名 + 倒计时 / 人名 + 物品 + 缩短的条 / 分段条。同时只画 priority 最高的一条
 //   kit2.done(name, amount, { progress?, stars?, icon? })  完成小块：名字 + 金额，金币往右上飞；1.6 秒自己收，不挡操作
-//   kit2.say(人或点, '轻点！', 'grr')        人当场说一句：白底小气泡 + 表情，≤ 12 字（*词* 亮一个关键词），同屏最多 2 句，不挡操作
-//   kit2.ring(人或点, items)                 点人出的图标圆环（≤ 4 个，不写字，按住看名字，盘 56 px），跟着人在屏幕上走
+//   kit2.say(人或点, '轻点！', 'grr')        人当场说一句：字进底部的深色说话框（左上写谁说的，一次一句），他头上只冒一个表情小泡（地图上同时 ≤ 1 个）
+//   kit2.ring(人或点, items, { title })      点人出的图标圆环：一圈细线串起一样大的白盘 + 墨色单色图标，上面一块名字牌，整圈让开人本人；按住看这一格叫什么
+//   kit2.cheer({ title, amount, unit, line }) 完成时画面中间弹一下（"他好了 + 支票 + 数"，配他当面一句），1.9 秒自己收，不接点按
+// clinic.md 第 8 节第 4、6、7 条（2026-12-01 照大脚怪医生改）。
 //   await kit2.closeup(spec)                 手的特写（closeup.ts）：纸 / 机器 / 抽屉 / 台面上勾、签、拿、拧；右下 ✕，要确认时 ✓
 // ?kitsheet=1 的组件画廊最上面加了这几样（kit2-gallery.ts）。
 import * as THREE from 'three';
@@ -13,8 +15,20 @@ import { CREAM, hex, INK, INK_SHADOW } from './colors';
 import { textCanvas } from './font';
 import { iconSpriteOf, miniSpriteOf } from './icons';
 import { circleLine, disc, RED, segsCanvas, shrinkBar, signCanvas, tailCanvas } from './kit2-draw';
-import { clipSay, isSign, ringAngles, SAY_ON_SCREEN, stripLate, stripTime } from './kit2-logic';
-import { ensurePixelFont, pxFont } from './pxfont';
+import {
+  clipSay,
+  isSign,
+  ringAngles,
+  ringFit,
+  stripLate,
+  stripTime,
+  TALK_MAX,
+  TALK_MIN_SEC,
+  TALK_QUEUE,
+  talkSec,
+} from './kit2-logic';
+import { ensurePixelFont, PX_FAMILY, pxFont } from './pxfont';
+import { ringGlyphCanvas } from './ring-glyphs';
 import { hudScale } from './scale';
 import { tame } from './sheet';
 import { blit, spriteCanvas } from './sprite';
@@ -42,19 +56,60 @@ export interface RingMenuItem {
   pick(): RingMenuItem | 'keep' | undefined;
 }
 
+/**
+ * 完成时画面中间那一下：标题（"哈罗德 好了"）、一个图标 + 数（支票 +28；unit 不给 = 金币）、他当面一句（引号里）。
+ * 只是演：钱、支票照旧由玩法记账
+ */
+export interface CheerSpec {
+  title: string;
+  amount?: number;
+  /** 数前面的图标（'clinic-cheque'）；不给 = 金币 */
+  unit?: string;
+  /** 他当面说的一句（*词* 标红一个关键词） */
+  line?: string;
+  /**
+   * 没收钱时代替"图标 + 数"的一张小图（界面图标 id，画 2 倍：门诊第 3 轮 judge-r2，给错 / 让他走时不放"支票 0"，
+   * 放他转身走的背影 'cl-away'）。给了 amount 就不画它
+   */
+  art?: string;
+  /** 挂多久（秒，默认 1.9） */
+  sec?: number;
+}
+
 export interface Kit2 {
   readonly root: HTMLElement;
   strip(key: string, spec: StripSpec | null, priority?: number): void;
   /** 现在画着的那条的 key（调试、脚本） */
   stripShown(): string | null;
   done(name: string, amount: number, o?: { progress?: number; stars?: number; icon?: string }): void;
-  /** mood：表情（心情字形 '!' '?' 'grr' 'heart' 'zzz' 'wait'…，或 happy / angry / tired / sad 这几个别名，或任何图标 id） */
+  /**
+   * 人当场说一句：字进底部的深色说话框（左上写谁说的，setNamer 给的名字；没有名字就不写），一次一句——
+   * 上一句挂了不到 TALK_MIN_SEC 秒的话新的排队；他头上冒一个表情小泡指明是谁（地图上同时最多一个）。
+   * mood：表情（心情字形 '!' '?' 'grr' 'heart' 'zzz' 'wait'…，或 happy / angry / tired / sad 这几个别名，或任何图标 id）。
+   * max 不再截字（框里能放两行，统一 TALK_MAX）
+   */
   say(at: Anchor, text: string, mood?: string, o?: { sec?: number; max?: number; dy?: number }): void;
-  /** 这个人（点）头上现在有没有一句还挂着（点人时的那句闲话别顶掉玩法刚说的话） */
+  /** 说话框里写谁说的：人（点）→ 名字（游戏层按演员表给；null = 不写） */
+  setNamer(fn: ((at: Anchor) => string | null) | null): void;
+  /** 这个人（点）现在有没有一句在说 / 排着（点人时的那句闲话别顶掉玩法刚说的话） */
   saying(at: Anchor): boolean;
-  /** 这个人（点）头上那句话现在在屏幕上占的框（CSS 像素，含尾巴；上一帧的）；没有 = null。头顶的世界符号拿它让开（CAMFIX） */
+  /** 这个人（点）头上那个表情小泡现在在屏幕上占的框（CSS 像素，含尾巴；上一帧的）；没有 = null。头顶的世界符号拿它让开（CAMFIX） */
   sayBox(at: Anchor): { x: number; y: number; w: number; h: number } | null;
-  ring(at: Anchor, items: RingMenuItem[], o?: { onClose?(): void; dy?: number }): void;
+  /** 调试 / 脚本：说话框里现在是谁的哪一句、排着几句 */
+  talking(): { who: string | null; text: string; queued: number } | null;
+  /**
+   * 说话框的门（玩法定，门诊第 2 轮）：每一句先问它——返回 null = 不进框（路人、系统提示），数 = 优先级。
+   * 优先级高的马上顶掉框里低的那句；排着的按优先级先后。不给门 = 都进框、优先级 0
+   */
+  setTalkGate(fn: ((at: Anchor, text: string) => number | null) | null): void;
+  /** 马上清掉框里的那句和排着的（弹"看完了"时，旧话别挂着） */
+  talkClear(): void;
+  /** 调试 / 脚本：最近进过说话框的句子（谁、哪句，最多 80 句） */
+  talkLog(): { who: string | null; text: string }[];
+  /** title：圆环上面那块名字牌（这个人的名字）；不给 = 没有 */
+  ring(at: Anchor, items: RingMenuItem[], o?: { onClose?(): void; dy?: number; title?: string }): void;
+  /** 完成时画面中间弹一下（clinic.md 第 8 节第 6 条） */
+  cheer(spec: CheerSpec): void;
   ringClose(): void;
   ringOpen(): boolean;
   closeup(spec: CloseupSpec): Promise<CloseupResult>;
@@ -102,7 +157,34 @@ body.pxh-placing .k2-strip{opacity:0}
 .k2-done .row{display:flex;align-items:center;gap:${sp(2)}}
 @keyframes k2-done{0%{opacity:0;translate:0 -12px}10%{opacity:1;translate:0 0}82%{opacity:1}100%{opacity:0;translate:0 -6px}}
 .k2-coin{position:absolute;left:0;top:0;transition:transform .55s cubic-bezier(.5,-0.4,.7,1),opacity .2s .5s}
-/* 当场的一句：白底小气泡（墨边），表情 + 一句；尾巴尖朝下对着头顶 */
+/* 说话框（clinic.md 第 8 节第 7 条）：底部一个深色框，左上一块奶油名字牌写谁说的，一次一句；和一幕里的对话框（.stg-line）一个样子。
+   不接点按；一幕开着时藏（那一幕有自己的框） */
+.k2-talk{position:absolute;left:50%;bottom:max(92px,calc(env(safe-area-inset-bottom) + 84px));transform:translateX(-50%);width:min(360px,calc(100vw - 28px));box-sizing:border-box;
+  background:${ink};color:${cream};padding:22px 16px 12px;font:400 20px/28px ${PX_FAMILY};box-shadow:0 4px 0 rgba(23,18,48,.5);pointer-events:none;letter-spacing:0}
+.k2-talk.nowho{padding-top:12px}
+.k2-talk .who{position:absolute;left:12px;top:-14px;padding:0 8px;background:${cream};color:${ink};font-size:16px;line-height:24px}
+.k2-talk b{color:#ff8a6a;font-weight:400}
+.k2-talk.in{animation:k2-talkin .18s steps(3,end)}
+.k2-talk.out{opacity:0;transition:opacity .3s steps(3,end)}
+@keyframes k2-talkin{from{opacity:0;translate:0 10px}to{opacity:1;translate:0 0}}
+@media (orientation:landscape) and (max-height:520px){.k2-talk{left:max(12px,env(safe-area-inset-left));bottom:12px;transform:none;width:min(340px,40vw)}}
+/* 完成时画面中间弹一下（第 6 条）：奶油纸一块，标题、支票 + 数、他当面一句；不接点按，1.9 秒自己收。
+   直接挂在 body 上、压在一幕和特写上面（z 23）：在一幕里做完的（以后的手术、X 光）也看得见 */
+.k2-cheer{position:fixed;z-index:23;left:50%;top:36%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:${sp(3)};
+  width:max-content;min-width:min(250px,calc(100vw - 40px));max-width:min(330px,calc(100vw - 40px));box-sizing:border-box;padding:${sp(7)} ${sp(9)} ${sp(6)};color:${ink};${EDGE(cream)}pointer-events:none}
+.k2-cheer.in{animation:k2-cheerin .32s steps(4,end) both}
+.k2-cheer.out{animation:k2-cheerout .3s steps(3,end) forwards}
+@keyframes k2-cheerin{0%{opacity:0;scale:.5}60%{opacity:1;scale:1.12}100%{opacity:1;scale:1}}
+@keyframes k2-cheerout{to{opacity:0;translate:0 -18px}}
+.k2-cheer .ttl{display:flex;align-items:center;gap:${sp(3)};font:${pxFont()};white-space:nowrap}
+.k2-cheer .amt{display:flex;align-items:center;gap:${sp(3)}}
+.k2-cheer .amt.bump>:first-child{animation:k2-bump .24s steps(3,end)}
+@keyframes k2-bump{50%{scale:1.2}}
+.k2-cheer .q{font:400 18px/24px ${PX_FAMILY};color:${ink};opacity:.85;text-align:center}
+.k2-cheer .q b{color:${hex(RED)};font-weight:400}
+/* 一幕开着时（body.game-stage）：只留这一幕自己的东西和关闭键 —— 地图上的说话框、完成那一下、窄条都藏 */
+body.game-stage .k2-talk,body.game-stage .k2-strip,body.game-stage .k2-done{visibility:hidden!important}
+/* 头上的表情小泡：白底（墨边），只有表情、没有字（字在说话框里）；尾巴尖朝下对着头顶 */
 .k2-say{position:absolute;left:0;top:0;will-change:transform}
 .k2-say .bub{display:flex;align-items:center;gap:${sp(2)};padding:0 ${sp(3)} 0 ${sp(2)};${EDGE('#fff', 'rgba(23,18,48,.5)')}color:${ink};font:${pxFont()};white-space:nowrap}
 .k2-say .bub b{color:${hex(RED)}}
@@ -110,8 +192,9 @@ body.pxh-placing .k2-strip{opacity:0}
 .k2-say.in .bub{animation:k2-pop .24s steps(3,end)}
 .k2-say.out{opacity:0;transition:opacity .3s steps(3,end)}
 @keyframes k2-pop{0%{scale:.4}60%{scale:1.15}100%{scale:1}}
-/* 圆环：贴着人，一圈细线 + ≤ 4 个奶油圆盘（56 px），按住冒名字 */
+/* 圆环：人在圆心，一圈细线串起一样大的白盘（52 px，按区 56 px），盘里墨色单色图标；上面一块墨底名字牌；按住时名字牌换成这一格叫什么 */
 .k2-ring{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
+.k2-ring .who{position:absolute;left:0;top:0;transform:translate(-50%,-100%);white-space:nowrap;padding:0 ${sp(4)};font:${pxFont()};color:${cream};${EDGE(ink)}}
 .k2-ring .line{position:absolute;left:0;top:0;transform:translate(-50%,-50%)}
 .k2-ring .opt{position:absolute;left:0;top:0;width:56px;height:56px;margin:-28px 0 0 -28px;display:grid;place-items:center;pointer-events:auto;touch-action:none;cursor:pointer}
 .k2-ring .opt>*{grid-area:1/1}
@@ -119,7 +202,7 @@ body.pxh-placing .k2-strip{opacity:0}
 .k2-ring .opt.down>*{transform:translateY(${sp(1)})}
 /* 静场（host.hush）：别的玩法自己画的进度环、条、转盘、S9 的泡藏起来（头顶标记走预算：只放行发起者的） */
 body.game-hush .kit-ring:not(.kit-mark),body.game-hush .kit-bar,body.game-hush .kit-wheel,body.game-hush .s9-bub,body.game-hush .s9-mood{display:none!important}
-.k2-ring .nm{position:absolute;left:0;top:0;transform:translate(-50%,-100%);white-space:nowrap;padding:0 ${sp(3)};font:700 12px/18px ${FONT};color:${ink};${EDGE(cream)}}
+.k2-ring .nm{position:absolute;left:0;top:0;transform:translate(-50%,-100%);white-space:nowrap;padding:0 ${sp(4)};font:${pxFont()};color:${ink};${EDGE(cream)}}
 `;
 
 // ── 像素图 → 页面（界面纹素 = hudScale()） ──
@@ -132,7 +215,12 @@ export const k2view = (src: HTMLCanvasElement, k = 1, cls = '') => {
 };
 // 图标压彩度（同 main 的 sheet.ts tame：界面上的图标不比草帽艳）
 const mini = (id: string) => k2view(spriteCanvas(tame(miniSpriteOf(id)), `k2-mini-${id}`, true));
-const big = (id: string) => k2view(spriteCanvas(tame(iconSpriteOf(id)), `k2-${id}`, true));
+const big = (id: string, k = 1) => k2view(spriteCanvas(tame(iconSpriteOf(id)), `k2-${id}`, true), k);
+const txtPlain = (s: string) => {
+  const e = document.createElement('span');
+  e.textContent = s;
+  return e;
+};
 const txt = (s: string) => {
   const e = document.createElement('span');
   e.className = 'k2-t';
@@ -232,13 +320,95 @@ export function buildSay(text: string, mood?: string, max?: number): HTMLElement
   return div('k2-say in', bub, k2view(tailCanvas(), 1, 'tail'));
 }
 
-/** 圆环里的一个盘（奶油 / 按着 = 鼠尾草绿）+ 图标 */
+/** 圆环的盘：直径（界面纹素；× hudScale() = 52 CSS 像素）、半径（CSS 像素） */
+export const RING_D = 26;
+export const RING_R = () => (RING_D * S()) / 2;
+
+/** 圆环里的一个盘：白（奶油）盘 + 墨色单色图标；按着 = 反过来（墨盘 + 奶油图标）。每个盘、每个图标一样大 */
 export function ringDisc(icon: string, down: boolean): Node[] {
-  return [k2view(down ? disc(28, ramp('sage', 0), ramp('sage', 1)) : disc(28, CREAM, ramp('signPaint', 1))), big(icon)];
+  const plate = down ? disc(RING_D, INK, INK, INK) : disc(RING_D, CREAM, CREAM);
+  return [k2view(plate), k2view(ringGlyphCanvas(icon, down ? cream : ink))];
 }
 
-/** 圆环的半径（CSS 像素）：1 个 52，多个 64 */
+/** 圆环的最小半径（CSS 像素）：1 个 52，多个 64；人比这个大时按人的框往外推（ringFit） */
 export const ringRadius = (n: number) => (n <= 1 ? 52 : 64);
+
+/** 头上的表情小泡（说话时冒的那一个）：只有表情，没有字（字在底部的说话框里） */
+export function buildTag(mood?: string): HTMLElement {
+  const bub = div('bub');
+  bub.appendChild(mini(mood ? (MOOD_ALIAS[mood] ?? mood) : '…'));
+  return div('k2-say in', bub, k2view(tailCanvas(), 1, 'tail'));
+}
+
+/** 说话框的内容：左上名字牌（有的话）+ 一句（*词* 标红），最多 TALK_MAX 字 */
+export function fillTalk(el: HTMLElement, who: string | null, text: string): void {
+  el.replaceChildren();
+  el.classList.toggle('nowho', !who);
+  if (who) {
+    const w = document.createElement('span');
+    w.className = 'who';
+    w.textContent = who;
+    el.appendChild(w);
+  }
+  for (const seg of clipSay(text, TALK_MAX)) {
+    if (seg.hot) {
+      const b = document.createElement('b');
+      b.textContent = seg.t;
+      el.appendChild(b);
+    } else el.appendChild(document.createTextNode(seg.t));
+  }
+}
+
+/** 完成那一下的数（点阵字，3 倍：比钱那一行大得多） */
+const cheerNum = (n: number) =>
+  k2view(
+    textCanvas(n > 0 ? `+${n}` : `${n}`, { color: n >= 0 ? ramp('sage', 2) : ramp('clothRed', 1), outline: null }),
+    3,
+  );
+
+/** 完成那一下的样子（数从 0 开始，mount 里数上去） */
+export function buildCheer(c: CheerSpec): { el: HTMLElement; setAmount(n: number): void } {
+  const el = div('k2-cheer in');
+  const ttl = div('ttl', txtPlain(c.title));
+  el.appendChild(ttl);
+  let amt: HTMLElement | null = null;
+  if (c.amount) {
+    // 支票（或金币）图标 2 倍；数从第一步起数（不从 0 起：第一帧截到的"支票 0"像是没收钱）
+    const unit = c.unit ?? 'coin';
+    amt = div('amt', big(unit, 2), cheerNum(Math.max(1, Math.round(c.amount / 10))));
+    el.appendChild(amt);
+  } else if (c.art) {
+    const a = div('amt art', big(c.art, 2));
+    a.dataset.art = c.art;
+    el.appendChild(a);
+  }
+  if (c.line) {
+    const q = div('q');
+    q.append('“');
+    for (const seg of clipSay(c.line, TALK_MAX)) {
+      if (seg.hot) {
+        const b = document.createElement('b');
+        b.textContent = seg.t;
+        q.appendChild(b);
+      } else q.appendChild(document.createTextNode(seg.t));
+    }
+    q.append('”');
+    el.appendChild(q);
+  }
+  el.setAttribute('aria-label', [c.title, c.amount ?? '', c.line ?? ''].join(' ').trim());
+  return {
+    el,
+    setAmount(n) {
+      if (!amt) return;
+      amt.lastElementChild?.replaceWith(cheerNum(n));
+      if (n === c.amount) {
+        amt.classList.remove('bump');
+        void amt.offsetWidth;
+        amt.classList.add('bump');
+      }
+    },
+  };
+}
 
 /** 世界符号的样子（kit.mark 画 ! ? $ 时用） */
 export { signCanvas };
@@ -344,17 +514,61 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
     }
   };
 
-  // ── 当场的一句 ──
-  const says: {
-    el: HTMLElement;
-    at: Anchor;
-    until: number;
-    dy: number;
-    box?: { x: number; y: number; w: number; h: number } | null;
-  }[] = [];
+  type Box = { x: number; y: number; w: number; h: number };
+  // ── 当场的一句：字进底部的说话框（一次一句），他头上一个表情小泡（同时最多一个） ──
+  type Line = { at: Anchor; text: string; mood?: string; sec: number; dy: number; who: string | null; pr: number };
+  let namer: ((at: Anchor) => string | null) | null = null;
+  let talkGate: ((at: Anchor, text: string) => number | null) | null = null;
+  const talkHist: { who: string | null; text: string }[] = [];
+  let talkNow: (Line & { t0: number; until: number; tag: HTMLElement; box: Box | null }) | null = null;
+  const talkQ: Line[] = [];
+  const talkEl = div('k2-talk');
+  talkEl.hidden = true;
+  root.appendChild(talkEl);
+  let talkOutT = 0;
+  const showLine = (l: Line) => {
+    clearTimeout(talkOutT);
+    talkNow?.tag.remove();
+    const now = performance.now();
+    const tag = buildTag(l.mood);
+    tag.setAttribute('aria-label', l.text);
+    tag.hidden = true;
+    root.appendChild(tag);
+    talkNow = { ...l, t0: now, until: now + l.sec * 1000, tag, box: null };
+    talkHist.push({ who: l.who, text: l.text });
+    if (talkHist.length > 80) talkHist.shift();
+    fillTalk(talkEl, l.who, l.text);
+    talkEl.hidden = false;
+    talkEl.classList.remove('out', 'in');
+    void talkEl.offsetWidth;
+    talkEl.classList.add('in');
+  };
+  const endLine = () => {
+    if (!talkNow) return;
+    talkNow.tag.remove();
+    talkNow = null;
+    talkEl.classList.add('out');
+    talkOutT = window.setTimeout(() => {
+      if (!talkNow) talkEl.hidden = true;
+    }, 320);
+  };
 
   // ── 圆环 ──
-  let ringV: { el: HTMLElement; at: Anchor; dy: number; R: number; onClose?: () => void; t0: number } | null = null;
+  let ringV: {
+    el: HTMLElement;
+    at: Anchor;
+    dy: number;
+    R: number;
+    angs: number[];
+    slots: { b: HTMLElement }[];
+    line: HTMLCanvasElement;
+    who: HTMLElement | null;
+    nm: HTMLElement;
+    /** 人身上包围盒的 8 个角（相对他脚底的世界坐标；开圆环那一刻量的） */
+    corners: THREE.Vector3[] | null;
+    onClose?: () => void;
+    t0: number;
+  } | null = null;
   const closeRing = () => {
     if (!ringV) return;
     const v = ringV;
@@ -370,6 +584,95 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
     },
     true,
   );
+  /** 量人：包围盒的 8 个角（相对脚底）；量不出来（不是 Object3D、盒子不像人）= null，按 dy 那一点摆 */
+  const measure = (a: Anchor): THREE.Vector3[] | null => {
+    if (!(a as { isObject3D?: boolean }).isObject3D) return null;
+    const ob = a as THREE.Object3D;
+    const box = new THREE.Box3().setFromObject(ob);
+    if (box.isEmpty()) return null;
+    const base = ob.getWorldPosition(new THREE.Vector3());
+    const h = box.max.y - base.y;
+    if (!(h > 0.4 && h < 3.2)) return null;
+    // 太宽的（拿着长东西、带着别的子物体）收到 1.2 米以内，以他为中心
+    const half = (lo: number, hi: number, c: number) => [Math.max(lo, c - 0.6), Math.min(hi, c + 0.6)];
+    const [x0, x1] = half(box.min.x, box.max.x, base.x);
+    const [z0, z1] = half(box.min.z, box.max.z, base.z);
+    const out: THREE.Vector3[] = [];
+    for (const x of [x0, x1])
+      for (const y of [Math.max(box.min.y, base.y), box.max.y])
+        for (const z of [z0, z1]) out.push(new THREE.Vector3(x - base.x, y - base.y, z - base.z));
+    return out;
+  };
+  const cv3 = new THREE.Vector3();
+  /** 圆环这一帧的人在屏幕上的框（圆心 = 框中间）；人不在了 = null */
+  const ringBox = (v: NonNullable<typeof ringV>): Box | null => {
+    if (!v.corners) {
+      const p = screenOf(v.at, v.dy);
+      return p ? { x: p.x, y: p.y, w: 0, h: 0 } : null;
+    }
+    const ob = v.at as THREE.Object3D;
+    if (!ob.parent || !ob.visible) return null;
+    const base = ob.getWorldPosition(new THREE.Vector3());
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const c of v.corners) {
+      const p = play.project(cv3.copy(base).add(c), canvas.clientWidth, canvas.clientHeight);
+      if (!p) return null;
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y);
+      y1 = Math.max(y1, p.y);
+    }
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+  };
+  /**
+   * 圆环别压总监（门诊第 3 轮 judge-r2："让他走"那颗压在总监草帽上）：总监就站在他身边（屏幕上离圆心 ≤ 190 px）时，
+   * 总监那一侧空出一段弧，盘排在其余的弧上；还是从最上面那颗起顺时针排（第一格照旧在上头）。1–2 颗不动
+   */
+  const dirV = new THREE.Vector3();
+  const awayFromDirector = (angs: number[], at: Anchor, dy: number): number[] => {
+    const n = angs.length;
+    if (n < 3) return angs;
+    const c = screenOf(at, dy);
+    const d = play.director;
+    if (!c || !d?.parent) return angs;
+    d.getWorldPosition(dirV);
+    dirV.y += 1.6;
+    const h = play.project(dirV, canvas.clientWidth, canvas.clientHeight);
+    const dx = h.x - c.x;
+    const dy2 = h.y - c.y;
+    if (Math.hypot(dx, dy2) > 190) return angs;
+    const ad = Math.atan2(dy2, dx);
+    // 总监那一侧空出 100°（离他最近的两颗各在 50° 外），别的盘在剩下的弧上排开
+    const gap = (100 * Math.PI) / 180;
+    const step = (Math.PI * 2 - gap) / (n - 1);
+    const out = Array.from({ length: n }, (_, i) => ad + gap / 2 + i * step);
+    // 从最上面那颗起（sin 最小），顺时针
+    let top = 0;
+    for (let i = 1; i < n; i++) if (Math.sin(out[i]) < Math.sin(out[top])) top = i;
+    return out.slice(top).concat(out.slice(0, top));
+  };
+  /** 按半径摆盘、细线、名字牌 */
+  const layRing = (v: NonNullable<typeof ringV>, R: number) => {
+    v.R = R;
+    v.slots.forEach((s, i) => {
+      s.b.style.left = `${Math.round(Math.cos(v.angs[i]) * R)}px`;
+      s.b.style.top = `${Math.round(Math.sin(v.angs[i]) * R)}px`;
+    });
+    blit(v.line, circleLine(Math.round(R / S())), S());
+    // 名字牌（按住时的这一格名字也在这儿）：最上面那个盘的上面，再空出 8 px（门诊第 2 轮：别被最上面那格的图标压着）
+    const topY = Math.min(...v.angs.map((a) => Math.sin(a) * R)) - RING_R() - 12;
+    for (const e of [v.who, v.nm]) {
+      if (!e) continue;
+      e.style.left = '0px';
+      e.style.top = `${Math.round(topY)}px`;
+    }
+  };
+
+  // ── 完成时画面中间弹一下 ──
+  let cheerEl: HTMLElement | null = null;
 
   const kit2: Kit2 = {
     root,
@@ -397,30 +700,72 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
         if (doneEl === el) doneEl = null;
       }, 1650);
     },
+    cheer(c) {
+      cheerEl?.remove();
+      const { el, setAmount } = buildCheer(c);
+      el.style.setProperty('--s', String(S()));
+      document.body.appendChild(el);
+      cheerEl = el;
+      const sec = c.sec ?? 1.9;
+      // 数从 0 数上去（0.5 秒，10 步），到了跳一下
+      const n = c.amount ?? 0;
+      if (n) {
+        const steps = 10;
+        for (let k = 1; k <= steps; k++)
+          setTimeout(() => cheerEl === el && setAmount(Math.round((n * k) / steps)), 180 + k * 50);
+      }
+      setTimeout(() => el.classList.add('out'), sec * 1000 - 300);
+      setTimeout(() => {
+        el.remove();
+        if (cheerEl === el) cheerEl = null;
+      }, sec * 1000);
+    },
     say(at, text, mood, so = {}) {
-      // 同一个人新说一句：顶掉他自己的上一句；同屏最多 SAY_ON_SCREEN 句（顶掉最早的）
-      for (let i = says.length - 1; i >= 0; i--)
-        if (says[i].at === at) {
-          says[i].el.remove();
-          says.splice(i, 1);
-        }
-      while (says.length >= SAY_ON_SCREEN) says.shift()?.el.remove();
-      const el = buildSay(text, mood, so.max);
-      root.appendChild(el);
-      says.push({ el, at, until: performance.now() + (so.sec ?? 2.8) * 1000, dy: so.dy ?? 2.35 });
+      // 门：路人、系统提示不进框（null）；别的带上优先级
+      const pr = talkGate ? talkGate(at, text) : 0;
+      if (pr === null) return;
+      const l: Line = { at, text, mood, sec: talkSec(text, so.sec), dy: so.dy ?? 2.35, who: namer?.(at) ?? null, pr };
+      // 同一个人排着的旧话不要了
+      for (let i = talkQ.length - 1; i >= 0; i--) if (talkQ[i].at === at) talkQ.splice(i, 1);
+      const now = performance.now();
+      // 一次一句：上一句挂够了（或者就是他自己的上一句、或者这句更要紧）= 马上换；不然按优先级排队
+      if (
+        !talkNow ||
+        talkNow.at === at ||
+        pr > talkNow.pr ||
+        (now - talkNow.t0 >= TALK_MIN_SEC * 1000 && pr >= talkNow.pr)
+      )
+        showLine(l);
+      else {
+        const i = talkQ.findIndex((q) => q.pr < pr);
+        if (i < 0) talkQ.push(l);
+        else talkQ.splice(i, 0, l);
+        // 排满了：丢最不要紧的（排在最后的）
+        while (talkQ.length > TALK_QUEUE) talkQ.pop();
+      }
       kit2.frame();
     },
+    setNamer(fn) {
+      namer = fn;
+    },
+    setTalkGate(fn) {
+      talkGate = fn;
+    },
+    talkClear() {
+      talkQ.length = 0;
+      endLine();
+    },
+    talkLog: () => talkHist.slice(),
+    talking: () => (talkNow ? { who: talkNow.who, text: talkNow.text, queued: talkQ.length } : null),
     ring(at, items, ro = {}) {
       closeRing();
       const el = div('k2-ring');
-      const angs = ringAngles(items.length);
-      const R = ringRadius(items.length);
-      el.appendChild(k2view(circleLine(Math.round(R / S())), 1, 'line'));
+      const angs = awayFromDirector(ringAngles(items.length), at, ro.dy ?? 1.05);
+      const line = k2view(circleLine(Math.round(ringRadius(items.length) / S())), 1, 'line');
+      el.appendChild(line);
       const slots = items.map((it, i) => {
         const b = div('opt in');
         b.style.animationDelay = `${i * 40}ms`;
-        b.style.left = `${Math.round(Math.cos(angs[i]) * R)}px`;
-        b.style.top = `${Math.round(Math.sin(angs[i]) * R)}px`;
         b.setAttribute('role', 'button');
         el.appendChild(b);
         return { b, it };
@@ -435,7 +780,13 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
       slots.forEach((_, k) => {
         paint(k, false);
       });
-      // 名字牌：按住 280 ms 才冒（图标不写字）；在盘之间滑，名字跟着走；在盘上松手 = 选
+      // 上面一块名字牌（他是谁）；按住 280 ms，名字牌换成这一格叫什么（图标不写字）；在盘之间滑，跟着换；在盘上松手 = 选
+      let who: HTMLElement | null = null;
+      if (ro.title) {
+        who = div('who');
+        who.textContent = ro.title;
+        el.appendChild(who);
+      }
       const nm = div('nm');
       nm.hidden = true;
       el.appendChild(nm);
@@ -444,13 +795,12 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
       const showName = (k: number) => {
         if (k < 0) {
           nm.hidden = true;
+          if (who) who.hidden = false;
           return;
         }
-        const s = slots[k];
-        nm.textContent = s.it.label;
+        nm.textContent = slots[k].it.label;
         nm.hidden = false;
-        nm.style.left = s.b.style.left;
-        nm.style.top = `${Number.parseFloat(s.b.style.top) - 32}px`;
+        if (who) who.hidden = true;
       };
       const press = (k: number) => {
         if (k === pressed) return;
@@ -491,7 +841,7 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
           const k = fire ? hitAt(e.clientX, e.clientY) : -1;
           if (pressed >= 0) paint(pressed, false);
           pressed = -1;
-          nm.hidden = true;
+          showName(-1);
           if (k < 0 || !ringV || ringV.el !== el) return;
           ringV.t0 = performance.now();
           const r = slots[k].it.pick();
@@ -509,16 +859,28 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
         s.b.addEventListener('contextmenu', (e) => e.preventDefault());
       }
       root.appendChild(el);
-      ringV = { el, at, dy: ro.dy ?? 1.05, R, onClose: ro.onClose, t0: performance.now() };
+      ringV = {
+        el,
+        at,
+        dy: ro.dy ?? 1.05,
+        R: 0,
+        angs,
+        slots,
+        line,
+        who,
+        nm,
+        corners: measure(at),
+        onClose: ro.onClose,
+        t0: performance.now(),
+      };
+      layRing(ringV, ringRadius(items.length));
       kit2.frame();
     },
     ringClose: closeRing,
     ringOpen: () => !!ringV,
-    saying: (at) => says.some((x) => x.at === at && x.until > performance.now()),
-    sayBox(at) {
-      const s = says.find((x) => x.at === at && x.until > performance.now());
-      return s?.box ?? null;
-    },
+    saying: (at) =>
+      (!!talkNow && talkNow.at === at && talkNow.until > performance.now()) || talkQ.some((l) => l.at === at),
+    sayBox: (at) => (talkNow && talkNow.at === at && talkNow.until > performance.now() ? talkNow.box : null),
     closeup: (spec) => openCloseup(spec),
     closeupClose: closeAllCloseups,
     closeupOpen,
@@ -530,49 +892,65 @@ export function mountKit2(o: MountKit2Opts): Kit2 {
       const now = performance.now();
       const W = canvas.clientWidth;
       const H = canvas.clientHeight;
-      for (let i = says.length - 1; i >= 0; i--)
-        if (now > says[i].until + 320) {
-          says[i].el.remove();
-          says.splice(i, 1);
-        }
-      // 先说的先放；后说的和前面的叠上了就往上挪（几个人挤在一起时一句一行）。圆环开着：它那一圈也算占了（话不盖住圆盘）
-      const placed: { x: number; y: number; w: number; h: number }[] = [];
+      // 说话框：这一句到时候了 → 排着的下一句；排着的等上一句挂够 TALK_MIN_SEC 就顶上来
+      // （排着的比框里那句不要紧：等那句说完）
+      if (
+        talkNow &&
+        talkQ.length &&
+        now - talkNow.t0 >= TALK_MIN_SEC * 1000 &&
+        (talkQ[0].pr >= talkNow.pr || now > talkNow.until)
+      )
+        showLine(talkQ.shift() as Line);
+      else if (talkNow && now > talkNow.until) endLine();
+      // 圆环：人在圆心，半径按人在屏幕上的框推开（整圈让开他本人），名字牌在上面
+      let ringRect: Box | null = null;
       if (ringV) {
-        const r = ringV.el.getBoundingClientRect();
-        const R = ringV.R + 30;
-        placed.push({ x: r.left - R, y: r.top - R, w: R * 2, h: R * 2 });
-      }
-      for (const s of says) {
-        if (now > s.until) s.el.classList.add('out');
-        const p = screenOf(s.at, s.dy);
-        s.el.hidden = !p;
-        s.box = null;
-        if (!p) continue;
-        const r = s.el.firstElementChild as HTMLElement;
-        const w = r.offsetWidth;
-        const h = r.offsetHeight + 6 * S();
-        // 气泡左下角（尾巴尖）对着头顶；贴着画面边不出去
-        const x = Math.max(4, Math.min(W - w - 4, p.x - 4 * S()));
-        let y = p.y - h;
-        for (let k = 0; k < 4; k++) {
-          const hit = placed.find((q) => x < q.x + q.w && q.x < x + w && y < q.y + q.h && q.y < y + h);
-          if (!hit) break;
-          y = hit.y - h;
-        }
-        y = Math.max(4, y);
-        placed.push({ x, y, w, h });
-        s.box = { x, y, w, h };
-        s.el.style.transform = `translate(${snap(x)}px, ${snap(y)}px)`;
-      }
-      if (ringV) {
-        const p = screenOf(ringV.at, ringV.dy);
+        const b = ringBox(ringV);
         // 人不在了 / 走出画面：收起；开着 10 秒没碰也收
-        if (!p || p.x < -20 || p.y < -20 || p.x > W + 20 || p.y > H + 20 || now - ringV.t0 > 10000) closeRing();
+        if (!b || b.x < -20 || b.y < -20 || b.x > W + 20 || b.y > H + 20 || now - ringV.t0 > 10000) closeRing();
         else {
-          const m = ringV.R + 32;
-          const x = Math.max(m, Math.min(W - m, p.x));
-          const y = Math.max(m + 8, Math.min(H - m - 8, p.y));
+          const r = RING_R();
+          const maxR = Math.max(ringRadius(ringV.slots.length), Math.min(W, H) / 2 - r - 6);
+          const R = ringFit(ringV.angs, b.w, b.h, r, 4, ringRadius(ringV.slots.length), maxR);
+          if (Math.abs(R - ringV.R) >= S()) layRing(ringV, R);
+          const R0 = ringV.R;
+          const plate = ringV.who || !ringV.nm.hidden ? 30 : 0;
+          const side = R0 + r + 4;
+          const up = R0 + r + plate + 16;
+          const down = R0 + r + 10;
+          const x = W > side * 2 ? Math.max(side, Math.min(W - side, b.x)) : W / 2;
+          const y = H > up + down ? Math.max(up, Math.min(H - down, b.y)) : H / 2;
           ringV.el.style.transform = `translate(${snap(x)}px, ${snap(y)}px)`;
+          // 脚本读：人在屏幕上的框（x0,y0,w,h），验"整圈让开他本人"
+          ringV.el.dataset.person = `${Math.round(b.x - b.w / 2)},${Math.round(b.y - b.h / 2)},${Math.round(b.w)},${Math.round(b.h)}`;
+          ringRect = { x: x - R0 - r, y: y - R0 - r - plate - 8, w: (R0 + r) * 2, h: (R0 + r) * 2 + plate + 8 };
+        }
+      }
+      // 头上的表情小泡：只给正在说的那一个；圆环正开在他身上就不冒（名字牌、说话框已经说了是谁）
+      if (talkNow) {
+        const t = talkNow;
+        const onRing = !!ringV && ringV.at === t.at;
+        const p = onRing ? null : screenOf(t.at, t.dy);
+        t.tag.hidden = !p;
+        t.box = null;
+        if (p) {
+          const r = t.tag.firstElementChild as HTMLElement;
+          const w = r.offsetWidth;
+          const h = r.offsetHeight + 6 * S();
+          // 小泡左下角（尾巴尖）对着头顶；贴着画面边不出去；碰到圆环就挪到圆环上面
+          const x = Math.max(4, Math.min(W - w - 4, p.x - 4 * S()));
+          let y = p.y - h;
+          if (
+            ringRect &&
+            x < ringRect.x + ringRect.w &&
+            ringRect.x < x + w &&
+            y < ringRect.y + ringRect.h &&
+            ringRect.y < y + h
+          )
+            y = ringRect.y - h;
+          y = Math.max(4, y);
+          t.box = { x, y, w, h };
+          t.tag.style.transform = `translate(${snap(x)}px, ${snap(y)}px)`;
         }
       }
     },

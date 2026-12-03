@@ -38,8 +38,9 @@ import { CLOUD_N } from '../clubsite/render/toon';
 import { type BuiltMap, buildMap, createKit } from './build';
 import { exitIn, interiorView, type Rect } from './cover';
 import type { SharedUniforms } from './ctx';
-import { vista } from './grade';
+import { clinicIndoor, vista } from './grade';
 import { mountVistaLife, prepareLife, type VistaLife } from './life';
+import { CLINIC_LIT, clinicIndoorLook } from './map-clinic-light';
 import type { Exit } from './mapdef';
 import { MAP_GAP, MAPS } from './maps';
 import { SPECS } from './placeholders';
@@ -162,7 +163,16 @@ export function mountVista(hooks: VistaHooks = {}) {
   aimSun(sunDir.clone());
 
   // ── 四张图 ──
-  const kit = createKit({ uniforms, params, texelMeters: () => pipe.rig.metersPerTexel, designTexel, scheme });
+  // 门诊楼里换中性室内的配色（grade.ts 的 clinicIndoor）；?clinicpal=old = 原来的午后金光（对比用）
+  const CLINIC_NEUTRAL = scheme === vista && params.get('clinicpal') !== 'old';
+  const kit = createKit({
+    uniforms,
+    params,
+    texelMeters: () => pipe.rig.metersPerTexel,
+    designTexel,
+    scheme,
+    indoor: CLINIC_NEUTRAL ? { maps: CLINIC_LIT, scheme: clinicIndoor } : undefined,
+  });
   const built: BuiltMap[] = MAPS.map((def, i) => {
     const b = buildMap(def, i * MAP_GAP, kit, params);
     b.root.visible = false;
@@ -201,13 +211,20 @@ export function mountVista(hooks: VistaHooks = {}) {
   };
   /** 出口的触发点（本图坐标）：室内图墙外的出口挪到镜头范围边上（门洞里），见 cover.ts 的 exitIn */
   const exitAt = (m: BuiltMap, ex: Exit) => exitIn(ex, innerOf(m));
+  /** 横屏时室内图镜头上沿往外放多少米、镜头往北偏多少米 */
+  const LAND_TOP_PAD = 2;
+  const LAND_LEAN = 1.4;
   const viewOf = (m: BuiltMap) => {
     // 室内图（CAMFIX 2026-11-29）：镜头不出图边 —— 夹在画得到东西的矩形里，不往外放（外面是黑的）；比一屏还窄的方向 clampCam 自己居中。
     // 镜头跟着总监抬高（楼梯平台）时画面往北挪同样多：范围也跟着挪
     const iv = innerOf(m);
     if (iv) {
       const ty = pipe.rig.target.y;
-      return { x0: iv.x0 + m.ox, x1: iv.x1 + m.ox, z0: iv.z0 + ty, z1: iv.z1 + ty };
+      // 横屏（门诊第 3 轮 judge-r2）：一屏纵向只有 7 米，北墙边站着的人（诊室体重秤上的病人）头和他头上的 "!" 被夹在屏幕顶、
+      // 压在日钟和钱底下点不着 —— 上沿往外放 2 米（露出一点墙外，换来顶上那一排点得着）
+      const land = (canvas.clientWidth || 390) > (canvas.clientHeight || 844);
+      const up = land ? LAND_TOP_PAD : 0;
+      return { x0: iv.x0 + m.ox, x1: iv.x1 + m.ox, z0: iv.z0 + ty - up, z1: iv.z1 + ty };
     }
     const v = m.def.view ?? { x0: 0, x1: m.def.W, z0: 0, z1: m.def.D };
     // 室外图，近镜头（一屏 7 米）：镜头范围往外放一点，总监走到图边（出口、门口）时离画面边至少 1.6 米（横）/ 2.5 米（纵），
@@ -276,7 +293,9 @@ export function mountVista(hooks: VistaHooks = {}) {
         // 一点（离焦点的 40%，最多 4.5 米），进图第一眼就看得到这里是什么地方，不靠地名
         // （第 3 轮：离焦点 50%、最多 6 米。试过"离东西出口 7 米以内改往出口偏"：评判说出口帧把焦点整个推出画面、三张图又像同一处，撤了）
         lean: (x) => {
-          if (innerWidth >= innerHeight) return [0, 0];
+          // 横屏的室内图（门诊第 3 轮 judge-r2）：一屏纵向只有约 7 米，人多半站在北墙边的东西前（体重秤、货架）、总监从南边走过去，
+          // 镜头再往南领 0.6 米，北边那个人的头和 "!" 就顶到屏幕上沿外 —— 室内图横屏时镜头反过来往北偏 1.4 米（总监在画面中间偏下）
+          if (innerWidth >= innerHeight) return innerOf(cur) ? [0, -LAND_LEAN] : [0, 0];
           // 近镜头（平时 7 米）跟着总监，不往焦点偏（偏了总监就出画面）；拉远到 ≥ 12 米才偏，越远偏得越多
           const far = Math.max(0, Math.min(1, (camM - 12) / 5.5));
           if (far <= 0) return [0, 0];
@@ -377,7 +396,19 @@ export function mountVista(hooks: VistaHooks = {}) {
         const h = cur.groundAt(at[0], at[1]);
         wayAt.set(wx, Number.isFinite(h) ? h : s.y, at[1]);
         const p = screenOf(wayAt);
-        cands.push({ x: p.x, y: p.y, d, near: d <= ex.r + WAY_R, text: mapName(ex.to), place: ex.to });
+        // 剪影：出口自己给的（门诊楼的上楼 / 下楼台阶）优先；箭头方向：出口在画面里、给了 way 就用它（走进去的方向）
+        const W0 = canvas.clientWidth || innerWidth;
+        const H0 = canvas.clientHeight || innerHeight;
+        const inView = p.x >= 0 && p.x <= W0 && p.y >= 0 && p.y <= H0;
+        cands.push({
+          x: p.x,
+          y: p.y,
+          d,
+          near: d <= ex.r + WAY_R,
+          text: mapName(ex.to),
+          place: ex.icon ?? ex.to,
+          dir: inView ? ex.way : undefined,
+        });
       }
     }
     ways.set(pickWays(cands, canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight, camM >= 12));
@@ -568,10 +599,26 @@ export function mountVista(hooks: VistaHooks = {}) {
   /** 室内的图（MapDef.interior）：背景换成近黑（黑底上浮着的单间），出来换回 daylight 的天色 */
   const skyBackdrop = scene.background;
   const voidBackdrop = new THREE.Color(0x0b0a12);
+  /** 室内的光：门诊楼（CLINIC_LIT）跟着时刻走（map-clinic-light.ts），别的室内图是固定的 INDOOR */
+  const indoorLook = () =>
+    CLINIC_LIT.has(cur.def.id)
+      ? clinicIndoorLook(((day.total % 24) + 24) % 24, CLINIC_NEUTRAL ? scheme?.sun : undefined)
+      : INDOOR;
+  let indoorT = 0;
+  /**
+   * 投影毛边（uFur，build.ts 默认 0.35）：门诊楼里的地是塑胶砖、木地板、胶垫，椅子是塑料 —— 影子边该是干净的台阶，
+   * 不是草地那种竖向毛刺 + 散点（美术评审 2026-12-01，《Pixel Logic》p.23–29、118–126：光滑材质的档位交界不加噪声）。出了门诊楼换回来。
+   */
+  const furOut = kit.mats.globals.uFur.value;
   function applyBackdrop() {
+    kit.mats.globals.uFur.value = CLINIC_LIT.has(cur.def.id) ? 0 : furOut;
+    // 门诊楼里是顶灯的投影（2026-12-02，用户："要有室内光投影"）：光几乎从正上方来（map-clinic-light 的 el），
+    // 影子是家具、人脚下一小块，只降到中档（软）；?indoorshadow=0 不画、=sun 是原来斜长的深影子
+    const castQ = params.get('indoorshadow');
+    kit.mats.globals.uCastMode.value = CLINIC_LIT.has(cur.def.id) ? (castQ === '0' ? 1 : castQ === 'sun' ? 0 : 2) : 0;
     scene.background = cur.def.interior ? voidBackdrop : skyBackdrop;
     // 室内图（light 代理）：不跟着时刻和天气走 —— 固定的室内光（正午偏高、偏暖一点，影子短；没有雨、沙、星星、云影）
-    day.override = cur.def.interior ? INDOOR : null;
+    day.override = cur.def.interior ? indoorLook() : null;
   }
   applyBackdrop();
   /**
@@ -657,6 +704,11 @@ export function mountVista(hooks: VistaHooks = {}) {
       syncClock();
       uniforms.uGust.value = 0.5 + 0.35 * Math.sin(simT * 0.7) * Math.sin(simT * 0.23);
       for (const u of cur.updaters) u(DT, simT);
+      // 门诊楼的室内光每半秒跟一次时刻
+      if (cur.def.interior && CLINIC_LIT.has(cur.def.id) && (indoorT += DT) >= 0.5) {
+        indoorT = 0;
+        day.override = indoorLook();
+      }
       play?.update(DT, simT);
       cast?.step(DT);
       syncClock();

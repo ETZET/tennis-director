@@ -23,6 +23,23 @@ const s = (ramp: Ramp, edge: number, convex: number, tones?: Tones): Swatch => (
 /** tn(亮, 中, 暗, 缝, 亮边)：每档 [本色, 高一级, 低一级] */
 const tn = (lit: Ramp, mid: Ramp, dark: Ramp, seam: Ramp, hi: Ramp): Tones => ({ bands: [lit, mid, dark], seam, hi });
 
+/**
+ * 门诊楼的塑胶地砖（美术评审 2026-12-01）：一格里稀疏的小色斑（两三纹素一点，按斑块时密时疏、成簇），
+ * 低反差、按纹素对齐 —— 《Pixel Logic》p.128：纹理不是渐变，是有结构的斑块；平面上不用竖向 1×2 笔触。影子边干净（fur 0）。
+ */
+const VINYL: Elem = {
+  kind: 'pebbles',
+  size: [7, 4],
+  seam: 0,
+  density: [0.02, 0.1],
+  patch: 2.4,
+  pebbles: 0.05,
+  // 第三个数：影子里的斑收到几乎没有（影子保持安静）
+  // 2026-12-02 中性室内光下奶白地上的灰斑跳出来（像雪地 / 花岗岩），亮档的斑收到 0.15：地是安静的一整片
+  contrast: [0.15, 0.6, 0.08],
+  fur: 0,
+};
+
 const VISTA = {
   /**
    * 沙漠地面（每张图最大的一块暖色）：和 sand 同一家，亮档略浅、略黄（L 190），暗档冷灰紫（L 104，色相 262°，彩度低）——
@@ -264,13 +281,45 @@ const VISTA = {
   lobbyLime: s([0xf0d6a8, 0xd0b08e, 0x7a6e96], 0.05, 0),
   /** 大堂的地线 / B1 分区的地线（浅色细条） */
   floorLine: s([0xf4ead8, 0xd8ccc4, 0x8a86a6], 0.05, 0),
+  /**
+   * 门诊楼的隔墙面（MAP-3，评判 B："墙厚、墙重"）：朝镜头的墙面背光、几乎全在暗档 —— 暗档提到 L ≈ 172 的浅冷蓝灰（stucco 是 L 124 的灰紫；彩度 ≈ 0.25：算进"冷"，不算灰），
+   * 墙比地（L ≈ 225）暗一档、比家具亮：四层明暗"地 → 墙 → 家具 → 人"。冷灰（受光暖、背光冷）。
+   */
+  clinicWall: s([0xf0f2f8, 0xd0d8ee, 0xa0aedb], 0.35, 0.2),
   /** 壁炉前地上的一块火光 */
   fireGlow: s([0xffc070, 0xf0a060, 0xa86a6a], 0.05, 0),
+  /**
+   * 门诊楼的地（美术评审 2026-12-01，pixel-critique）：走廊、大堂、楼梯厅一整片奶白平涂 → 1.8 米一格的老式诊所棋盘塑胶地砖，
+   * 奶油 + 浅薄荷两色亮度接近（L 226 / 207）、色相分开（《Pixel Logic》p.118 Mario Tennis 的场面：低反差但有结构）。
+   * 冷色、饱和度一起上来（整屏冷 5～18% → 目标 ≥ 25%），格子本身就是"大块安静"。暗档同一套冷灰紫（影子是一家）。
+   */
+  // ART-3 第 2 轮：本色几乎是中性的浅灰白（门诊室内光 + golden 方案会把它染成奶油，量出来 #f2e2c9），不然一屏暖色 75%
+  clinicCream: { ...s([0xe8e8e2, 0xc4bec4, 0x7a78a0], 0.05, 0), opts: { elem: VINYL } },
+  clinicMint: { ...s([0x98d8b6, 0x7cb0b2, 0x5a6698], 0.05, 0), opts: { elem: { ...VINYL, seed: 11 } } },
+  /**
+   * ART-3（用户 2026-12-01 定：走廊、大堂回单色奶油 + 很淡的缝）：奶油地砖的缝，三档各比 clinicCream 暗 2 个亮度（≤ 3：
+   * 一屏里读成"一整片地"，凑近才看得出是一块块砖）。平涂，不带色斑
+   */
+  clinicSeam: s([0xe6e6e0, 0xc2bcc2, 0x78769e], 0.05, 0),
+  /**
+   * 候诊区的薄荷地毯（只这一块是薄荷：地毯 = 候诊区这件东西）：里面同 clinicMint 的薄荷，一圈深边是深一档的青绿（亮度 −40，
+   * 暗档同一家冷灰紫）。不重复，不算大花纹
+   */
+  clinicRug: { ...s([0x9cdab8, 0x7eb2b2, 0x5a6698], 0.05, 0), opts: { elem: { ...VINYL, seed: 23 } } },
+  clinicRugEdge: s([0x4ea08e, 0x3e8088, 0x34477a], 0.05, 0),
+  /**
+   * 诊室的地（ART-3：和走廊的奶油、体能室的浅灰分开）：暗一档（L ≈ 198，奶油 226）、偏蓝的医院砖，暗档冷灰紫。
+   * 原来的 silverBlue 过配色方案时归"植物"组，量出来是灰薄荷，和棋盘的薄荷格、体能室连成一片
+   */
+  // 2026-12-02 中性室内光（grade.ts 的 clinicIndoor）不再把它压成灰紫，原值 0xa4bcf0 是一块艳蓝：收成浅蓝灰的医院砖（L 不变 ≈ 200）
+  clinicExam: s([0xbccbe0, 0xa0afc6, 0x5c6680], 0.05, 0),
+  /** 诊室地砖的缝（比 clinicExam 暗 ≈ 10：诊室是一间屋，不是大片公共地，缝可以看得见一点） */
+  clinicExamSeam: s([0xb0bfd4, 0x95a4bb, 0x566078], 0.05, 0),
 } as const satisfies Record<string, Swatch>;
 
 // 第三轮：内场剩下的地方也改成分图 —— 红土、匹克球、广场、停车场、高尔夫的表也并进来（它们的资产只读复用时颜色一个不差）。
 // 后面的盖前面的：原来四张图用到的表（会所、餐车、泳池、会员场、中心球场）排在后面，同名的条目不变。
-export const PAL = {
+const PAL0 = {
   ...PARK_PAL,
   ...CLAY_PAL,
   ...PICKLE_PAL,
@@ -282,6 +331,26 @@ export const PAL = {
   ...COURTS_PAL,
   ...STADIUM_PAL,
   ...VISTA,
+} as const;
+
+/**
+ * 门诊楼后院的球场（美术评审 2026-12-01）：同中心球场的两档蓝 / 绿，但场面不再一整片平涂（网前那屏平静纹素 98%、眯眼对比 0）——
+ * 一块用了很多年的自家硬地：低反差的刷漆斑按斑块时密时疏（《Pixel Logic》p.118：场面用同色相两三档做结构，线保持干净），
+ * 发球线、底线附近磨得多。只在 yard 图用，中心球场照旧平涂。
+ */
+const YARD_WEAR: Elem = {
+  // 同练习场的 courtWear（paint，已经被评判接受的"用旧了的场"），密三四倍、斑小一点：读成细的磨损颗粒，不是一片片迷彩
+  // （试过 size 16 × 10、density 0.08～0.32：整块场成了迷彩 / 脏水，第 3 轮评判说过的病）
+  kind: 'paint',
+  size: [6, 3],
+  density: [0, 0.09],
+  patch: 5,
+  fur: 0.4,
+};
+export const PAL = {
+  ...PAL0,
+  yardIn: { ...PAL0.courtIn, opts: { elem: YARD_WEAR } },
+  yardOut: { ...PAL0.courtOut, opts: { elem: { ...YARD_WEAR, seed: 7 } } },
 } as const;
 export type Pal = typeof PAL;
 
@@ -296,6 +365,7 @@ export const GRADE_AS: Partial<Record<keyof Pal, keyof Pal>> = {
   ...(COURTS_AS as Partial<Record<keyof Pal, keyof Pal>>),
   // 匹克球场（第三轮，球场街）：场面、厨房借球场的组（不然过配色方案以后厨房发灰）
   kitchen: 'court',
+  clinicWall: 'stucco',
   floor: 'sand',
   mesa: 'sandHigh',
   washBed: 'water',
@@ -333,6 +403,15 @@ export const GRADE_AS: Partial<Record<keyof Pal, keyof Pal>> = {
   gymMat: 'water',
   floorLine: 'sand',
   fireGlow: 'sand',
+  clinicCream: 'sand',
+  clinicMint: 'court',
+  clinicSeam: 'sand',
+  clinicRug: 'court',
+  clinicRugEdge: 'court',
+  clinicExam: 'water',
+  clinicExamSeam: 'water',
+  yardIn: 'court',
+  yardOut: 'court',
 };
 
 /** 亮档要除掉多少太阳色（1 = 一点不染）：水面亮处是天光 */
@@ -348,6 +427,14 @@ export const SUN_SKIP: Partial<Record<keyof Pal, number>> = {
   drillIn: 0.7,
   drillOut: 0.7,
   stepStone: 0.6,
+  yardIn: 0.6,
+  yardOut: 0.6,
+  // 诊室的蓝砖：太阳的金色一染就成了灰紫（量出来 #bdbdc5），留一半天光的蓝
+  // ART-3 第 2 轮（lead）：公共区的奶油在 golden 方案下偏橙（大堂前台一屏暖 75%）：亮档少染一点太阳的金色、本色也淡一点
+  clinicCream: 0.35,
+  clinicSeam: 0.35,
+  clinicExam: 0.5,
+  clinicExamSeam: 0.5,
 };
 
 /** 大面的元素预设（材质规范 v2）：一开始就照"大块安静"画——块大、缝浅、撒的细节少 */

@@ -14,6 +14,7 @@ import {
   ellipsoid,
   frustum,
   type Mat,
+  ovalShape,
   type PKit,
   polyline,
   type Ramp,
@@ -33,6 +34,8 @@ export interface RacketLook {
   frame: 'ok' | 'scuffed';
   /** 拍框颜色（默认珊瑚红） */
   color?: Cloth;
+  /** 门诊假医学（拍子有点像主人）：burnt 拍线烤焦卷着 · honey 握把滴蜂蜜 + 一只蜜蜂 · cry 拍框上一张在哭的小脸 · fluff 满是新球绒毛 */
+  odd?: 'burnt' | 'honey' | 'cry' | 'fluff';
 }
 
 /** 拍子：原点 = 握点，拍柄沿 +y（拍头朝上），拍面朝 +z。部件有名字（handle / frame / strings / damp） */
@@ -44,8 +47,10 @@ export function racketGeo(k: PKit, f: RacketLook): THREE.Group {
   const scuffM = k.m('clothWhite', [0xc8c4d4, 0x9a96b0, 0x5a5878], SMALL_O);
   const gripM = k.m('clothWhite', f.grip === 'small' ? CLOTH.white : CLOTH.charcoal, SMALL_O);
   const capM = k.m('clothWhite', CLOTH.charcoal, SMALL_O);
-  const sc: Ramp3 =
-    f.str === 'poly'
+  const burnt = f.odd === 'burnt';
+  const sc: Ramp3 = burnt
+    ? [0x7a5240, 0x4e3228, 0x24161a]
+    : f.str === 'poly'
       ? f.wear === 'old'
         ? [0xa8a4b8, 0x86829c, 0x56526e]
         : [0x6a6684, 0x4e4a68, 0x2e2a46]
@@ -105,7 +110,11 @@ export function racketGeo(k: PKit, f: RacketLook): THREE.Group {
   const snap =
     f.wear === 'snapMid' ? { x: 0, y: HY + 0.005 } : f.wear === 'snapEdge' ? { x: 0.06, y: HY + 0.095 } : null;
   // 线床的底：比线深 / 浅一档的一片（拍面读得出是"一面"，也接得住拖过来的东西）；断线那一截露出底色
-  const bedC: Ramp3 = f.str === 'poly' ? [0xb8b4cc, 0x9894b0, 0x5c5878] : [0x9a96b0, 0x7a7694, 0x4a4668];
+  const bedC: Ramp3 = burnt
+    ? [0xa07a60, 0x7a5444, 0x3e2a2e]
+    : f.str === 'poly'
+      ? [0xb8b4cc, 0x9894b0, 0x5c5878]
+      : [0x9a96b0, 0x7a7694, 0x4a4668];
   const bedM = k.m('clothWhite', bedC, { ...SMALL_O, edge: 0.1, convex: 0, bands: [-0.9, -0.3] });
   part('bed', (b) => {
     const sh = new THREE.Shape();
@@ -185,6 +194,7 @@ export function racketGeo(k: PKit, f: RacketLook): THREE.Group {
       b.add(dampM, rbox(0.04, 0.024, 0.018, V(0, HY - B + 0.045, 0.004), 0.007));
       b.add(dampM, ellipsoid([0.01, 0.01, 0.01], V(0, HY - B + 0.045, 0.014), 6, 5));
     });
+  if (f.odd) oddRacket(k, g, f.odd, { HY, A, B, W, mains, crosses, chordY, strM });
   const tip = new THREE.Object3D();
   tip.name = 'frame-tip';
   tip.position.set(0, HY + B, 0);
@@ -193,6 +203,169 @@ export function racketGeo(k: PKit, f: RacketLook): THREE.Group {
   /** 拍头中心（拍子组坐标） */
   g.userData.head = V(0, HY, 0);
   return g;
+}
+
+/** 拍子的怪样子（门诊假医学；拍子组坐标：握点原点、拍柄 +y、拍面朝 +z） */
+function oddRacket(
+  k: PKit,
+  g: THREE.Group,
+  odd: NonNullable<RacketLook['odd']>,
+  o: {
+    HY: number;
+    A: number;
+    B: number;
+    W: number;
+    mains: number[];
+    crosses: number[];
+    chordY: (x: number) => number;
+    strM: Mat;
+  },
+) {
+  const { HY, A, B } = o;
+  const part = (name: string, fn: (b: ReturnType<PKit['bin']>) => void) => {
+    const p = new THREE.Group();
+    p.name = name;
+    const b = k.bin();
+    fn(b);
+    b.done(p, name);
+    g.add(p);
+    return p;
+  };
+  if (odd === 'burnt') {
+    // 烤焦：几根线断了、卷成弹簧翘出来（焦黑），拍框上几块黑的焦痕
+    const soot = k.m('hair', [0x4a3a40, 0x2e2430, 0x18121c], { ...SMALL_O, edge: 0.4 });
+    part('burnt', (b) => {
+      for (const [x, y, sx, sy] of [
+        [-0.06, HY + 0.07, 1, 1],
+        [0.03, HY - 0.05, -1, -1],
+        [0.09, HY + 0.02, -1, 1],
+        [-0.03, HY - 0.1, 1, -1],
+      ] as const) {
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i <= 10; i++) {
+          const a = (i / 10) * Math.PI * 2.4;
+          pts.push(
+            V(x + sx * Math.sin(a) * 0.018, y + sy * (i * 0.0045 + (1 - Math.cos(a)) * 0.01), 0.004 + i * 0.005),
+          );
+        }
+        b.add(o.strM, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, o.W * 0.8, 5, false));
+      }
+      for (const a of [0.6, 1.9, 2.9, 4.3, 5.4]) {
+        const x = Math.cos(a) * A;
+        const y = HY + Math.sin(a) * B;
+        b.add(soot, ellipsoid([0.022, 0.022, 0.018], V(x, y, 0.004), 8, 6));
+      }
+      // 线床中间一大块烤黑的
+      b.add(soot, slab(ovalShape(0.11, 0.14, 0, HY), 0.002).translate(0, 0, 0.0035));
+    });
+  } else if (odd === 'honey') {
+    // 握把上一圈圈金黄的蜂蜜，底盖下面挂一滴；一只蜜蜂绕着握把转
+    const hm = k.m('clothWhite', [0xffe070, 0xf0a828, 0xa05a20], { ...SMALL_O, lightUp: 0.9, convex: 0.7, edge: 0.6 });
+    const gl = k.flat(0xfffaf0, 'clothWhite');
+    part('honey', (b) => {
+      for (const [y, a, r] of [
+        [0.0, 0.3, 0.012],
+        [0.05, 2.0, 0.014],
+        [0.1, 4.0, 0.011],
+        [0.13, 1.0, 0.01],
+        [-0.03, 3.3, 0.013],
+      ] as const) {
+        const x = Math.cos(a) * 0.02;
+        const z = Math.sin(a) * 0.02;
+        b.add(hm, ellipsoid([r, r * 1.8, r], V(x, y, z), 8, 6));
+        b.add(gl, ellipsoid([r * 0.3, r * 0.5, r * 0.3], V(x * 1.4, y + r * 0.6, z * 1.4 + 0.002), 4, 3));
+      }
+      b.add(hm, ellipsoid([0.012, 0.012, 0.012], V(0, -0.088, 0), 8, 6));
+      b.add(hm, capsule(V(0, -0.075, 0), V(0, -0.088, 0), 0.006, 5));
+    });
+    const bee = new THREE.Group();
+    bee.name = 'bee';
+    const bb = k.bin();
+    const yel = k.m('clothWhite', [0xffe050, 0xe8b030, 0x8a5a30], { ...SMALL_O, convex: 0.5 });
+    const blk = k.flat(0x1c1828);
+    const wing = k.m('clothWhite', [0xffffff, 0xe0e8f4, 0x9aa4c8], { ...SMALL_O, edge: 0.4 });
+    bb.add(yel, ellipsoid([0.018, 0.013, 0.013], V(0, 0, 0), 10, 8));
+    for (const x of [-0.005, 0.006]) bb.add(blk, ellipsoid([0.0035, 0.0135, 0.0135], V(x, 0, 0), 6, 6));
+    bb.add(blk, ellipsoid([0.008, 0.008, 0.008], V(0.019, 0.002, 0), 6, 5));
+    bb.add(wing, ellipsoid([0.01, 0.014, 0.003], V(-0.002, 0.016, 0.006), 6, 4));
+    bb.add(wing, ellipsoid([0.01, 0.014, 0.003], V(-0.002, 0.016, -0.006), 6, 4));
+    bb.done(bee, 'bee');
+    g.add(bee);
+    bee.userData.update = (_dt: number, t: number) => {
+      const a = t * 3.2;
+      bee.position.set(Math.cos(a) * 0.08, 0.06 + Math.sin(t * 7) * 0.02, Math.sin(a) * 0.08 + 0.02);
+      bee.rotation.set(0, -a + Math.PI / 2, Math.sin(t * 40) * 0.2);
+    };
+    bee.userData.update(0, 0.4);
+  } else if (odd === 'cry') {
+    // 拍面上半截一张小脸：两只黑眼睛（高光）、往下撇的眉毛、张着哭的嘴；眼泪一颗颗往下掉
+    const ink = k.flat(0x241c34);
+    const gl = k.flat(0xfffaf0, 'clothWhite');
+    const mouthM = k.flat(0x7a2a48, 'clothWhite');
+    const z = 0.006;
+    part('face', (b) => {
+      for (const s of [-1, 1]) {
+        b.add(ink, slab(ovalShape(0.03, 0.038, s * 0.042, HY + 0.045), 0.003).translate(0, 0, z));
+        b.add(gl, slab(ovalShape(0.01, 0.012, s * 0.042 - 0.006, HY + 0.055), 0.003).translate(0, 0, z + 0.002));
+        b.add(ink, slab(barShape(s * 0.025, HY + 0.08, s * 0.06, HY + 0.07, 0.008), 0.003).translate(0, 0, z));
+      }
+      const m = new THREE.Shape();
+      m.moveTo(-0.03, HY - 0.03);
+      m.quadraticCurveTo(0, HY + 0.0, 0.03, HY - 0.03);
+      m.quadraticCurveTo(0, HY - 0.016, -0.03, HY - 0.03);
+      b.add(mouthM, slab(ovalShape(0.05, 0.034, 0, HY - 0.032), 0.003).translate(0, 0, z));
+      b.add(ink, slab(m, 0.003).translate(0, 0.0, z + 0.001));
+      // 两道泪痕（从眼睛往下流到拍框）
+      const tearM = k.m('clothBlue', [0xb4ecff, 0x62bcf2, 0x3a70c0], SMALL_O);
+      for (const s of [-1, 1])
+        b.add(
+          tearM,
+          slab(barShape(s * 0.05, HY + 0.026, s * 0.056, HY - 0.1, 0.008), 0.003).translate(0, 0, z + 0.001),
+        );
+    });
+    const tears = new THREE.Group();
+    tears.name = 'tears';
+    g.add(tears);
+    const ds: THREE.Mesh[] = [];
+    for (let i = 0; i < 4; i++) {
+      const d = dropMesh(k, 0.012);
+      tears.add(d);
+      ds.push(d);
+    }
+    tears.userData.update = (_dt: number, t: number) => {
+      ds.forEach((d, i) => {
+        const ph = (t * 1.1 + i * 0.5) % 1;
+        const s = i % 2 ? 1 : -1;
+        d.position.set(s * (0.05 + ph * 0.01), HY + 0.02 - ph * 0.12, z + 0.008);
+        d.visible = ph < 0.85;
+      });
+    };
+    tears.userData.update(0, 0.3);
+  } else {
+    // 新球绒毛：拍面上、拍框上一撮撮黄绿的绒毛
+    const fz = k.m('clothWhite', [0xecf464, 0xc8d444, 0x76883e], { ...SMALL_O, edge: 0.25, convex: 0.2 });
+    part('fluff', (b) => {
+      let n = 0;
+      for (const x of o.mains)
+        for (const y of o.crosses) {
+          n++;
+          if (n % 2 || Math.abs(x) > o.chordY(0) || Math.abs(y - HY) > o.chordY(x) - 0.01) continue;
+          const r = 0.012 + (n % 3) * 0.003;
+          b.add(fz, ellipsoid([r, r, r * 0.7], V(x, y, 0.008), 7, 5));
+          for (const [dx, dy] of [
+            [-1, 1],
+            [1, -0.6],
+            [0.8, 1],
+            [-1, -0.8],
+          ] as const)
+            b.add(fz, capsule(V(x, y, 0.01), V(x + dx * r * 1.6, y + dy * r * 1.5, 0.018), r * 0.25, 4));
+        }
+      for (const a of [0.3, 1.2, 2.2, 3.4, 4.6, 5.6]) {
+        const r = 0.014;
+        b.add(fz, ellipsoid([r, r, r], V(Math.cos(a) * A, HY + Math.sin(a) * B, 0.006), 7, 5));
+      }
+    });
+  }
 }
 
 /** 空塑料水瓶：原点 = 握点（瓶腰），瓶口沿 −y（倒提着），瓶身空的（浅青、没有水线） */

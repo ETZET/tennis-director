@@ -214,6 +214,67 @@ export const PLACES: Record<string, Sprite> = {
     'ddddddddddddd',
     'dWWddWWddWWdd',
   ),
+  // ── 门诊楼（clubvista 的 clinic / clinic2f / yard；MAP-3，2026-12-01）：出口小箭头旁边的剪影，一个目的地一个样子 ──
+  /** 后院球场：一把网球拍（红框、奶油弦）斜着，右上一颗球 */
+  yard: S(
+    '..rrrr....GG.',
+    '.rWwWwr..GGg.',
+    '.rwWwWr...g..',
+    '.rWwWwr......',
+    '..rrrr.......',
+    '....tt.......',
+    '.....tt......',
+    '......tu.....',
+    '.......uu....',
+  ),
+  /** 回家（正门出去 = 睡觉）：一间小房子（红顶、奶油墙、木门、亮着的窗），左上一弯月亮 */
+  home: S(
+    'YY....R......',
+    '.Y..RRRRR....',
+    'YY.RRRRRRR...',
+    '..RRRRRRRRR..',
+    '...WWWWWWW...',
+    '...WYYWttW...',
+    '...WYYWttW...',
+    '...WWWWttW...',
+    '.ddddddddddd.',
+  ),
+  /** 门诊楼（后院回去的门）：一栋白楼，墙上一个绿十字，门两边两扇窗 */
+  clinic: S(
+    '.............',
+    '.WWWWWWWWWWW.',
+    '.WWWWWPWWWWW.',
+    '.WWWWPPPWWWW.',
+    '.WWWWWPWWWWW.',
+    '.WAAWWWWWAAW.',
+    '.WAAWWttWAAW.',
+    '.WWWWWttWWWW.',
+    'ddddddddddddd',
+  ),
+  /** 上楼：一段往右上去的台阶（踏面亮、立面暗），左上一个往右上的小箭头 */
+  'stairs-up': S(
+    'YYY......TTTT',
+    '.YY......tttt',
+    'Y.Y...TTTuuuu',
+    '......tttuuuu',
+    '...TTTuuuuuuu',
+    '...tttuuuuuuu',
+    'TTTuuuuuuuuuu',
+    'tttuuuuuuuuuu',
+    'uuuuuuuuuuuuu',
+  ),
+  /** 下楼：一段往右下去、落进暗处的台阶，右上一个往右下的小箭头 */
+  'stairs-down': S(
+    'TTTT......Y.Y',
+    'tttt......YY.',
+    'uuuuTTT...YYY',
+    'uuuuttt......',
+    'uuuuuuuTTT...',
+    'uuuuuuuttt...',
+    'uuuuuuuuuuTTT',
+    'uuuuuuuuuuttt',
+    'uuuuuuuuuunnn',
+  ),
 };
 
 // 同一块地的别名：分图的中心球场就是内场的中心球场；world 代理的新图按 clubvista/text.ts 的 CAST_SCENE 对上
